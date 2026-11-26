@@ -22,7 +22,7 @@ from torch_tweak.torch.checkpoint.checkpoint_header import (
 from torch_tweak.torch.checkpoint.local_torch_storage import LocalTorchStorage
 from torch_tweak.torch.checkpoint.storage_tasks import UnzipLoadTask, ZipSaveTask
 
-HEADER_OF_CPU_A = b"\x01\x00\x00\x00" + b"\x0c\x00\x00\x00" + b'{"cpu": "a"}'
+HEADER_OF_CPU_A = b"\x02\x00\x00\x00" + b"\x0c\x00\x00\x00" + b'{"cpu": "a"}'
 
 
 def test_header_is_the_format_version_then_the_environment_record():
@@ -74,9 +74,9 @@ def test_a_checkpoint_saved_before_the_format_version_is_rejected():
         b"",
         b"\x01\x00",
         b"PK\x03",
-        b"\x01\x00\x00\x00",
-        b"\x01\x00\x00\x00" + b"\x0c\x00",
-        b"\x01\x00\x00\x00" + b"\x0c\x00\x00\x00" + b'{"cpu":',
+        b"\x02\x00\x00\x00",
+        b"\x02\x00\x00\x00" + b"\x0c\x00",
+        b"\x02\x00\x00\x00" + b"\x0c\x00\x00\x00" + b'{"cpu":',
     ],
 )
 def test_a_truncated_checkpoint_header_is_rejected(header):
@@ -87,14 +87,14 @@ def test_a_truncated_checkpoint_header_is_rejected(header):
 
 
 def test_an_environment_record_over_the_limit_is_rejected():
-    fp = io.BytesIO(b"\x01\x00\x00\x00" + b"\x01\x00\x01\x00")
+    fp = io.BytesIO(b"\x02\x00\x00\x00" + b"\x01\x00\x01\x00")
 
     with pytest.raises(IncompatibleCheckpointError, match="65537 bytes, the limit is 65536"):
         read_header(fp, {"cpu": "a"})
 
 
 def test_an_environment_record_that_is_not_json_keeps_the_decode_error():
-    fp = io.BytesIO(b"\x01\x00\x00\x00" + b"\x01\x00\x00\x00" + b"{")
+    fp = io.BytesIO(b"\x02\x00\x00\x00" + b"\x01\x00\x00\x00" + b"{")
 
     with pytest.raises(IncompatibleCheckpointError, match="not UTF-8 JSON") as raised:
         read_header(fp, {"cpu": "a"})
@@ -103,7 +103,7 @@ def test_an_environment_record_that_is_not_json_keeps_the_decode_error():
 
 
 def test_an_environment_record_that_is_not_utf8_keeps_the_decode_error():
-    fp = io.BytesIO(b"\x01\x00\x00\x00" + b"\x01\x00\x00\x00" + b"\xff")
+    fp = io.BytesIO(b"\x02\x00\x00\x00" + b"\x01\x00\x00\x00" + b"\xff")
 
     with pytest.raises(IncompatibleCheckpointError, match="not UTF-8 JSON") as raised:
         read_header(fp, {"cpu": "a"})
@@ -114,9 +114,9 @@ def test_an_environment_record_that_is_not_utf8_keeps_the_decode_error():
 @pytest.mark.parametrize(
     "header",
     [
-        b"\x01\x00\x00\x00" + b"\x02\x00\x00\x00" + b"[]",
-        b"\x01\x00\x00\x00" + b"\x04\x00\x00\x00" + b"null",
-        b"\x01\x00\x00\x00" + b"\x0a\x00\x00\x00" + b'{"cpu": 1}',
+        b"\x02\x00\x00\x00" + b"\x02\x00\x00\x00" + b"[]",
+        b"\x02\x00\x00\x00" + b"\x04\x00\x00\x00" + b"null",
+        b"\x02\x00\x00\x00" + b"\x0a\x00\x00\x00" + b'{"cpu": 1}',
     ],
 )
 def test_an_environment_record_that_is_not_an_object_of_strings_is_rejected(header):
