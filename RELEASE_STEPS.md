@@ -19,9 +19,10 @@ As a helper, we use in this guide this variable:
 
 1. Make sure remotes are up-to-date on your machine (`git remote update`).
 1. Make changes for the release.
-1. Create a new tag based on the latest commit - it should follow the format:
+1. Do the PR.
+1. After PR is merged create a new tag based on the latest commit - it should follow the format:
   `v<major>.<minor>.<patch>` (e.g., `v0.1.0`).
-1. Push the tag and branch to the repository.
+1. Push the tag to the repository.
 1. Create a new GitHub release using the tag created in the previous step.
 
 ## Make a release locally
@@ -29,6 +30,10 @@ As a helper, we use in this guide this variable:
 Prepare changes for the release:
 - Update remotes
   - `git remote update`
+- Create local branch, e.g.:
+  - `git checkout -b rel-v$VERSION`
+- Update the `uv` command:
+  - `uv self update`
 - Add a new entry to the `ChangeLog.md`
   - For major releases mention API compatibility with the previous releases
 - Update `fallback_version` in `[tool.hatch.version] raw-options` in all `pyproject.toml` files,
@@ -37,29 +42,30 @@ Prepare changes for the release:
     ```bash
     sed -i -E "s/(fallback_version = \")[^\"]*\"/\1${VERSION}\"/" pyproject.toml examples/*/pyproject.toml
     git diff --stat   # expect one changed line in every pyproject.toml
-    uv lock
-    for example in examples/*/pyproject.toml; do uv lock --directory "$(dirname "${example}")"; done
+    rm uv.lock && uv lock
+    for example in examples/*/pyproject.toml; do cd "$(dirname "${example}")" && rm uv.lock && uv lock && cd -; done
     ```
   - The fallback is the last released version, for a build on a machine without access to github's tags
 - Update `version` and `date-released` in `CITATION.cff`
-- Commit these changes and tag the release:
+- Commit these changes:
   - `git add uv.lock examples CITATION.cff pyproject.toml ChangeLog.md`
-  - `git commit -S -m "chore: release v$VERSION"`
-  - `git tag -a -s -m "Version $VERSION" v$VERSION`
+  - `git status --porcelain`  # this should print nothing
+  - `git commit -m "chore: release v$VERSION"`
 - Once all changes are done, [build locally](CONTRIBUTING.md#building-packages) from a clean worktree
   (and/or verify changes on CI), including:
-  - `git status --porcelain` prints nothing. The packaging workflow fails when it does not, so a dirty tree is not packed
   - Verify if scanners/linters/checkers passed
   - Make sure packaging workflow builds properly (you can check that on your fork)
   - Verify if version is set properly in the package
-- Verify if commit and tag are properly signed:
-  - `git verify-commit <commit's sha>`
+- Do the Pull Request
+- Once the PR is merged, do the tag locally and verify if it's properly signed:
+  - `git remote update`
+  - `git tag -a -s -m "Version $VERSION" v$VERSION`
   - `git verify-tag v$VERSION`
 
 ## Publish changes
 
 - Push `main` branch and the new tag
-  - `git push origin HEAD:main v$VERSION --dry-run`
+  - `git push origin v$VERSION --dry-run`
   - Note `--dry-run` in the above command - before actual push, make sure you're using the right remote!
 
 ## Announce release
