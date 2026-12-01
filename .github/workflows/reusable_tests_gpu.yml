@@ -15,8 +15,10 @@ jobs:
     timeout-minutes: 60
     container:
       image: ubuntu:26.04
+      # SYS_PTRACE lets gdb in run_with_watchdog.sh attach to a hung example.
       options: >-
         --device=/dev/dri
+        --cap-add=SYS_PTRACE
       volumes:
         - ${{ github.workspace }}:${{ github.workspace }}
     env:
@@ -51,10 +53,14 @@ jobs:
           apt-get update -y
           apt-get install -y software-properties-common
           add-apt-repository -y ppa:kobuk-team/intel-graphics
+          # main/debug holds the -dbgsym packages that run_with_watchdog.sh installs on a hang.
+          sed -i 's|^Components: main$|Components: main main/debug|' \
+            /etc/apt/sources.list.d/kobuk-team-ubuntu-intel-graphics-*.sources
           apt-get update -y
           apt-get install -y \
             build-essential \
             clinfo \
+            gdb \
             git \
             hwinfo \
             intel-gsc \
@@ -101,13 +107,22 @@ jobs:
       - name: Run examples
         env:
           ONEAPI_DEVICE_SELECTOR: level_zero:gpu
-          # Prints the Python stack of every thread when run_example's timeout sends SIGABRT.
+          # Prints the Python stack when run_with_watchdog.sh sends SIGABRT.
           PYTHONFAULTHANDLER: "1"
+          # Smallest first. libigc2-dbgsym and libigdfcl2-dbgsym together download about 2.5 GB.
+          WATCHDOG_DEBUG_PACKAGES: >-
+            libc6-dbg
+            libze1-dbgsym
+            libigdgmm12-dbgsym
+            intel-opencl-icd-dbgsym
+            libze-intel-gpu1-dbgsym
+            libigc2-dbgsym
+            libigdfcl2-dbgsym
         working-directory: torch-tweak
         run: |
-          # timeout signals its whole process group, so the signal reaches python below uv.
+          watchdog="$PWD/.github/scripts/run_with_watchdog.sh"
           run_example() {
-            timeout --signal=ABRT 15m uv run coverage run "$@"
+            "$watchdog" 900 uv run coverage run "$@"
           }
 
           echo "::group::minimal"
