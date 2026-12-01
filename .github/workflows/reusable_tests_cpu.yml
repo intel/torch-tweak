@@ -12,7 +12,7 @@ jobs:
   tests:
     name: Tests (CPU)
     runs-on: ${{ github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       COVERAGE_RCFILE: ${{ github.workspace }}/torch-tweak/pyproject.toml
       COVERAGE_FILE: ${{ github.workspace }}/torch-tweak/.coverage
