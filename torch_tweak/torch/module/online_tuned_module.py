@@ -135,6 +135,8 @@ class OnlineTunedModule:
     Later calls with the same shapes run the selected backend.
     Only the backend of the last call stays active, since an OpenVINO model holds its own copy of the weights.
     Returning to other shapes activates their backend again, which can recompile it.
+    Switching shapes and `reset` leave the torch.compile state and the garbage collector of the process alone,
+    since the process owns other compiled code and may be inside a loop that a collection disturbs.
     Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
     The backends run under `torch.no_grad`, so only the first call with new shapes records autograd history.
 
@@ -276,7 +278,7 @@ class OnlineTunedModule:
 
     def _deactivate_active(self) -> None:
         if self._active is not None:
-            self._active.deactivate()
+            self._active.deactivate(reset_process_state=False)
             self._active = None
 
     def _create_private_dir(self) -> None:

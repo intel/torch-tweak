@@ -5,15 +5,20 @@
 import errno
 import gc
 import threading
+import weakref
 
 import numpy as np
 import pytest
 import torch
+import torch._dynamo.testing
 
 from tests.toy_backends import BuildFailsBackend, OffloadingBackend, SleepBackend
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
+from torch_tweak.torch.backend import TorchInductorBackend
+from torch_tweak.torch.backend import backend as backend_module
 from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendConfig
+from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackendConfig
 from torch_tweak.torch.backend.torchao_backend import TorchAOBackend, TorchAOBackendConfig
 from torch_tweak.torch.module import online_tuned_module
 
@@ -205,6 +210,98 @@ def test_reset_drops_the_tuned_shapes():
     online.reset()
 
     assert online.backends == {}
+
+
+def test_reset_keeps_the_compiled_code_of_the_process():
+    counter = torch._dynamo.testing.CompileCounter()
+    compiled = torch.compile(lambda x: x + 1, backend=counter)
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    compiled(torch.ones(2))
+
+    online.reset()
+    compiled(torch.ones(2))
+
+    assert counter.frame_count == 1
+
+
+def test_reset_does_not_collect_garbage():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    collected = []
+    gc.disable()
+    try:
+        garbage = threading.Event()
+        garbage.cycle = garbage
+        weakref.finalize(garbage, collected.append, "garbage")
+        del garbage
+
+        online.reset()
+
+        assert collected == []
+    finally:
+        gc.enable()
+
+
+def test_switching_shapes_keeps_the_compiled_code_of_the_process():
+    counter = torch._dynamo.testing.CompileCounter()
+    compiled = torch.compile(lambda x: x + 1, backend=counter)
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    compiled(torch.ones(2))
+
+    online(torch.tensor([[4.0, 5.0]]))
+    compiled(torch.ones(2))
+
+    assert counter.frame_count == 1
+
+
+def test_switching_shapes_empties_the_device_cache(monkeypatch):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    emptied = []
+    monkeypatch.setattr(backend_module, "empty_device_cache", emptied.append)
+
+    online(torch.tensor([[4.0, 5.0]]))
+
+    assert emptied == [torch.device("cpu")]
+
+
+class ReportsCompiling(torch.nn.Module):
+    """Returns ones under torch.compile and zeros in eager."""
+
+    def __init__(self):
+        super().__init__()
+        self.linear = torch.nn.Linear(16, 16)
+
+    def forward(self, x):
+        compiling = torch.ones(()) if torch.compiler.is_compiling() else torch.zeros(())
+        return self.linear(x).sum() * 0 + compiling
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        TorchInductorBackend(TorchInductorBackendConfig(dynamic=False)),
+        TorchAOBackend(TorchAOBackendConfig(quantization="int8wo", offload_module=False)),
+    ],
+    ids=["inductor", "torchao"],
+)
+def test_shapes_past_the_recompile_limit_run_compiled(backend):
+    strategy = OneBackendStrategy(backend)
+    strategy.enable_find_max_batch_size(False)
+    strategy.enable_correctness_check(False)
+    online = OnlineTunedModule(ReportsCompiling(), "reports_compiling", strategy=strategy)
+    shapes = [(1, 16), (2, 16), (3, 16)]
+    with torch._dynamo.config.patch(recompile_limit=1, automatic_dynamic_shapes=False):
+        for shape in shapes:
+            online(torch.zeros(shape))
+
+        compiled = [online(torch.zeros(shape)).item() for shape in shapes]
+
+    assert compiled == [1.0, 1.0, 1.0]
 
 
 def test_tuned_shapes_are_not_tuned_again():

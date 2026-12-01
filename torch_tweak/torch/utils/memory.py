@@ -19,6 +19,11 @@ def free_device_memory(device: torch.device) -> None:
     torch._dynamo.reset()
     torch.compiler.reset()
     gc.collect()
+    empty_device_cache(device)
+
+
+def empty_device_cache(device: torch.device) -> None:
+    """Returns the unused cached XPU blocks to the driver."""
     if device.type == "xpu":
         torch.xpu.synchronize(device)
         torch.xpu.empty_cache()

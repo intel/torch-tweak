@@ -227,7 +227,9 @@ A backend represents a different technology for tuning a torch module, e.g., `Op
 Each backend is a small state machine that enforces safe usage:
 
 - `INIT` → `ACTIVE`: `build()` succeeds. A build is allowed only once and must set up a runnable backend.
-- `ACTIVE` → `INACTIVE`: `deactivate()` releases resources (and clears compiler/runtime caches).
+- `ACTIVE` → `INACTIVE`: `deactivate()` releases resources and empties the XPU cache.
+  By default it also resets torch.compile state for the whole process and collects garbage.
+  `OnlineTunedModule` skips that reset, since it shares the process with other compiled code.
 - `INACTIVE` → `ACTIVE`: `activate()` restores the backend for inference.
 - `CHECKPOINT_LOADED` → `ACTIVE` or `DEPLOYED`: A backend created from a checkpoint can be activated for tinkering or
   deployed for final use.

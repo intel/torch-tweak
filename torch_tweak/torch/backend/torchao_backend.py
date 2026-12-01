@@ -29,6 +29,7 @@ from torchao.quantization import (
 from torch_tweak.torch.backend.backend import Backend, BackendConfig, BackendState, samples_for_checkpoint
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
+from torch_tweak.torch.utils.compile import lifted_recompile_limit
 from torch_tweak.torch.utils.module import offload
 from torch_tweak.utils.trace import annotate
 
@@ -354,6 +355,6 @@ class TorchAOBackend(Backend):
 
         quantize_(model, config=self._config.quantization_config, device=self._device)
         self._quant_module = torch.compile(model=model, mode="default")
-        with torch.no_grad():
+        with torch.no_grad(), lifted_recompile_limit():
             for args, kwargs in self._data:
                 self._quant_module(*args, **kwargs)

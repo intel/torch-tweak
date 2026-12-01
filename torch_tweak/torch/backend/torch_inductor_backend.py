@@ -18,6 +18,7 @@ import torch.nn as nn
 from torch_tweak.torch.backend.backend import Backend, BackendConfig, BackendState, samples_for_checkpoint
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
+from torch_tweak.torch.utils.compile import lifted_recompile_limit
 from torch_tweak.utils.trace import annotate
 
 logger = getLogger(__name__)
@@ -186,8 +187,9 @@ class TorchInductorBackend(Backend):
                 options=self._config.options,
             )
 
-            for args, kwargs in self._data:
-                self._compiled_module(*deepcopy(args), **deepcopy(kwargs))
+            with lifted_recompile_limit():
+                for args, kwargs in self._data:
+                    self._compiled_module(*deepcopy(args), **deepcopy(kwargs))
         logger.info("Module has been compiled.")
 
     def _activate(self):
