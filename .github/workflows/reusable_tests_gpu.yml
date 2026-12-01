@@ -101,29 +101,36 @@ jobs:
       - name: Run examples
         env:
           ONEAPI_DEVICE_SELECTOR: level_zero:gpu
+          # Prints the Python stack of every thread when run_example's timeout sends SIGABRT.
+          PYTHONFAULTHANDLER: "1"
         working-directory: torch-tweak
         run: |
+          # timeout signals its whole process group, so the signal reaches python below uv.
+          run_example() {
+            timeout --signal=ABRT 15m uv run coverage run "$@"
+          }
+
           echo "::group::minimal"
-          uv run coverage run examples/Minimal/demo.py
+          run_example examples/Minimal/demo.py
           echo "::endgroup::"
 
           echo "::group::tweak"
-          uv run coverage run examples/Tweak/demo.py
+          run_example examples/Tweak/demo.py
           echo "::endgroup::"
 
           echo "::group::llm"
           cd examples/LLM
           uv sync --group coverage
-          uv run coverage run -m llm.tune --model_id microsoft/Phi-3-mini-4k-instruct
-          uv run coverage run -m llm.benchmark --model_id microsoft/Phi-3-mini-4k-instruct --sequence_lengths "128,1024"
+          run_example -m llm.tune --model_id microsoft/Phi-3-mini-4k-instruct
+          run_example -m llm.benchmark --model_id microsoft/Phi-3-mini-4k-instruct --sequence_lengths "128,1024"
           cd -
           echo "::endgroup::"
 
           echo "::group::e5large"
           cd examples/E5Large
           uv sync --group coverage
-          uv run coverage run -m e5large.tune
-          uv run coverage run -m e5large.inference --prompt "query: What is the capital city of France?"
+          run_example -m e5large.tune
+          run_example -m e5large.inference --prompt "query: What is the capital city of France?"
           cd -
           echo "::endgroup::"
 
