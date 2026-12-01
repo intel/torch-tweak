@@ -17,7 +17,6 @@ from typing import Any
 
 import torch
 import torch.nn as nn
-from torch._dynamo.exc import FailOnRecompileLimitHit
 
 try:
     import fcntl
@@ -353,6 +352,9 @@ class OnlineTunedModule:
             shutil.copytree(published / backend_key, backend_dir, copy_function=_link_or_copy)
             backend.build(self._module, graph_spec, [sample], self._device, backend_dir)
         except Exception as error:
+            # Importing `torch._dynamo` takes 0.4 s, which a process that never compiles does not pay.
+            from torch._dynamo.exc import FailOnRecompileLimitHit
+
             logger.warning("Restoring %s from %s failed, tuning again", backend.describe(), published, exc_info=True)
             shutil.rmtree(backend_dir, ignore_errors=True)
             # The limit counts the compilations of this process, so the published files still serve other processes.

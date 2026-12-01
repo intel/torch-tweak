@@ -379,7 +379,7 @@ def test_a_shape_past_the_accumulated_recompile_limit_runs_without_a_backend(fre
 
 
 @requires_xpu
-def test_switching_shapes_frees_the_torchao_weights_without_a_collection():
+def test_switching_shapes_frees_the_torchao_weights_without_a_collection(fresh_dynamo):
     backend = TorchAOBackend(TorchAOBackendConfig(quantization="int8wo", offload_module=False))
     online = OnlineTunedModule(
         torch.nn.Linear(1024, 1024, device="xpu"), "linear", strategy=unchecked_strategy(backend)
@@ -629,7 +629,7 @@ def test_backend_that_fails_to_activate_is_dropped():
 
 
 @requires_leo
-def test_default_strategy_leaves_the_weights_where_they_are():
+def test_default_strategy_leaves_the_weights_where_they_are(fresh_dynamo):
     module = doubling().to("xpu")
     weight = module.weight.data_ptr()
     online = OnlineTunedModule(module, "doubling")
@@ -640,7 +640,7 @@ def test_default_strategy_leaves_the_weights_where_they_are():
 
 
 @requires_xpu
-def test_new_shape_after_torchao_without_offload_returns_the_module_output():
+def test_new_shape_after_torchao_without_offload_returns_the_module_output(fresh_dynamo):
     config = TorchAOBackendConfig(quantization="int8wo", offload_module=False)
     online = OnlineTunedModule(doubling().to("xpu"), "doubling", strategy=OneBackendStrategy(TorchAOBackend(config)))
     online(torch.tensor([[1.0, 3.0]], device="xpu"))
