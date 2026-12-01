@@ -1,0 +1,65 @@
+name: CI image (GPU)
+
+# Build the image with the Intel GPU driver stack for the jobs on the BMG runner,
+# and publish it to ghcr.io as torch-tweak-ci-gpu.
+# On pull requests the image is only built, to check the Dockerfile.
+
+on:
+  schedule:
+    - cron: "0 2 * * 0"  # 02:00 UTC, Sunday
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/docker/gpu/**
+      - .github/workflows/ci_image_gpu.yml
+  pull_request:
+    paths:
+      - .github/docker/gpu/**
+      - .github/workflows/ci_image_gpu.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build image
+    runs-on: ${{ github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout Torch Tweak repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/torch-tweak-ci-gpu"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --pull \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "$image:latest" \
+            --tag "$image:$(date -u +%Y%m%d)" \
+            .github/docker/gpu
+
+      - name: List driver packages
+        run: |
+          docker run --rm "$IMAGE:latest" \
+            dpkg-query -W intel-opencl-icd libze-intel-gpu1 libze1 intel-ocloc
+
+      - name: Publish image
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push --all-tags "$IMAGE"
