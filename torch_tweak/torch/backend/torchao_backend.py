@@ -29,7 +29,7 @@ from torchao.quantization import (
 from torch_tweak.torch.backend.backend import Backend, BackendConfig, BackendState, samples_for_checkpoint
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
-from torch_tweak.torch.utils.compile import lifted_recompile_limit
+from torch_tweak.torch.utils.compile import shared_process_compile
 from torch_tweak.torch.utils.module import offload
 from torch_tweak.utils.trace import annotate
 
@@ -308,10 +308,7 @@ class TorchAOBackend(Backend):
 
     def _deactivate(self):
         """Deactivates backend and frees the quantized copy of the weights without a garbage collection."""
-        # `quantize_` binds `extra_repr` of each layer to that layer, so the copy is a reference cycle.
-        for layer in self._quant_module._orig_mod.modules():
-            layer._parameters.clear()
-            layer._buffers.clear()
+        _release_tensors(self._quant_module)
         self._quant_module = None
 
     def _deploy(self):
@@ -357,8 +354,23 @@ class TorchAOBackend(Backend):
         if self._config.offload_module:
             offload(self._orig_module, device="cpu")
 
-        quantize_(model, config=self._config.quantization_config, device=self._device)
-        self._quant_module = torch.compile(model=model, mode="default")
-        with torch.no_grad(), lifted_recompile_limit():
-            for args, kwargs in self._data:
-                self._quant_module(*args, **kwargs)
+        try:
+            quantize_(model, config=self._config.quantization_config, device=self._device)
+            self._quant_module = torch.compile(model=model, mode="default")
+            with torch.no_grad(), shared_process_compile():
+                for args, kwargs in self._data:
+                    self._quant_module(*args, **kwargs)
+        except BaseException:
+            _release_tensors(model)
+            self._quant_module = None
+            raise
+
+
+def _release_tensors(module: nn.Module) -> None:
+    """Frees the parameters and buffers of `module`, even when a reference cycle still holds its layers.
+
+    `quantize_` binds `extra_repr` of each layer to that layer, so a quantized copy is such a cycle.
+    """
+    for layer in module.modules():
+        layer._parameters.clear()
+        layer._buffers.clear()

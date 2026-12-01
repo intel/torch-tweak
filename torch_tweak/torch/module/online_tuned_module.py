@@ -17,6 +17,7 @@ from typing import Any
 
 import torch
 import torch.nn as nn
+from torch._dynamo.exc import FailOnRecompileLimitHit
 
 try:
     import fcntl
@@ -139,6 +140,8 @@ class OnlineTunedModule:
     alone, since the process owns other compiled code and may be inside a loop that a collection disturbs.
     A shape whose backend would pass `torch._dynamo.config.accumulated_recompile_limit` compilations of one
     `forward` fails to tune and runs `module`.
+    A `forward` that the process already compiled past `recompile_limit` outside Torch Tweak stays in eager,
+    and so do the backends that compile it.
     Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
     The backends run under `torch.no_grad`, so only the first call with new shapes records autograd history.
 
@@ -349,10 +352,12 @@ class OnlineTunedModule:
         try:
             shutil.copytree(published / backend_key, backend_dir, copy_function=_link_or_copy)
             backend.build(self._module, graph_spec, [sample], self._device, backend_dir)
-        except Exception:
+        except Exception as error:
             logger.warning("Restoring %s from %s failed, tuning again", backend.describe(), published, exc_info=True)
             shutil.rmtree(backend_dir, ignore_errors=True)
-            shutil.rmtree(published, ignore_errors=True)
+            # The limit counts the compilations of this process, so the published files still serve other processes.
+            if not isinstance(error, FailOnRecompileLimitHit):
+                shutil.rmtree(published, ignore_errors=True)
             return None
         self._raise_if_moved(backend)
         logger.info("Restored %s from %s", backend.describe(), published)
