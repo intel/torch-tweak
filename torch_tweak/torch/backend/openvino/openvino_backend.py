@@ -18,8 +18,10 @@ import torch.nn as nn
 import torch.utils._pytree as pytree
 
 from torch_tweak.torch.backend.backend import Backend, BackendConfig, BackendState
+from torch_tweak.torch.backend.openvino.decompositions import fingerprint, registered_decompositions
 from torch_tweak.torch.backend.openvino.ov_model_converter import (
     OV_MODEL_BIN_NAME,
+    OV_MODEL_DECOMPOSED_NAME,
     OV_MODEL_XML_NAME,
     OpenVINOModelConverter,
 )
@@ -28,6 +30,7 @@ from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.task.correctness import tolerance
 from torch_tweak.torch.utils.module import offload
+from torch_tweak.utils.hashing import hash_string
 from torch_tweak.utils.permissions import secure_mkdir
 
 logger = logging.getLogger(__name__)
@@ -80,6 +83,7 @@ class OpenVINOBackendConfig(BackendConfig):
             The compiled model does not see later changes to the module's weights. Build it again after them.
         reuse_ir: Compile the IR already in the build directory instead of converting the module.
             The IR holds the weights, so the caller keys that directory by the weights and the shapes.
+            An IR that a decomposition from ``register_decomposition`` changed is converted again.
     """
 
     use_dynamo: bool = True
@@ -110,6 +114,7 @@ class OpenVINOBackend(Backend):
         """Initializes backend."""
         super().__init__()
         self._config = config or OpenVINOBackendConfig()
+        self._decompositions = registered_decompositions() if self._config.use_dynamo else {}
         self._ov_model_dir: Path | None = None
         self._ov_model_xml: Path | None = None
         self._graph_spec: GraphSpec | None = None
@@ -123,11 +128,18 @@ class OpenVINOBackend(Backend):
 
     def key(self) -> str:
         """Returns the key of the backend."""
-        return f"{self.__class__.__name__}_{self._config.key()}"
+        key = f"{self.__class__.__name__}_{self._config.key()}"
+        if self._decompositions:
+            key += f"_{hash_string(','.join(self._decomposition_fields()))}"
+        return key
 
     def describe(self) -> str:
         """Returns the description of the backend."""
-        return f"{self.__class__.__name__}({self._config.describe()})"
+        fields = [self._config.describe(), *self._decomposition_fields()]
+        return f"{self.__class__.__name__}({','.join(field for field in fields if field)})"
+
+    def _decomposition_fields(self) -> list[str]:
+        return sorted(f"decomposed={op}@{fingerprint(fn)}" for op, fn in self._decompositions.items())
 
     @property
     def output_tolerance(self) -> float:
@@ -149,11 +161,19 @@ class OpenVINOBackend(Backend):
         secure_mkdir(model_dir)
         self._ov_model_dir = model_dir
         model_xml = model_dir / OV_MODEL_XML_NAME
-        if self._config.reuse_ir and model_xml.exists() and (model_dir / OV_MODEL_BIN_NAME).exists():
+        # `fingerprint` misses changes outside the code of a decomposition, so a decomposed IR is never reused.
+        if (
+            self._config.reuse_ir
+            and model_xml.exists()
+            and (model_dir / OV_MODEL_BIN_NAME).exists()
+            and not (model_dir / OV_MODEL_DECOMPOSED_NAME).exists()
+        ):
             logger.info("Reusing OpenVINO IR: %s", model_xml)
             self._ov_model_xml = model_xml
         else:
-            converter = OpenVINOModelConverter(output_dir=model_dir, use_dynamo=self._config.use_dynamo)
+            converter = OpenVINOModelConverter(
+                output_dir=model_dir, use_dynamo=self._config.use_dynamo, decompositions=self._decompositions
+            )
             self._ov_model_xml = converter.convert(module=module, sample=data[0], graph_spec=graph_spec)
         if self._config.offload_module:
             offload(module, device="cpu")

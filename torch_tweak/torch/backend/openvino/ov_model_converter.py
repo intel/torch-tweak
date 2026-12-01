@@ -7,7 +7,7 @@ from __future__ import annotations
 import contextlib
 import inspect
 import logging
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +18,9 @@ from openvino import PartialShape, serialize
 from openvino.frontend.pytorch import fx_decoder
 from openvino.frontend.pytorch import utils as pytorch_frontend_utils
 from openvino.tools.ovc import convert_model
+from torch._ops import OpOverload
 
+from torch_tweak.torch.backend.openvino.decompositions import decompose_ops
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.locator import Locator, ObjectType
 from torch_tweak.torch.module.recording_module import Sample
@@ -28,6 +30,8 @@ from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
 OV_MODEL_XML_NAME = "model.xml"
 OV_MODEL_BIN_NAME = "model.bin"
+# Written next to the IR when a decomposition replaced an operator of the module.
+OV_MODEL_DECOMPOSED_NAME = "decomposed"
 
 logger = logging.getLogger(__name__)
 
@@ -35,16 +39,29 @@ logger = logging.getLogger(__name__)
 class OpenVINOModelConverter:
     """Convert a tuned PyTorch submodule to serialized OpenVINO IR (.xml/.bin)."""
 
-    def __init__(self, output_dir: Path, use_dynamo: bool = True):
-        """Configure IR output directory and conversion mode (``torch.export`` vs trace)."""
+    def __init__(
+        self,
+        output_dir: Path,
+        use_dynamo: bool = True,
+        decompositions: Mapping[OpOverload, Callable[..., Any]] | None = None,
+    ):
+        """Configure IR output directory and conversion mode (``torch.export`` vs trace).
+
+        ``decompositions`` replace operators in the ``torch.export`` program, see ``register_decomposition``.
+        """
         self.output_dir = output_dir
         self.use_dynamo = use_dynamo
+        self.decompositions = decompositions or {}
 
     def convert(self, module: nn.Module, sample: Sample, graph_spec: GraphSpec) -> Path:
         """Convert module to OpenVINO IR under ``output_dir`` and return the ``.xml`` path."""
         secure_mkdir(self.output_dir)
         xml_path = self.output_dir / OV_MODEL_XML_NAME
         bin_path = self.output_dir / OV_MODEL_BIN_NAME
+        # An old IR file can be a hardlink that other processes read, and serialize writes in place.
+        # The marker goes last, so an interrupted conversion never leaves a decomposed IR without it.
+        for path in (xml_path, bin_path, self.output_dir / OV_MODEL_DECOMPOSED_NAME):
+            path.unlink(missing_ok=True)
 
         logger.info("Converting PyTorch module to OpenVINO IR: %s", xml_path)
         try:
@@ -52,14 +69,15 @@ class OpenVINOModelConverter:
             flat_module = _FlatTensorInputs(module, args, kwargs, graph_spec.input_spec)
             with _constants_do_not_share_temporary_copies(), _root_logger_kept():
                 if self.use_dynamo:
-                    ov_model = _convert_dynamo(flat_module)
+                    ov_model, decomposed = _convert_dynamo(flat_module, self.decompositions)
+                    if decomposed:
+                        marker = self.output_dir / OV_MODEL_DECOMPOSED_NAME
+                        marker.touch()
+                        secure_file(marker)
                 else:
                     ov_model = _convert_trace(flat_module)
 
             _apply_graph_spec_io(ov_model, graph_spec)
-            # An old IR file can be a hardlink that other processes read, and serialize writes in place.
-            for path in (xml_path, bin_path):
-                path.unlink(missing_ok=True)
             serialize(ov_model, xml_path.as_posix(), bin_path.as_posix())
             secure_file(xml_path)
             secure_file(bin_path)
@@ -76,22 +94,26 @@ class OpenVINOModelConverter:
             raise
 
 
-def _convert_dynamo(flat_module: _FlatTensorInputs) -> ov.Model:
+def _convert_dynamo(
+    flat_module: _FlatTensorInputs, decompositions: Mapping[OpOverload, Callable[..., Any]]
+) -> tuple[ov.Model, bool]:
+    """Returns the model and whether ``decompositions`` replaced an operator of ``flat_module``."""
     axis_maps = _create_dynamic_shapes_from_tensor_spec(flat_module.tensor_specs)
     exported: torch.export.ExportedProgram = torch.export.export(
         flat_module,
         args=flat_module.example_inputs,
         dynamic_shapes={"flat_inputs": tuple(axis_maps[name] for name in flat_module.input_names)},
     )
-    ov_model = convert_model(exported)
+    decomposed = decompose_ops(exported, decompositions)
+    ov_model = convert_model(decomposed)
     # OVC leaves out an unused input and names every other port after its placeholder.
-    input_name_by_placeholder = dict(zip(exported.graph_signature.user_inputs, flat_module.input_names, strict=True))
+    input_name_by_placeholder = dict(zip(decomposed.graph_signature.user_inputs, flat_module.input_names, strict=True))
     for port in ov_model.inputs:
         placeholders = port.get_names() & input_name_by_placeholder.keys()
         if len(placeholders) != 1:
             raise RuntimeError(f"OpenVINO input {port.get_names()} matches no single torch.export input")
         port.get_tensor().set_names({input_name_by_placeholder[placeholders.pop()]})
-    return ov_model
+    return ov_model, decomposed is not exported
 
 
 def _convert_trace(flat_module: _FlatTensorInputs) -> ov.Model:

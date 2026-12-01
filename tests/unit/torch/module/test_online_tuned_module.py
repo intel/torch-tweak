@@ -18,7 +18,8 @@ from tests.toy_backends import BuildFailsBackend, OffloadingBackend, SleepBacken
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
 from torch_tweak.torch.backend import TorchInductorBackend
-from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendConfig
+from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendConfig, register_decomposition
+from torch_tweak.torch.backend.openvino import decompositions as decompositions_module
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackendConfig
 from torch_tweak.torch.backend.torchao_backend import TorchAOBackend, TorchAOBackendConfig
 from torch_tweak.torch.module import online_tuned_module
@@ -961,6 +962,78 @@ def test_module_with_a_sparse_buffer_is_tuned_and_not_published(tmp_path):
 
     published = list(tmp_path.glob("sparse/*/*/selected_backend.txt"))
     assert ([type(backend) for backend in online.backends.values()], published) == ([SleepBackend], [])
+
+
+class UndescribedBackendsStrategy(CountingStrategy):
+    """Describes itself without its backends, as a strategy with the default backends does."""
+
+    def _describe_parts(self) -> list[str]:
+        return ["default_backends(device)"]
+
+
+class RenamedSleepBackend(SleepBackend):
+    def describe(self) -> str:
+        return "RenamedSleepBackend"
+
+
+def undescribed_strategy(backends) -> UndescribedBackendsStrategy:
+    strategy = UndescribedBackendsStrategy(backends=backends)
+    strategy.enable_find_max_batch_size(False)
+    strategy.enable_correctness_check(False)
+    return strategy
+
+
+def test_strategy_that_does_not_describe_its_backends_tunes_again_when_they_change():
+    OnlineTunedModule(doubling(), "doubling", strategy=undescribed_strategy([SleepBackend()]))(
+        torch.tensor([[1.0, 3.0]])
+    )
+    strategy = undescribed_strategy([SleepBackend(), RenamedSleepBackend()])
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+@pytest.fixture
+def decompositions(monkeypatch) -> dict:
+    registered: dict = {}
+    monkeypatch.setattr(decompositions_module, "_decompositions", registered)
+    return registered
+
+
+@torch.library.custom_op("torch_tweak_test::online_double", mutates_args=())
+def online_double(x: torch.Tensor) -> torch.Tensor:
+    return x * 2
+
+
+@online_double.register_fake
+def _(x: torch.Tensor) -> torch.Tensor:
+    return torch.empty_like(x)
+
+
+class DoublingThenOpaqueDouble(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.linear = doubling()
+
+    def forward(self, x):
+        return online_double(self.linear(x))
+
+
+def openvino_strategy() -> UndescribedBackendsStrategy:
+    return undescribed_strategy([OpenVINOBackend(OpenVINOBackendConfig(offload_module=False, reuse_ir=True))])
+
+
+def test_a_later_module_with_a_changed_decomposition_tunes_again(decompositions, tmp_path):
+    register_decomposition(torch.ops.torch_tweak_test.online_double.default, lambda x: x + x)
+    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=openvino_strategy())(torch.tensor([[1.0, 3.0]]))
+    register_decomposition(torch.ops.torch_tweak_test.online_double.default, lambda x: x * 2)
+    strategy = openvino_strategy()
+
+    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    published = list((tmp_path / "doubling").glob(f"*/*/{online_tuned_module.SELECTED_BACKEND_FILE}"))
+    assert (strategy.tune_calls, len(published)) == (1, 2)
 
 
 class RestoreFailsBackend(BuildFailsBackend):

@@ -69,6 +69,37 @@ The flag controls only the backend build.
 `reuse_ir=True` compiles the IR already in the build directory instead of converting the module.
 The IR holds the weights, so the caller keys that directory by the weights and the shapes, as `OnlineTunedModule` does.
 
+## Custom Operators
+
+OVC has no conversion rule for a custom operator, so a module that calls one fails to convert.
+`register_decomposition` replaces the operator with PyTorch operators that OVC converts:
+
+```python
+import torch
+
+from torch_tweak.torch.backend.openvino import register_decomposition
+
+
+def layer_norm(input, weight=None, bias=None, eps=1e-5):
+    return torch.nn.functional.layer_norm(input, [input.shape[-1]], weight, bias, eps)
+
+
+register_decomposition(torch.ops.mylib.layer_norm.default, layer_norm)
+```
+
+The decomposition receives keyword-only arguments by name and the others positionally, in the order of the operator schema.
+A keyword-only argument whose value equals its default is left out.
+So is a positional argument whose value equals its default, when the same holds for every positional argument after it.
+The decomposition therefore repeats the operator signature with its names and defaults.
+Each `OpenVINOBackend` created after the registration applies it.
+Register before creating a strategy or an `OnlineTunedModule`, because they create their backends up front.
+The backend description names the operator and a hash of the code and defaults of the decomposition.
+A backend selected before the registration is therefore not restored for the same shapes, and they tune again.
+The hash does not cover captured values, globals, or the functions the decomposition calls.
+A change there can restore a selection measured with the old decomposition.
+The backend still converts that module with the current decomposition, because `reuse_ir` skips an IR that a decomposition changed.
+The conversion with `use_dynamo=False` keeps the operator.
+
 ## Next Steps
 
 - Compare with the [Torch Inductor backend](torch_inductor_backend.md)
