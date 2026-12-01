@@ -11,10 +11,14 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -y \
     && apt-get install -y software-properties-common \
     && add-apt-repository -y ppa:kobuk-team/intel-graphics \
+    # main/debug holds the -dbgsym packages.
+    && sed -i 's|^Components: main$|Components: main main/debug|' \
+        /etc/apt/sources.list.d/kobuk-team-ubuntu-intel-graphics-*.sources \
     && apt-get update -y \
     && apt-get install -y \
         build-essential \
         clinfo \
+        gdb \
         git \
         hwinfo \
         intel-gsc \
@@ -31,5 +35,13 @@ RUN apt-get update -y \
         libze-intel-gpu1 \
         va-driver-all \
         vainfo \
+    # Debug symbols for the gdb stacks of .github/scripts/run_with_watchdog.sh.
+    # libigc2-dbgsym and libigdfcl2-dbgsym are left out: they add 2.5 GB.
+    && apt-get install -y \
+        intel-opencl-icd-dbgsym \
+        libc6-dbg \
+        libigdgmm12-dbgsym \
+        libze1-dbgsym \
+        libze-intel-gpu1-dbgsym \
     && apt-get clean all \
     && rm -rf /var/lib/apt/lists/*
