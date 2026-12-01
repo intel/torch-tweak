@@ -307,7 +307,11 @@ class TorchAOBackend(Backend):
             return self._quant_module(*args, **kwargs)
 
     def _deactivate(self):
-        """Deactivates backend."""
+        """Deactivates backend and frees the quantized copy of the weights without a garbage collection."""
+        # `quantize_` binds `extra_repr` of each layer to that layer, so the copy is a reference cycle.
+        for layer in self._quant_module._orig_mod.modules():
+            layer._parameters.clear()
+            layer._buffers.clear()
         self._quant_module = None
 
     def _deploy(self):

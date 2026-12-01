@@ -29,14 +29,23 @@ def empty_device_cache(device: torch.device) -> None:
         torch.xpu.empty_cache()
 
 
-def release_device_memory(device: torch.device, sink: Callable) -> None:
+def release_device_memory(device: torch.device, sink: Callable, *, reset_process_state: bool = True) -> None:
     """Frees the memory nothing references anymore, so the next build starts with the same free memory.
 
     A failed build stays in `BackendState.INIT`, so `Backend.deactivate` never frees its memory.
     Call it after the `except` block, because the active exception holds the failed frames.
     The logged peak counts from the previous call.
+
+    Args:
+        device: Device whose cache is emptied.
+        sink: Receives the memory report.
+        reset_process_state: Also resets torch.compile state for the whole process and collects garbage.
+            Without it, memory held only by reference cycles stays allocated.
     """
-    free_device_memory(device)
+    if reset_process_state:
+        free_device_memory(device)
+    else:
+        empty_device_cache(device)
     if device.type != "xpu":
         return
     free, total = torch.xpu.mem_get_info(device)

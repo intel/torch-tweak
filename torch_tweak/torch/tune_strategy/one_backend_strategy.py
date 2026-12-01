@@ -67,7 +67,7 @@ class OneBackendStrategy(TuneStrategyFindMaxBatchSizeExtension):
             except Exception as exc:
                 cause = self._summarize_failure(exc)
                 if backend is not None and backend.is_active:
-                    backend.deactivate()
+                    self._deactivate_backend(backend)
                 self._log_failure(exc, log_file)
                 module.to(device)  # move module back to device as failed backend could move it to cpu
         # The traceback of the raised error keeps this frame, so it must not reference the failed backend.

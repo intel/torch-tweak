@@ -257,6 +257,37 @@ def test_switching_shapes_keeps_the_compiled_code_of_the_process():
     assert counter.frame_count == 1
 
 
+def test_tuning_a_new_shape_keeps_the_compiled_code_of_the_process():
+    counter = torch._dynamo.testing.CompileCounter()
+    compiled = torch.compile(lambda x: x + 1, backend=counter)
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    compiled(torch.ones(2))
+
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    compiled(torch.ones(2))
+
+    assert counter.frame_count == 1
+
+
+def test_tuning_a_new_shape_does_not_collect_garbage():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    collected = []
+    gc.disable()
+    try:
+        garbage = threading.Event()
+        garbage.cycle = garbage
+        weakref.finalize(garbage, collected.append, "garbage")
+        del garbage
+
+        online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+        assert collected == []
+    finally:
+        gc.enable()
+
+
 def test_switching_shapes_empties_the_device_cache(monkeypatch):
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
     online(torch.tensor([[1.0, 3.0]]))
@@ -281,6 +312,13 @@ class ReportsCompiling(torch.nn.Module):
         return self.linear(x).sum() * 0 + compiling
 
 
+def unchecked_strategy(backend) -> OneBackendStrategy:
+    strategy = OneBackendStrategy(backend)
+    strategy.enable_find_max_batch_size(False)
+    strategy.enable_correctness_check(False)
+    return strategy
+
+
 @pytest.mark.parametrize(
     "backend",
     [
@@ -290,10 +328,7 @@ class ReportsCompiling(torch.nn.Module):
     ids=["inductor", "torchao"],
 )
 def test_shapes_past_the_recompile_limit_run_compiled(backend):
-    strategy = OneBackendStrategy(backend)
-    strategy.enable_find_max_batch_size(False)
-    strategy.enable_correctness_check(False)
-    online = OnlineTunedModule(ReportsCompiling(), "reports_compiling", strategy=strategy)
+    online = OnlineTunedModule(ReportsCompiling(), "reports_compiling", strategy=unchecked_strategy(backend))
     shapes = [(1, 16), (2, 16), (3, 16)]
     with torch._dynamo.config.patch(recompile_limit=1, automatic_dynamic_shapes=False):
         for shape in shapes:
@@ -302,6 +337,38 @@ def test_shapes_past_the_recompile_limit_run_compiled(backend):
         compiled = [online(torch.zeros(shape)).item() for shape in shapes]
 
     assert compiled == [1.0, 1.0, 1.0]
+
+
+def test_a_shape_past_the_accumulated_recompile_limit_runs_without_a_backend():
+    # Entries that earlier tests left on `ReportsCompiling.forward` count toward the limit.
+    torch._dynamo.reset()
+    backend = TorchInductorBackend(TorchInductorBackendConfig(dynamic=False))
+    online = OnlineTunedModule(ReportsCompiling(), "reports_compiling", strategy=unchecked_strategy(backend))
+    with torch._dynamo.config.patch(accumulated_recompile_limit=2, automatic_dynamic_shapes=False):
+        online(torch.zeros(1, 16))
+        online(torch.zeros(2, 16))
+        online(torch.zeros(3, 16))
+
+    assert len(online.backends) == 2
+
+
+@requires_xpu
+def test_switching_shapes_frees_the_torchao_weights_without_a_collection():
+    backend = TorchAOBackend(TorchAOBackendConfig(quantization="int8wo", offload_module=False))
+    online = OnlineTunedModule(
+        torch.nn.Linear(1024, 1024, device="xpu"), "linear", strategy=unchecked_strategy(backend)
+    )
+    online(torch.zeros(1, 1024, device="xpu"))
+    online(torch.zeros(2, 1024, device="xpu"))
+    allocated = torch.xpu.memory_allocated()
+    gc.disable()
+    try:
+        online(torch.zeros(1, 1024, device="xpu"))
+        online(torch.zeros(2, 1024, device="xpu"))
+
+        assert torch.xpu.memory_allocated() == allocated
+    finally:
+        gc.enable()
 
 
 def test_tuned_shapes_are_not_tuned_again():

@@ -135,8 +135,10 @@ class OnlineTunedModule:
     Later calls with the same shapes run the selected backend.
     Only the backend of the last call stays active, since an OpenVINO model holds its own copy of the weights.
     Returning to other shapes activates their backend again, which can recompile it.
-    Switching shapes and `reset` leave the torch.compile state and the garbage collector of the process alone,
-    since the process owns other compiled code and may be inside a loop that a collection disturbs.
+    Tuning, switching shapes, and `reset` leave the torch.compile state and the garbage collector of the process
+    alone, since the process owns other compiled code and may be inside a loop that a collection disturbs.
+    A shape whose backend would pass `torch._dynamo.config.accumulated_recompile_limit` compilations of one
+    `forward` fails to tune and runs `module`.
     Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
     The backends run under `torch.no_grad`, so only the first call with new shapes records autograd history.
 
@@ -297,7 +299,9 @@ class OnlineTunedModule:
             backend = self._restore(published, graph_spec, sample, graph_dir)
             if backend is not None:
                 return backend
-        backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
+        backend = self._strategy.tune(
+            self._module, self._name, graph_spec, [sample], self._device, graph_dir, reset_process_state=False
+        )
         self._raise_if_moved(backend)
         if published is not None:
             try:
@@ -357,7 +361,7 @@ class OnlineTunedModule:
     def _raise_if_moved(self, backend: Backend) -> None:
         misplaced = _misplaced(self._module, self._device)
         if misplaced:
-            backend.deactivate()
+            backend.deactivate(reset_process_state=False)
             raise ValueError(
                 f"Tuning moved parameters or buffers off {self._device}: {misplaced[:3]}."
                 " Every backend of the strategy must leave the module on its device."
