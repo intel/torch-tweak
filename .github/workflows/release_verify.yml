@@ -37,20 +37,43 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
+  prepare:
+    name: Prepare runner
+    uses: ./.github/workflows/reusable_prep_runner.yml
+
   verify:
     name: Verify torch-tweak ${{ inputs.version }} from ${{ inputs.target }}
+    needs: prepare
     runs-on: [BMG]
     timeout-minutes: 60
     container:
-      image: ubuntu:26.04
+      image: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
       options: >-
         --device=/dev/dri
+        --user ${{ needs.prepare.outputs.uid }}:${{ needs.prepare.outputs.gid }}
+        --group-add ${{ needs.prepare.outputs.render_gid }}
       volumes:
         - ${{ github.workspace }}:${{ github.workspace }}
+    env:
+      USER: ${{ needs.prepare.outputs.user }}
+      EnableLEO: "1"
 
     steps:
+      - name: Check the prepared runner
+        env:
+          PREPARED_RUNNER: ${{ needs.prepare.outputs.runner }}
+        run: |
+          if [ "$RUNNER_NAME" != "$PREPARED_RUNNER" ]; then
+            echo "::error::This job must run on the prepared runner $PREPARED_RUNNER, not $RUNNER_NAME."
+            exit 1
+          fi
+
       - name: Require a release version and a known index
         env:
           VERSION: ${{ inputs.version }}
@@ -66,7 +89,13 @@ jobs:
           fi
 
       - name: Remove leftovers from previous runs
-        run: rm -rf dist published
+        run: |
+          rm -rf dist published
+          # Some installed packages contain read-only directories.
+          if [ -d torch-tweak ]; then
+            find torch-tweak -type d ! -perm -u=rwx -exec chmod u+rwx {} \;
+          fi
+          rm -rf torch-tweak
 
       # Only the scripts, so nothing can import torch_tweak from sources.
       - name: Checkout the check scripts
@@ -90,32 +119,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-
-      - name: Install drivers and required packages
-        run: |
-          # extra proxy inherited to docker has to be removed
-          unset no_proxy
-          unset NO_PROXY
-
-          apt-get update -y
-          apt-get install -y software-properties-common
-          add-apt-repository -y ppa:kobuk-team/intel-graphics
-          apt-get update -y
-          apt-get install -y \
-            clinfo \
-            intel-gsc \
-            intel-media-va-driver-non-free \
-            intel-metrics-discovery \
-            intel-ocloc \
-            intel-opencl-icd \
-            libmfx-gen1 \
-            libva-glx2 \
-            libvpl2 \
-            libvpl-tools \
-            libze1 \
-            libze-intel-gpu1 \
-            va-driver-all \
-            vainfo
 
       # The index needs a few minutes to serve a freshly uploaded version.
       - name: Download the wheel from ${{ inputs.target }}

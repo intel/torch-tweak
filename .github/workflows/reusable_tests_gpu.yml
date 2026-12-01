@@ -7,21 +7,35 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
+  prepare:
+    name: Prepare runner
+    uses: ./.github/workflows/reusable_prep_runner.yml
+
   tests:
     name: Tests (GPU)
+    needs: prepare
     runs-on: [BMG]
     timeout-minutes: 60
     container:
-      image: ubuntu:26.04
-      # SYS_PTRACE lets gdb in run_with_watchdog.sh attach to a hung example.
+      image: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # 1. Runs as the runner user: root here can reach the host through the mounted docker.sock.
+      # 2. SYS_PTRACE lets gdb in run_with_watchdog.sh attach to a hung example.
       options: >-
         --device=/dev/dri
         --cap-add=SYS_PTRACE
+        --user ${{ needs.prepare.outputs.uid }}:${{ needs.prepare.outputs.gid }}
+        --group-add ${{ needs.prepare.outputs.render_gid }}
       volumes:
         - ${{ github.workspace }}:${{ github.workspace }}
     env:
+      # getpass.getuser() fails for a uid that is not in /etc/passwd of the image.
+      USER: ${{ needs.prepare.outputs.user }}
       # Shared by tests and examples (which run in their own venvs), so all data lands in one place.
       COVERAGE_RCFILE: ${{ github.workspace }}/torch-tweak/pyproject.toml
       COVERAGE_FILE: ${{ github.workspace }}/torch-tweak/.coverage
@@ -29,10 +43,35 @@ jobs:
       EnableLEO: "1"
 
     steps:
+      - name: Check the prepared runner
+        env:
+          PREPARED_RUNNER: ${{ needs.prepare.outputs.runner }}
+        run: |
+          if [ "$RUNNER_NAME" != "$PREPARED_RUNNER" ]; then
+            echo "::error::This job must run on the prepared runner $PREPARED_RUNNER, not $RUNNER_NAME."
+            exit 1
+          fi
+
+      - name: Remove the previous checkout
+        run: |
+          # Some installed packages contain read-only directories.
+          if [ -d torch-tweak ]; then
+            find torch-tweak -type d ! -perm -u=rwx -exec chmod u+rwx {} \;
+          fi
+          rm -rf torch-tweak
+
       - name: Checkout Torch Tweak repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: torch-tweak
+          persist-credentials: false
+
+      - name: Check that the GPU is visible
+        run: |
+          if ! clinfo -l | grep -q "Device #"; then
+            echo "::error::uid $(id -u) with groups $(id -G) sees no OpenCL device"
+            exit 1
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -41,51 +80,6 @@ jobs:
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-
-      - name: Install drivers and required packages
-        run: |
-          # extra proxy inherited to docker has to be removed
-          unset no_proxy
-          unset NO_PROXY
-
-          apt-get update -y
-          apt-get install -y software-properties-common
-          add-apt-repository -y ppa:kobuk-team/intel-graphics
-          # main/debug holds the -dbgsym packages.
-          sed -i 's|^Components: main$|Components: main main/debug|' \
-            /etc/apt/sources.list.d/kobuk-team-ubuntu-intel-graphics-*.sources
-          apt-get update -y
-          apt-get install -y \
-            build-essential \
-            clinfo \
-            gdb \
-            git \
-            hwinfo \
-            intel-gsc \
-            intel-media-va-driver-non-free \
-            intel-metrics-discovery \
-            intel-ocloc \
-            intel-opencl-icd \
-            libmfx-gen1 \
-            libva-glx2 \
-            libvpl2 \
-            libvpl-tools \
-            libze1 \
-            libze-dev \
-            libze-intel-gpu1 \
-            va-driver-all \
-            vainfo
-
-          # Debug symbols for the gdb stacks of run_with_watchdog.sh.
-          # libigc2-dbgsym and libigdfcl2-dbgsym are left out: they would add 2.5 GB to every run.
-          # Each -dbgsym package pins the exact version of its library, and the PPA can publish it later.
-          apt-get install -y \
-            intel-opencl-icd-dbgsym \
-            libc6-dbg \
-            libigdgmm12-dbgsym \
-            libze1-dbgsym \
-            libze-intel-gpu1-dbgsym \
-            || echo "::warning::Debug symbols not installed; gdb stacks of a hung example lack file and line."
 
       # Install xpu (important!) and dev dependencies (they include tests' deps plus extras for CI).
       - name: Install Torch Tweak

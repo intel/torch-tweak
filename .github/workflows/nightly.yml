@@ -11,6 +11,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/nightly.yml
+      - .github/workflows/reusable_prep_runner.yml
 
 permissions:
   contents: read
@@ -95,79 +96,104 @@ jobs:
           jq -r '.[] | [.severity, .id, .target, .pkg // "-", .version // "-"] | @tsv' "$RUNNER_TEMP/trivy-blocking.json"
           jq -e 'length == 0' "$RUNNER_TEMP/trivy-blocking.json" > /dev/null
 
+  prepare:
+    name: Prepare runner
+    if: github.repository == 'intel/torch-tweak'
+    uses: ./.github/workflows/reusable_prep_runner.yml
+
   semgrep:
     name: Semgrep Scan
-    runs-on: [BMG]
-    # run only on upstream; forks won't have the HW
-    if: github.repository == 'intel/torch-tweak'
-    container: semgrep/semgrep:latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Run Semgrep scan
-        env:
-          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
-        run: semgrep ci --code --secrets
-
-  nightly:
-    name: Long Tests/Examples
+    needs: prepare
     runs-on: [BMG]
     # run only on upstream; forks won't have the HW
     if: github.repository == 'intel/torch-tweak'
     container:
-      image: ubuntu:26.04
+      image: semgrep/semgrep:latest
+      options: --user ${{ needs.prepare.outputs.uid }}:${{ needs.prepare.outputs.gid }}
+    env:
+      USER: ${{ needs.prepare.outputs.user }}
+    steps:
+      - name: Check the prepared runner
+        env:
+          PREPARED_RUNNER: ${{ needs.prepare.outputs.runner }}
+        run: |
+          if [ "$RUNNER_NAME" != "$PREPARED_RUNNER" ]; then
+            echo "::error::This job must run on the prepared runner $PREPARED_RUNNER, not $RUNNER_NAME."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: semgrep
+
+      - name: Run Semgrep scan
+        working-directory: semgrep
+        env:
+          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+          HOME: ${{ runner.temp }}
+        run: semgrep ci --code --secrets
+
+  nightly:
+    name: Long Tests/Examples
+    needs: prepare
+    permissions:
+      contents: read
+      packages: read
+    runs-on: [BMG]
+    # run only on upstream; forks won't have the HW
+    if: github.repository == 'intel/torch-tweak'
+    container:
+      image: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
       options: >-
         --device=/dev/dri
+        --user ${{ needs.prepare.outputs.uid }}:${{ needs.prepare.outputs.gid }}
+        --group-add ${{ needs.prepare.outputs.render_gid }}
       volumes:
         - ${{ github.workspace }}:${{ github.workspace }}
     env:
+      USER: ${{ needs.prepare.outputs.user }}
       # OpenVINO on XPU needs OpenCL on Level Zero, which Battlemage enables only with EnableLEO=1.
       EnableLEO: "1"
 
     steps:
+      - name: Check the prepared runner
+        env:
+          PREPARED_RUNNER: ${{ needs.prepare.outputs.runner }}
+        run: |
+          if [ "$RUNNER_NAME" != "$PREPARED_RUNNER" ]; then
+            echo "::error::This job must run on the prepared runner $PREPARED_RUNNER, not $RUNNER_NAME."
+            exit 1
+          fi
+
+      - name: Remove the previous checkout
+        run: |
+          # Some installed packages contain read-only directories.
+          if [ -d torch-tweak ]; then
+            find torch-tweak -type d ! -perm -u=rwx -exec chmod u+rwx {} \;
+          fi
+          rm -rf torch-tweak
+
       - name: Checkout Torch Tweak repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: torch-tweak
 
-      - name: Install drivers and required packages
-        run: |
-          # extra proxy inherited to docker has to be removed
-          unset no_proxy
-          unset NO_PROXY
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
 
-          apt-get update -y
-          apt-get install -y software-properties-common
-          add-apt-repository -y ppa:kobuk-team/intel-graphics
-          apt-get update -y
-          apt-get install -y \
-            build-essential \
-            clinfo \
-            git \
-            hwinfo \
-            intel-gsc \
-            intel-media-va-driver-non-free \
-            intel-metrics-discovery \
-            intel-ocloc \
-            intel-opencl-icd \
-            libmfx-gen1 \
-            libva-glx2 \
-            libvpl2 \
-            libvpl-tools \
-            libze1 \
-            libze-dev \
-            libze-intel-gpu1 \
-            python3 \
-            python3-pip \
-            python3-venv \
-            va-driver-all \
-            vainfo
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Create venv
         run: |
-          python3 -m venv /opt/venv
-          echo "/opt/venv/bin" >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       # Install xpu (important!) and dev dependencies (they include tests' deps plus extras for CI).
       - name: Install Torch Tweak

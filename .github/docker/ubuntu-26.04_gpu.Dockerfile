@@ -35,16 +35,20 @@ RUN apt-get update -y \
         libze-dev \
         libze-intel-gpu1 \
         va-driver-all \
-        vainfo \
-    # Debug symbols for the gdb stacks of .github/scripts/run_with_watchdog.sh.
-    # libigc2-dbgsym and libigdfcl2-dbgsym are left out: they add 2.5 GB.
-    && apt-get install -y --no-install-recommends \
-        intel-opencl-icd-dbgsym \
-        libc6-dbg \
-        libigdgmm12-dbgsym \
-        libze1-dbgsym \
-        libze-intel-gpu1-dbgsym \
-    && apt-get clean all \
+        vainfo
+
+# Debug symbols for the gdb stacks of run_with_watchdog.sh.
+# libigc2-dbgsym and libigdfcl2-dbgsym are left out: they would add 2.5 GB.
+# Each -dbgsym package pins the exact version of its library, and the PPA can publish it later.
+RUN apt-get install -y --no-install-recommends \
+    intel-opencl-icd-dbgsym \
+    libc6-dbg \
+    libigdgmm12-dbgsym \
+    libze1-dbgsym \
+    libze-intel-gpu1-dbgsym \
+    || echo "::warning::Debug symbols not installed; gdb stacks of a hung example lack file and line."
+
+RUN apt-get clean all \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --user-group runner

@@ -1,0 +1,61 @@
+name: Prepare BMG runner
+
+on:
+  workflow_call:
+    outputs:
+      runner:
+        description: Runner that was prepared
+        value: ${{ jobs.prepare.outputs.runner }}
+      user:
+        description: Runner user name
+        value: ${{ jobs.prepare.outputs.user }}
+      uid:
+        description: Runner user ID
+        value: ${{ jobs.prepare.outputs.uid }}
+      gid:
+        description: Runner group ID
+        value: ${{ jobs.prepare.outputs.gid }}
+      render_gid:
+        description: GPU render device group ID
+        value: ${{ jobs.prepare.outputs.render_gid }}
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare runner
+    runs-on: [BMG]
+    timeout-minutes: 15
+    outputs:
+      runner: ${{ steps.ids.outputs.runner }}
+      user: ${{ steps.ids.outputs.user }}
+      uid: ${{ steps.ids.outputs.uid }}
+      gid: ${{ steps.ids.outputs.gid }}
+      render_gid: ${{ steps.ids.outputs.render_gid }}
+    steps:
+      - name: Read the runner user and the GPU group
+        id: ids
+        run: |
+          render_gid=$(stat -c %g /dev/dri/renderD* | sort -u)
+          if [ "$(echo "$render_gid" | wc -l)" -ne 1 ]; then
+            echo "::error::/dev/dri/renderD* belong to more than one group: $render_gid"
+            exit 1
+          fi
+          {
+            echo "runner=$RUNNER_NAME"
+            echo "user=$(id -un)"
+            echo "uid=$(id -u)"
+            echo "gid=$(id -g)"
+            echo "render_gid=$render_gid"
+          } >> "$GITHUB_OUTPUT"
+
+      # Root containers can leave files that the runner user cannot access.
+      - name: Give the runner user the files of root jobs
+        run: |
+          docker run --rm \
+            --volume "$RUNNER_WORKSPACE:/runner/workspace" \
+            --volume "$RUNNER_TOOL_CACHE:/runner/tool" \
+            --volume "$RUNNER_TEMP:/runner/temp" \
+            ubuntu:26.04 \
+            chown -R "$(id -u):$(id -g)" /runner
