@@ -53,7 +53,7 @@ jobs:
           apt-get update -y
           apt-get install -y software-properties-common
           add-apt-repository -y ppa:kobuk-team/intel-graphics
-          # main/debug holds the -dbgsym packages that run_with_watchdog.sh installs on a hang.
+          # main/debug holds the -dbgsym packages.
           sed -i 's|^Components: main$|Components: main main/debug|' \
             /etc/apt/sources.list.d/kobuk-team-ubuntu-intel-graphics-*.sources
           apt-get update -y
@@ -77,6 +77,15 @@ jobs:
             libze-intel-gpu1 \
             va-driver-all \
             vainfo
+
+          # Debug symbols for the gdb stacks of run_with_watchdog.sh.
+          # libigc2-dbgsym and libigdfcl2-dbgsym are left out: they would add 2.5 GB to every run.
+          apt-get install -y \
+            intel-opencl-icd-dbgsym \
+            libc6-dbg \
+            libigdgmm12-dbgsym \
+            libze1-dbgsym \
+            libze-intel-gpu1-dbgsym
 
       # Install xpu (important!) and dev dependencies (they include tests' deps plus extras for CI).
       - name: Install Torch Tweak
@@ -109,15 +118,6 @@ jobs:
           ONEAPI_DEVICE_SELECTOR: level_zero:gpu
           # Prints the Python stack when run_with_watchdog.sh sends SIGABRT.
           PYTHONFAULTHANDLER: "1"
-          # Smallest first. libigc2-dbgsym and libigdfcl2-dbgsym together download about 2.5 GB.
-          WATCHDOG_DEBUG_PACKAGES: >-
-            libc6-dbg
-            libze1-dbgsym
-            libigdgmm12-dbgsym
-            intel-opencl-icd-dbgsym
-            libze-intel-gpu1-dbgsym
-            libigc2-dbgsym
-            libigdfcl2-dbgsym
         working-directory: torch-tweak
         run: |
           watchdog="$PWD/.github/scripts/run_with_watchdog.sh"
