@@ -1,8 +1,7 @@
-name: CI image (GPU)
+name: Rebuild Docker images
 
-# Build the image with the Intel GPU driver stack for the jobs on the BMG runner,
-# and publish it to ghcr.io as torch-tweak-ci-gpu.
-# On pull requests the image is only built, to check the Dockerfile.
+# Build the images under .github/docker and publish them to ghcr.io.
+# On pull requests the images are only built, to check the Dockerfiles.
 
 on:
   schedule:
@@ -11,13 +10,11 @@ on:
   push:
     branches:
       - main
-    paths:
-      - .github/docker/gpu/**
-      - .github/workflows/ci_image_gpu.yml
+    paths: &image-paths
+      - .github/docker/**
+      - .github/workflows/rebuild_docker_images.yml
   pull_request:
-    paths:
-      - .github/docker/gpu/**
-      - .github/workflows/ci_image_gpu.yml
+    paths: *image-paths
 
 permissions:
   contents: read
@@ -27,39 +24,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  image:
-    name: Build image
+  ubuntu-gpu:
+    name: Build ubuntu-26.04_gpu
     runs-on: ${{ github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu
     steps:
       - name: Checkout Torch Tweak repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: .github/docker
 
       - name: Build image
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/torch-tweak-ci-gpu"
-          echo "IMAGE=$image" >> "$GITHUB_ENV"
           docker build --pull \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            --tag "$image:latest" \
-            --tag "$image:$(date -u +%Y%m%d)" \
-            .github/docker/gpu
+            --tag "$IMAGE:latest" \
+            --tag "$IMAGE:$(date -u +%Y%m%d)" \
+            --file .github/docker/ubuntu-26.04_gpu.Dockerfile \
+            .github/docker
 
       - name: List driver packages
         run: |
           docker run --rm "$IMAGE:latest" \
             dpkg-query -W intel-opencl-icd libze-intel-gpu1 libze1 intel-ocloc
 
+      - name: Log in to ghcr.io
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Publish image
-        if: github.event_name != 'pull_request'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push --all-tags "$IMAGE"
+        if: github.ref == 'refs/heads/main'
+        run: docker push --all-tags "$IMAGE"

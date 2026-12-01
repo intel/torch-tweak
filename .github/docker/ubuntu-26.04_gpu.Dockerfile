@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Ubuntu with the Intel GPU driver stack for the jobs on the BMG runner.
-# Built and published by .github/workflows/ci_image_gpu.yml.
+# Built and published by .github/workflows/rebuild_docker_images.yml.
 
-FROM ubuntu:26.04
+FROM registry.hub.docker.com/library/ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -31,4 +31,5 @@ RUN apt-get update -y \
         libze-intel-gpu1 \
         va-driver-all \
         vainfo \
+    && apt-get clean all \
     && rm -rf /var/lib/apt/lists/*
