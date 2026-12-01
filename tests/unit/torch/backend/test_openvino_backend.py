@@ -6,8 +6,8 @@
 """Unit tests for OpenVINOBackend."""
 
 import collections
+import ctypes
 import dataclasses
-import gc
 import logging
 import shutil
 import uuid
@@ -27,6 +27,7 @@ from tests.utilities.helpers import LEO_MISSING, has_leo, requires_leo, requires
 from torch_tweak.torch.backend.openvino import (
     OpenVINOBackend,
     OpenVINOBackendConfig,
+    openvino_backend,
     ov_model_converter,
     xpu_remote,
 )
@@ -1272,22 +1273,60 @@ def test_openvino_xpu_rejects_an_input_on_the_cpu(tmp_path):
         backend.infer(torch.zeros(2, 3))
 
 
+_CL_CONTEXT_REFERENCE_COUNT = 0x1080
+
+
 @requires_leo
-def test_openvino_xpu_releases_the_opencl_context_when_the_backend_is_collected(tmp_path, monkeypatch):
-    # Release backends that earlier tests left for the collector.
-    gc.collect()
-    release_context = xpu_remote._opencl().clReleaseContext
-    released = []
-    monkeypatch.setattr(
-        xpu_remote._opencl(), "clReleaseContext", lambda context: released.append(release_context(context))
-    )
+def test_openvino_xpu_deactivate_drops_every_reference_to_the_opencl_context(tmp_path, monkeypatch):
+    opencl = ctypes.CDLL("libOpenCL.so.1")
+    opencl.clRetainContext.argtypes = [ctypes.c_void_p]
+    opencl.clReleaseContext.argtypes = [ctypes.c_void_p]
+    opencl.clGetContextInfo.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_size_t,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    contexts = []
+    opencl_context = xpu_remote._opencl_context
+
+    def retained_opencl_context(device):
+        context = opencl_context(device)
+        opencl.clRetainContext(context)
+        contexts.append(context)
+        return context
+
+    monkeypatch.setattr(xpu_remote, "_opencl_context", retained_opencl_context)
     sample = torch.zeros(2, 3, device="xpu")
     backend = backend_build(OpenVINOBackend(), _DoubleModel(), [((sample,), {})], tmp_path, torch.device("xpu"))
 
-    del backend
-    gc.collect()
+    backend.deactivate()
 
-    assert released == [0]
+    count = ctypes.c_uint32()
+    opencl.clGetContextInfo(contexts[0], _CL_CONTEXT_REFERENCE_COUNT, ctypes.sizeof(count), ctypes.byref(count), None)
+    opencl.clReleaseContext(contexts[0])
+    assert count.value == 1
+
+
+class _FailingInferRequest:
+    def __init__(self, *args):
+        raise RuntimeError("create_infer_request failed")
+
+
+@requires_leo
+def test_openvino_xpu_build_after_a_failed_infer_request_runs_on_the_xpu(tmp_path, monkeypatch):
+    sample = torch.zeros(2, 3, device="xpu")
+    backend = OpenVINOBackend()
+    with monkeypatch.context() as failing:
+        failing.setattr(openvino_backend, "XpuInferRequest", _FailingInferRequest)
+        with pytest.raises(RuntimeError, match="create_infer_request failed"):
+            backend_build(backend, _DoubleModel(), [((sample,), {})], tmp_path, torch.device("xpu"))
+    backend_build(backend, _DoubleModel(), [((sample,), {})], tmp_path, torch.device("xpu"))
+
+    actual = backend.infer(torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], device="xpu"))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 4.0, 6.0], [8.0, 10.0, 12.0]], device="xpu"))
 
 
 @requires_xpu
