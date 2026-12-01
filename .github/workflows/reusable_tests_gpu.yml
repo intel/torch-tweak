@@ -7,19 +7,66 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
+  prepare:
+    name: Prepare runner
+    runs-on: [BMG]
+    timeout-minutes: 15
+    outputs:
+      user: ${{ steps.ids.outputs.user }}
+      uid: ${{ steps.ids.outputs.uid }}
+      gid: ${{ steps.ids.outputs.gid }}
+      render_gid: ${{ steps.ids.outputs.render_gid }}
+    steps:
+      - name: Read the runner user and the GPU group
+        id: ids
+        run: |
+          render_gid=$(stat -c %g /dev/dri/renderD* | sort -u)
+          if [ "$(echo "$render_gid" | wc -l)" -ne 1 ]; then
+            echo "::error::/dev/dri/renderD* belong to more than one group: $render_gid"
+            exit 1
+          fi
+          {
+            echo "user=$(id -un)"
+            echo "uid=$(id -u)"
+            echo "gid=$(id -g)"
+            echo "render_gid=$render_gid"
+          } >> "$GITHUB_OUTPUT"
+
+      # Jobs that run as root in a container, such as nightly, leave root-owned files
+      # in the workspace, the tool cache, and the temp directory of the runner.
+      - name: Give the runner user the files of root jobs
+        run: |
+          docker run --rm \
+            --volume "$RUNNER_WORKSPACE:/runner/workspace" \
+            --volume "$RUNNER_TOOL_CACHE:/runner/tool" \
+            --volume "$RUNNER_TEMP:/runner/temp" \
+            ubuntu:26.04 \
+            chown -R "$(id -u):$(id -g)" /runner
+
   tests:
     name: Tests (GPU)
+    needs: prepare
     runs-on: [BMG]
     timeout-minutes: 60
     container:
-      image: ubuntu:26.04
+      # Built by rebuild_docker_images.yml.
+      image: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # Runs as the runner user: root here can reach the host through the mounted docker.sock.
       options: >-
         --device=/dev/dri
+        --user ${{ needs.prepare.outputs.uid }}:${{ needs.prepare.outputs.gid }}
+        --group-add ${{ needs.prepare.outputs.render_gid }}
       volumes:
         - ${{ github.workspace }}:${{ github.workspace }}
     env:
+      # getpass.getuser() fails for a uid that is not in /etc/passwd of the image.
+      USER: ${{ needs.prepare.outputs.user }}
       # Shared by tests and examples (which run in their own venvs), so all data lands in one place.
       COVERAGE_RCFILE: ${{ github.workspace }}/torch-tweak/pyproject.toml
       COVERAGE_FILE: ${{ github.workspace }}/torch-tweak/.coverage
@@ -31,6 +78,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: torch-tweak
+          persist-credentials: false
+
+      - name: Check that the GPU is visible
+        run: |
+          if ! clinfo -l | grep -q "Device #"; then
+            echo "::error::uid $(id -u) with groups $(id -G) sees no OpenCL device"
+            exit 1
+          fi
 
       # TODO: Change back to "3.x" once openvino releases 3.15 version
       # ref. https://github.com/openvinotoolkit/openvino/issues/38721
@@ -41,36 +96,6 @@ jobs:
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-
-      - name: Install drivers and required packages
-        run: |
-          # extra proxy inherited to docker has to be removed
-          unset no_proxy
-          unset NO_PROXY
-
-          apt-get update -y
-          apt-get install -y software-properties-common
-          add-apt-repository -y ppa:kobuk-team/intel-graphics
-          apt-get update -y
-          apt-get install -y \
-            build-essential \
-            clinfo \
-            git \
-            hwinfo \
-            intel-gsc \
-            intel-media-va-driver-non-free \
-            intel-metrics-discovery \
-            intel-ocloc \
-            intel-opencl-icd \
-            libmfx-gen1 \
-            libva-glx2 \
-            libvpl2 \
-            libvpl-tools \
-            libze1 \
-            libze-dev \
-            libze-intel-gpu1 \
-            va-driver-all \
-            vainfo
 
       # Install xpu (important!) and dev dependencies (they include tests' deps plus extras for CI).
       - name: Install Torch Tweak

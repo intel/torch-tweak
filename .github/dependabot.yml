@@ -32,6 +32,18 @@ updates:
       - "*"
     multi-ecosystem-group: "all"
 
+  - package-ecosystem: "docker"
+    directory: "/.github/docker"
+    patterns:
+      - "*"
+    # Update only the digest; the kobuk-team PPA publishes per Ubuntu release.
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+    multi-ecosystem-group: "all"
+
   - package-ecosystem: "pre-commit"
     directory: "/"
     patterns:
