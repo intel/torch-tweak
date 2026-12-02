@@ -80,12 +80,14 @@ jobs:
 
           # Debug symbols for the gdb stacks of run_with_watchdog.sh.
           # libigc2-dbgsym and libigdfcl2-dbgsym are left out: they would add 2.5 GB to every run.
+          # Each -dbgsym package pins the exact version of its library, and the PPA can publish it later.
           apt-get install -y \
             intel-opencl-icd-dbgsym \
             libc6-dbg \
             libigdgmm12-dbgsym \
             libze1-dbgsym \
-            libze-intel-gpu1-dbgsym
+            libze-intel-gpu1-dbgsym \
+            || echo "::warning::Debug symbols not installed; gdb stacks of a hung example lack file and line."
 
       # Install xpu (important!) and dev dependencies (they include tests' deps plus extras for CI).
       - name: Install Torch Tweak
