@@ -3,7 +3,6 @@
 """Find the fastest cut depth of a transformer encoder with tweak, then save and load it."""
 
 import os
-import sys
 import tempfile
 
 import torch
@@ -39,8 +38,7 @@ def main() -> None:
     print(result)
     if result.best_depth is None:
         print("No depth beats the untuned model by more than the tie tolerance.")
-        sys.stdout.flush()
-        os._exit(0)
+        return
 
     with tempfile.TemporaryDirectory() as directory:
         path = os.path.join(directory, "encoder.tt")
@@ -49,9 +47,6 @@ def main() -> None:
         with torch.no_grad():
             torch.testing.assert_close(loaded(batch), expected, rtol=1e-2, atol=1e-2)
     print(f"Depth {result.best_depth} saved and loaded, outputs match.")
-    sys.stdout.flush()
-    # Level Zero can SIGSEGV (exit 139) while the interpreter unloads XPU state.
-    os._exit(0)
 
 
 if __name__ == "__main__":
