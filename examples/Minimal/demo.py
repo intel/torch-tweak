@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tune a small MLP and keep the faster backend."""
 
-import os
 import sys
 
 import torch
@@ -17,7 +16,7 @@ from torch_tweak.torch.backend import (
 
 
 def main() -> None:
-    """Tune a small MLP, print each backend fastest first, and exit the process."""
+    """Tune a small MLP and print each backend fastest first."""
     xpu = getattr(torch, "xpu", None)
     device = "xpu" if xpu is not None and xpu.is_available() else "cpu"
     model = nn.Sequential(nn.Linear(32, 32), nn.ReLU(), nn.Linear(32, 8)).eval().to(device)
@@ -37,14 +36,10 @@ def main() -> None:
     results = strategy.results[-1].highest_throughput_results if strategy.results else []
     if not results:
         print("Tuning did not select a backend.", file=sys.stderr)
-        sys.stderr.flush()
-        os._exit(1)
+        sys.exit(1)
 
     for result in sorted(results, key=lambda item: item.throughput, reverse=True):
         print(f"{result.backend_details}: {result.throughput:.1f} samples/s")
-    sys.stdout.flush()
-    # Level Zero can SIGSEGV (exit 139) while the interpreter unloads XPU state.
-    os._exit(0)
 
 
 if __name__ == "__main__":

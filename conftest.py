@@ -5,7 +5,6 @@
 # NOTE: This file has been modified by Intel Corporation.
 """Pytest fixtures both for unit and integration tests and docttest for production code."""
 
-import atexit
 import logging
 import os
 
@@ -20,15 +19,6 @@ from torch_tweak.utils.logging import setup_logging
 # driver enables it by default. The driver reads EnableLEO once, when the first OpenCL call in the
 # process runs.
 os.environ.setdefault("EnableLEO", "1")
-
-
-def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """Schedule a hard exit after pytest finishes reporting.
-
-    The callback is registered most recent, it runs before any older atexit handlers
-    and C-extension teardowns (LIFO order). It still allows pytest to print summary.
-    """
-    atexit.register(os._exit, exitstatus)
 
 
 @pytest.fixture(autouse=True)
