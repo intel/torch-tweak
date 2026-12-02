@@ -15,8 +15,10 @@ jobs:
     timeout-minutes: 60
     container:
       image: ubuntu:26.04
+      # SYS_PTRACE lets gdb in run_with_watchdog.sh attach to a hung example.
       options: >-
         --device=/dev/dri
+        --cap-add=SYS_PTRACE
       volumes:
         - ${{ github.workspace }}:${{ github.workspace }}
     env:
@@ -51,10 +53,14 @@ jobs:
           apt-get update -y
           apt-get install -y software-properties-common
           add-apt-repository -y ppa:kobuk-team/intel-graphics
+          # main/debug holds the -dbgsym packages.
+          sed -i 's|^Components: main$|Components: main main/debug|' \
+            /etc/apt/sources.list.d/kobuk-team-ubuntu-intel-graphics-*.sources
           apt-get update -y
           apt-get install -y \
             build-essential \
             clinfo \
+            gdb \
             git \
             hwinfo \
             intel-gsc \
@@ -71,6 +77,17 @@ jobs:
             libze-intel-gpu1 \
             va-driver-all \
             vainfo
+
+          # Debug symbols for the gdb stacks of run_with_watchdog.sh.
+          # libigc2-dbgsym and libigdfcl2-dbgsym are left out: they would add 2.5 GB to every run.
+          # Each -dbgsym package pins the exact version of its library, and the PPA can publish it later.
+          apt-get install -y \
+            intel-opencl-icd-dbgsym \
+            libc6-dbg \
+            libigdgmm12-dbgsym \
+            libze1-dbgsym \
+            libze-intel-gpu1-dbgsym \
+            || echo "::warning::Debug symbols not installed; gdb stacks of a hung example lack file and line."
 
       # Install xpu (important!) and dev dependencies (they include tests' deps plus extras for CI).
       - name: Install Torch Tweak
@@ -101,29 +118,36 @@ jobs:
       - name: Run examples
         env:
           ONEAPI_DEVICE_SELECTOR: level_zero:gpu
+          # Prints the Python stack when run_with_watchdog.sh sends SIGABRT.
+          PYTHONFAULTHANDLER: "1"
         working-directory: torch-tweak
         run: |
+          watchdog="$PWD/.github/scripts/run_with_watchdog.sh"
+          run_example() {
+            "$watchdog" 900 uv run coverage run "$@"
+          }
+
           echo "::group::minimal"
-          uv run coverage run examples/Minimal/demo.py
+          run_example examples/Minimal/demo.py
           echo "::endgroup::"
 
           echo "::group::tweak"
-          uv run coverage run examples/Tweak/demo.py
+          run_example examples/Tweak/demo.py
           echo "::endgroup::"
 
           echo "::group::llm"
           cd examples/LLM
           uv sync --group coverage
-          uv run coverage run -m llm.tune --model_id microsoft/Phi-3-mini-4k-instruct
-          uv run coverage run -m llm.benchmark --model_id microsoft/Phi-3-mini-4k-instruct --sequence_lengths "128,1024"
+          run_example -m llm.tune --model_id microsoft/Phi-3-mini-4k-instruct
+          run_example -m llm.benchmark --model_id microsoft/Phi-3-mini-4k-instruct --sequence_lengths "128,1024"
           cd -
           echo "::endgroup::"
 
           echo "::group::e5large"
           cd examples/E5Large
           uv sync --group coverage
-          uv run coverage run -m e5large.tune
-          uv run coverage run -m e5large.inference --prompt "query: What is the capital city of France?"
+          run_example -m e5large.tune
+          run_example -m e5large.inference --prompt "query: What is the capital city of France?"
           cd -
           echo "::endgroup::"
 
