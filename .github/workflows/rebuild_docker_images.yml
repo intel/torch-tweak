@@ -1,0 +1,68 @@
+name: Rebuild Docker images
+
+# Build the images under .github/docker and publish them to ghcr.io.
+# On pull requests the images are only built, to check the Dockerfiles.
+
+on:
+  schedule:
+    - cron: "0 2 * * 0"  # 02:00 UTC, Sunday
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths: &image-paths
+      - .github/docker/**
+      - .github/workflows/rebuild_docker_images.yml
+  pull_request:
+    paths: *image-paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ubuntu-gpu:
+    name: Build ubuntu-26.04_gpu
+    runs-on: ${{ github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu
+    steps:
+      - name: Checkout Torch Tweak repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/docker
+
+      - name: Build image
+        run: |
+          docker build --pull \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "$IMAGE:latest" \
+            --tag "$IMAGE:$(date -u +%Y%m%d)" \
+            --file .github/docker/ubuntu-26.04_gpu.Dockerfile \
+            .github/docker
+
+      - name: List driver packages
+        run: |
+          docker run --rm "$IMAGE:latest" \
+            dpkg-query -W intel-opencl-icd libze-intel-gpu1 libze1 intel-ocloc
+
+      - name: Log in to ghcr.io
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish image
+        if: github.ref == 'refs/heads/main'
+        run: docker push --all-tags "$IMAGE"
