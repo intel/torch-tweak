@@ -33,6 +33,8 @@ from torch_tweak.torch.module.tunable_module import sanitize_model_name
 from torch_tweak.torch.tune_strategy import HighestThroughputStrategy, NoCorrectBackendError
 from torch_tweak.torch.tune_strategy.default_backends import default_backends
 from torch_tweak.torch.tune_strategy.tune_strategy import TuneStrategy
+from torch_tweak.torch.utils.compile import RecompileLimitError
+from torch_tweak.torch.utils.memory import keep_process_state
 from torch_tweak.torch.utils.module import get_module_device, weights_fingerprint
 from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
@@ -139,8 +141,9 @@ class OnlineTunedModule:
     alone, since the process owns other compiled code and may be inside a loop that a collection disturbs.
     A shape whose backend would pass `torch._dynamo.config.accumulated_recompile_limit` compilations of one
     `forward` fails to tune and runs `module`.
-    A `forward` that the process already compiled past `recompile_limit` outside Torch Tweak stays in eager,
-    and so do the backends that compile it.
+    A `forward` that dynamo stopped compiling stays in eager for every shape, and so do the backends that compile it.
+    Dynamo stops after the process compiled it past `recompile_limit` outside Torch Tweak, or after a shape that it
+    could not trace.
     Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
     The backends run under `torch.no_grad`, so only the first call with new shapes records autograd history.
 
@@ -215,6 +218,23 @@ class OnlineTunedModule:
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         """Runs the backend tuned for these shapes, tuning them first if they are new."""
+        with keep_process_state():
+            return self._call(args, kwargs)
+
+    def reset(self) -> None:
+        """Drops every tuned shape and removes the private graph directory.
+
+        The next call with any shape restores a published selection for the current weights or tunes again.
+        """
+        with keep_process_state():
+            self._deactivate_active()
+        self._backends.clear()
+        self._failed.clear()
+        self._model_key = None
+        self._remove_private_dir()
+        self._create_private_dir()
+
+    def _call(self, args: tuple, kwargs: dict) -> Any:
         try:
             inputs = SampleMetadata.from_inputs(args, kwargs, strict=True)
             key = _shapes_key(inputs)
@@ -262,18 +282,6 @@ class OnlineTunedModule:
             self._active = self._backends[key] = backend
         return output
 
-    def reset(self) -> None:
-        """Drops every tuned shape and removes the private graph directory.
-
-        The next call with any shape restores a published selection for the current weights or tunes again.
-        """
-        self._deactivate_active()
-        self._backends.clear()
-        self._failed.clear()
-        self._model_key = None
-        self._remove_private_dir()
-        self._create_private_dir()
-
     def _mark_failed(self, key: Hashable, step: str) -> None:
         logger.warning(
             "%s failed for %s. This shape runs the module without a backend.", step, self._name, exc_info=True
@@ -282,7 +290,7 @@ class OnlineTunedModule:
 
     def _deactivate_active(self) -> None:
         if self._active is not None:
-            self._active.deactivate(reset_process_state=False)
+            self._active.deactivate()
             self._active = None
 
     def _create_private_dir(self) -> None:
@@ -301,9 +309,7 @@ class OnlineTunedModule:
             backend = self._restore(published, graph_spec, sample, graph_dir)
             if backend is not None:
                 return backend
-        backend = self._strategy.tune(
-            self._module, self._name, graph_spec, [sample], self._device, graph_dir, reset_process_state=False
-        )
+        backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
         self._raise_if_moved(backend)
         if published is not None:
             try:
@@ -352,13 +358,10 @@ class OnlineTunedModule:
             shutil.copytree(published / backend_key, backend_dir, copy_function=_link_or_copy)
             backend.build(self._module, graph_spec, [sample], self._device, backend_dir)
         except Exception as error:
-            # Importing `torch._dynamo` takes 0.4 s, which a process that never compiles does not pay.
-            from torch._dynamo.exc import FailOnRecompileLimitHit
-
             logger.warning("Restoring %s from %s failed, tuning again", backend.describe(), published, exc_info=True)
             shutil.rmtree(backend_dir, ignore_errors=True)
             # The limit counts the compilations of this process, so the published files still serve other processes.
-            if not isinstance(error, FailOnRecompileLimitHit):
+            if not isinstance(error, RecompileLimitError):
                 shutil.rmtree(published, ignore_errors=True)
             return None
         self._raise_if_moved(backend)
@@ -368,7 +371,7 @@ class OnlineTunedModule:
     def _raise_if_moved(self, backend: Backend) -> None:
         misplaced = _misplaced(self._module, self._device)
         if misplaced:
-            backend.deactivate(reset_process_state=False)
+            backend.deactivate()
             raise ValueError(
                 f"Tuning moved parameters or buffers off {self._device}: {misplaced[:3]}."
                 " Every backend of the strategy must leave the module on its device."

@@ -171,3 +171,30 @@ def test_serialization_leaves_out_samples_a_checkpoint_cannot_hold(tmp_path):
     loaded_backend.activate()
 
     torch.testing.assert_close(loaded_backend.infer(x, cache=_Cache()), backend.infer(x, cache=_Cache()))
+
+
+class FailsWhenAsked(nn.Module):
+    """Raises while `fail` is set."""
+
+    def __init__(self):
+        super().__init__()
+        self.fail = False
+
+    def forward(self, x):
+        if self.fail:
+            raise RuntimeError("asked to fail")
+        return x * 2
+
+
+def test_a_failed_activation_fails_again_on_the_next_try(torch_device, tmp_path):
+    module = FailsWhenAsked()
+    backend = TorchInductorBackend(TorchInductorBackendConfig())
+    data = [((torch.ones(2, device=torch_device),), {})]
+    backend.build(module, graph_spec=Mock(spec=GraphSpec), data=data, device=torch_device, cache_dir=tmp_path)
+    backend.deactivate()
+    module.fail = True
+    with pytest.raises(RuntimeError, match="asked to fail"):
+        backend.activate()
+
+    with pytest.raises(RuntimeError, match="asked to fail"):
+        backend.activate()

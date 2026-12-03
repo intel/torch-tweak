@@ -56,7 +56,6 @@ class TuneStrategy(ABC):
         """
         self._sink = sink or self._logger.info
         self._enable_correctness_check = True
-        self._reset_process_state = True
         self._system_monitor = SystemMonitor()
 
     def tune_dry_run(
@@ -83,27 +82,13 @@ class TuneStrategy(ABC):
         data: list[Sample],
         device: torch.device,
         cache_dir: Path,
-        *,
-        reset_process_state: bool = True,
     ) -> Backend:
-        """Tunes given torch module with provided graph_spec and data.
-
-        Args:
-            module: Module to tune.
-            name: Name of the module in logs and file names.
-            graph_spec: Input and output specification of the graph.
-            data: Samples to build, check, and measure the backends with.
-            device: Device to tune on.
-            cache_dir: Directory for the files of each backend.
-            reset_process_state: Resets torch.compile state for the whole process and collects garbage between
-                backends. Without it, only the device cache is emptied, and the compiled code of the process stays.
-        """
-        self._reset_process_state = reset_process_state
+        """Tunes given torch module with provided graph_spec and data."""
         self._describe(module, name, graph_spec, data, device, cache_dir)
         with Timer(name=f"Tune `{self.__class__.__name__}`", sink=self._sink):
             # The exception of a failed earlier tune holds its memory until the caller has handled it.
             # `TunableModule.tune` deactivates the backends it already selected before calling `tune`.
-            self._release_device_memory(device)
+            release_device_memory(device, self._sink)
             # Taken once, before a backend build moves the module off `device`.
             reference_outputs = (
                 self._reference_outputs(module, name, data, device) if self._enable_correctness_check else None
@@ -245,14 +230,6 @@ class TuneStrategy(ABC):
     def candidate_backends(self, device: torch.device) -> list[Backend]:
         """The unbuilt backends this strategy chooses from on `device`. Empty when they are unknown before tuning."""
         return []
-
-    def _deactivate_backend(self, backend: Backend) -> None:
-        """Deactivates `backend` with the `reset_process_state` of the current `tune`."""
-        backend.deactivate(reset_process_state=self._reset_process_state)
-
-    def _release_device_memory(self, device: torch.device) -> None:
-        """Releases device memory with the `reset_process_state` of the current `tune`."""
-        release_device_memory(device, self._sink, reset_process_state=self._reset_process_state)
 
     @staticmethod
     def _count_layers(module: nn.Module) -> int:

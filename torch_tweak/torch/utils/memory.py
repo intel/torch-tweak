@@ -6,46 +6,61 @@
 """PyTorch memory utilities for garbage collection and XPU cache cleanup."""
 
 import gc
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from ctypes import CDLL, util
 
 import torch
 
 from torch_tweak.utils.logging import log
 
+_keeping_process_state: ContextVar[bool] = ContextVar("keeping_process_state", default=False)
+
+
+@contextmanager
+def keep_process_state() -> Generator[None]:
+    """Leaves the torch.compile state and the garbage collector of the process alone inside the block.
+
+    `free_device_memory` then only empties the device cache, and `cleanup_memory` skips the collection.
+    Memory held only by reference cycles stays allocated.
+    `shared_process_compile` lifts `recompile_limit` and skips the collection after each compilation.
+    The setting covers the calling thread only.
+    """
+    token = _keeping_process_state.set(True)
+    try:
+        yield
+    finally:
+        _keeping_process_state.reset(token)
+
+
+def is_keeping_process_state() -> bool:
+    """Whether the caller is inside `keep_process_state`."""
+    return _keeping_process_state.get()
+
 
 def free_device_memory(device: torch.device) -> None:
-    """Drops the compile caches, collects garbage, and returns the unused cached XPU blocks to the driver."""
-    torch._dynamo.reset()
-    torch.compiler.reset()
-    gc.collect()
-    empty_device_cache(device)
+    """Drops the compile caches, collects garbage, and returns the unused cached XPU blocks to the driver.
 
-
-def empty_device_cache(device: torch.device) -> None:
-    """Returns the unused cached XPU blocks to the driver."""
+    Inside `keep_process_state`, it only returns the cached XPU blocks.
+    """
+    if not is_keeping_process_state():
+        torch._dynamo.reset()
+        torch.compiler.reset()
+        gc.collect()
     if device.type == "xpu":
         torch.xpu.synchronize(device)
         torch.xpu.empty_cache()
 
 
-def release_device_memory(device: torch.device, sink: Callable, *, reset_process_state: bool = True) -> None:
+def release_device_memory(device: torch.device, sink: Callable) -> None:
     """Frees the memory nothing references anymore, so the next build starts with the same free memory.
 
     A failed build stays in `BackendState.INIT`, so `Backend.deactivate` never frees its memory.
     Call it after the `except` block, because the active exception holds the failed frames.
     The logged peak counts from the previous call.
-
-    Args:
-        device: Device whose cache is emptied.
-        sink: Receives the memory report.
-        reset_process_state: Also resets torch.compile state for the whole process and collects garbage.
-            Without it, memory held only by reference cycles stays allocated.
     """
-    if reset_process_state:
-        free_device_memory(device)
-    else:
-        empty_device_cache(device)
+    free_device_memory(device)
     if device.type != "xpu":
         return
     free, total = torch.xpu.mem_get_info(device)
@@ -79,8 +94,9 @@ def gpu_cleanup():
 
 
 def cpu_cleanup():
-    """Perform CPU memory cleanup."""
-    gc.collect()
+    """Perform CPU memory cleanup. Inside `keep_process_state`, it skips the garbage collection."""
+    if not is_keeping_process_state():
+        gc.collect()
     cpu_cleanup_low_level()
 
 

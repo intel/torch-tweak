@@ -20,7 +20,7 @@ import torch.nn as nn
 from torch_tweak.torch.checkpoint.storage_tasks import is_weights_only_safe
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
-from torch_tweak.torch.utils.memory import empty_device_cache, free_device_memory
+from torch_tweak.torch.utils.memory import free_device_memory
 from torch_tweak.torch.utils.xpu import assert_is_available
 from torch_tweak.utils.hashing import hash_string
 from torch_tweak.utils.permissions import secure_file
@@ -257,14 +257,10 @@ class Backend(ABC):
             self._activate()
             self.state = BackendState.ACTIVE
 
-    def deactivate(self, *, reset_process_state: bool = True):
+    def deactivate(self):
         """Deactivates backend.
 
         After deactivating, the backend cannot be used to do inference.
-        The unused cached XPU blocks then go back to the driver.
-
-        Args:
-            reset_process_state: Also resets torch.compile state for the whole process and collects garbage.
         """
         if self.state == BackendState.INIT:
             raise RuntimeError(f"Cannot deactivate backend {self.name}, backend should be built first")
@@ -275,10 +271,7 @@ class Backend(ABC):
 
         if self.state == BackendState.ACTIVE:
             self._deactivate()
-            if reset_process_state:
-                free_device_memory(self._device)
-            else:
-                empty_device_cache(self._device)
+            free_device_memory(self._device)
             self.state = BackendState.INACTIVE
 
     def deploy(self, device: torch.device | None):

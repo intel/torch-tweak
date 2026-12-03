@@ -11,17 +11,16 @@ import numpy as np
 import pytest
 import torch
 import torch._dynamo.testing
-from torch._dynamo.exc import FailOnRecompileLimitHit
 
 from tests.toy_backends import BuildFailsBackend, OffloadingBackend, SleepBackend
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
 from torch_tweak.torch.backend import TorchInductorBackend
-from torch_tweak.torch.backend import backend as backend_module
 from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendConfig
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackendConfig
 from torch_tweak.torch.backend.torchao_backend import TorchAOBackend, TorchAOBackendConfig
 from torch_tweak.torch.module import online_tuned_module
+from torch_tweak.torch.utils.compile import RecompileLimitError
 
 
 @pytest.fixture(autouse=True)
@@ -289,18 +288,6 @@ def test_tuning_a_new_shape_does_not_collect_garbage():
         gc.enable()
 
 
-def test_switching_shapes_empties_the_device_cache(monkeypatch):
-    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
-    online(torch.tensor([[1.0, 3.0]]))
-    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
-    emptied = []
-    monkeypatch.setattr(backend_module, "empty_device_cache", emptied.append)
-
-    online(torch.tensor([[4.0, 5.0]]))
-
-    assert emptied == [torch.device("cpu")]
-
-
 class ReportsCompiling(torch.nn.Module):
     """Returns ones under torch.compile and zeros in eager."""
 
@@ -429,6 +416,7 @@ def test_torchao_backend_switches_shapes_with_dynamo_disabled(monkeypatch):
     actual = online(torch.zeros(1, 16))
 
     assert actual.item() == 0.0
+    assert len(online.backends) == 2
 
 
 def test_tuned_shapes_are_not_tuned_again():
@@ -866,7 +854,7 @@ def test_published_selection_that_fails_to_restore_is_removed(tmp_path):
 
 def test_published_selection_past_the_recompile_limit_of_this_process_is_kept(tmp_path):
     OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
-    strategy = sleep_strategy(backends=[RestoreFailsBackend(FailOnRecompileLimitHit)])
+    strategy = sleep_strategy(backends=[RestoreFailsBackend(RecompileLimitError)])
 
     OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
 

@@ -228,9 +228,9 @@ Each backend is a small state machine that enforces safe usage:
 
 - `INIT` → `ACTIVE`: `build()` succeeds. A build is allowed only once and must set up a runnable backend.
 - `ACTIVE` → `INACTIVE`: `deactivate()` releases resources and empties the XPU cache.
-  By default it also resets torch.compile state for the whole process and collects garbage.
-  `OnlineTunedModule` skips that reset, since it shares the process with other compiled code.
-  It tunes with `strategy.tune(..., reset_process_state=False)`, which skips the reset between backends too.
+  It also resets torch.compile state for the whole process and collects garbage, except inside
+  `torch_tweak.torch.utils.memory.keep_process_state()`.
+  `OnlineTunedModule` tunes and switches shapes inside it, since it shares the process with other compiled code.
 - `INACTIVE` → `ACTIVE`: `activate()` restores the backend for inference.
 - `CHECKPOINT_LOADED` → `ACTIVE` or `DEPLOYED`: A backend created from a checkpoint can be activated for tinkering or
   deployed for final use.
@@ -311,8 +311,6 @@ If you would like to write a custom strategy, extend the `TuneStrategy` class an
 ```
 
 Call `self.check_correctness(backend, name, graph_spec, data, reference_outputs)` on every backend you consider.
-Deactivate a backend with `self._deactivate_backend(backend)`, and free memory between backends with
-`self._release_device_memory(device)`. Both follow the `reset_process_state` of `tune`.
 `reference_outputs` holds the module outputs for each sample of `data`. It is `None` when the correctness check is
 disabled, or when the module gives different outputs for the same inputs.
 
