@@ -27,7 +27,7 @@ from torch_tweak.__version__ import __version__ as torch_tweak_version
 # Bump at most once per release, with the first change after a release that breaks loading between
 # that release and this code, such as a new field in a saved backend config.
 # Unreleased changes share the version of the next release.
-TT_FORMAT_VERSION = 1
+TT_FORMAT_VERSION = 2
 
 _UINT32 = struct.Struct("<I")
 
