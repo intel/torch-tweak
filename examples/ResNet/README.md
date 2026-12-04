@@ -58,6 +58,16 @@ or for uv:
 uv run inference --model-name resnet50 --image-path your_image
 ```
 
+To measure the speedup of `tweak` over eager PyTorch, run:
+
+```bash
+EnableLEO=1 uv run benchmark
+```
+
+`EnableLEO=1` lets OpenVINO run on Battlemage GPUs, see the OpenVINO backend guide.
+It casts the model to BF16 and prints the latency and the speedup of every depth for batch size 32.
+Published results are in the Performance page (`docs/learn/performance.md`).
+
 ## Model Details
 
 * [Hugging Face Model](https://huggingface.co/timm)
