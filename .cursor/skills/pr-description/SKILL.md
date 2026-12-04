@@ -193,11 +193,16 @@ Link the issue, the earlier pull request, and the upstream bug.
 Use closing keywords such as `Closes #82` in the description when the merge should close an issue.
 
 A link is not an explanation.
-Internal trackers, chat threads, and private documents are not visible to every reader, and links rot.
 Write the key fact into the description and keep the link as a reference.
+
+Link only what every reader can open: issues and pull requests in this repository and public upstream projects.
+Do not name or link an internal tracker such as Jira, a ticket key, a private or sandbox repository, a chat thread, or a private document.
+A reader of this public repository cannot open them, and they add nothing the description does not already say.
+The same holds for commit messages.
 
 ```
 Bad:  Fixes the problem from the meeting, see the internal ticket.
+Bad:  Tracked in ABC-123. Found in the review of example-sandbox/node-pack#12.
 Good: OpenVINO frees the temporary CPU copy of a bf16 tensor while the constant still points at it.
       Upstream fix: openvinotoolkit/openvino#39510.
 ```
@@ -275,5 +280,6 @@ Remove the workaround once the minimum `openvino` version includes it.
 - [ ] Decisions and limits the code does not show are written down.
 - [ ] Evidence is real: what ran, on which device, with which result.
 - [ ] Key facts from links are written into the text.
+- [ ] No internal tracker, ticket key, private or sandbox repository, or private document is named or linked.
 - [ ] Facts a maintainer needs later are also in a commit message.
 - [ ] The description matches the final diff, after review changes.
