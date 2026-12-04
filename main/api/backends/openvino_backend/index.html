@@ -2126,6 +2126,34 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#register_decomposition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        register_decomposition
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="register_decomposition">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#torch_tweak.torch.backend.openvino.register_decomposition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        register_decomposition
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2960,6 +2988,34 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#register_decomposition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        register_decomposition
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="register_decomposition">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#torch_tweak.torch.backend.openvino.register_decomposition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        register_decomposition
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3020,11 +3076,7 @@ SPDX-License-Identifier: Apache-2.0
 
                   <details class="mkdocstrings-source">
                     <summary>Source code in <code>torch_tweak/torch/backend/openvino/openvino_backend.py</code></summary>
-                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-109">109</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-110">110</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-111">111</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-112">112</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-113">113</a></span>
+                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-113">113</a></span>
 <span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-114">114</a></span>
 <span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-115">115</a></span>
 <span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-116">116</a></span>
@@ -3033,20 +3085,26 @@ SPDX-License-Identifier: Apache-2.0
 <span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-119">119</a></span>
 <span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-120">120</a></span>
 <span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-121">121</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-122">122</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-109" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-109"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">OpenVINOBackendConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-110" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-110"></a><span class="w">    </span><span class="sd">"""Initializes backend."""</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-111" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-111"></a>    <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">()</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-112" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-112"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_config</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">OpenVINOBackendConfig</span><span class="p">()</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-113" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-113"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_ov_model_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-114" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-114"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_ov_model_xml</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-115" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-115"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_graph_spec</span><span class="p">:</span> <span class="n">GraphSpec</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-116" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-116"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_output_object</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-117" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-117"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_input_names</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-118" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-118"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_bf16_names</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-119" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-119"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_model</span><span class="p">:</span> <span class="n">ov</span><span class="o">.</span><span class="n">CompiledModel</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-120" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-120"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_xpu_request</span><span class="p">:</span> <span class="n">XpuInferRequest</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-121" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-121"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_shape_model</span><span class="p">:</span> <span class="n">ov</span><span class="o">.</span><span class="n">Model</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-122" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-122"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_xpu_output_shapes</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-122">122</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-123">123</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-124">124</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-125">125</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-126">126</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-127">127</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-113" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-113"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">OpenVINOBackendConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-114" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-114"></a><span class="w">    </span><span class="sd">"""Initializes backend."""</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-115" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-115"></a>    <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">()</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-116" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-116"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_config</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">OpenVINOBackendConfig</span><span class="p">()</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-117" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-117"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_decompositions</span> <span class="o">=</span> <span class="n">registered_decompositions</span><span class="p">()</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">use_dynamo</span> <span class="k">else</span> <span class="p">{}</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-118" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-118"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_ov_model_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-119" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-119"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_ov_model_xml</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-120" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-120"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_graph_spec</span><span class="p">:</span> <span class="n">GraphSpec</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-121" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-121"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_output_object</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-122" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-122"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_input_names</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-123" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-123"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_bf16_names</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-124" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-124"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_compiled_model</span><span class="p">:</span> <span class="n">ov</span><span class="o">.</span><span class="n">CompiledModel</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-125" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-125"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_xpu_request</span><span class="p">:</span> <span class="n">XpuInferRequest</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-126" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-126"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_shape_model</span><span class="p">:</span> <span class="n">ov</span><span class="o">.</span><span class="n">Model</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-127" name="torch_tweak.torch.backend.OpenVINOBackend--source--__codelineno-0-127"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_xpu_output_shapes</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{}</span>
 </code></pre></div></td></tr></table></div>
                   </details>
 
@@ -3451,11 +3509,13 @@ inputs at most once so that subsequent calls have exact same state as the first 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>torch_tweak/torch/backend/openvino/openvino_backend.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-128">128</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-129">129</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-130">130</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-128" name="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-128"></a><span class="k">def</span><span class="w"> </span><span class="nf">describe</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-129" name="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-129"></a><span class="w">    </span><span class="sd">"""Returns the description of the backend."""</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-130" name="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-130"></a>    <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">(</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">describe</span><span class="p">()</span><span class="si">}</span><span class="s2">)"</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-136">136</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-137">137</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-138">138</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-139">139</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-136" name="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-136"></a><span class="k">def</span><span class="w"> </span><span class="nf">describe</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-137" name="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-137"></a><span class="w">    </span><span class="sd">"""Returns the description of the backend."""</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-138" name="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-138"></a>    <span class="n">fields</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">describe</span><span class="p">(),</span> <span class="o">*</span><span class="bp">self</span><span class="o">.</span><span class="n">_decomposition_fields</span><span class="p">()]</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-139" name="torch_tweak.torch.backend.OpenVINOBackend.describe--source--__codelineno-0-139"></a>    <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">(</span><span class="si">{</span><span class="s1">','</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">field</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">field</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">fields</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">field</span><span class="p">)</span><span class="si">}</span><span class="s2">)"</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -3484,41 +3544,41 @@ inputs at most once so that subsequent calls have exact same state as the first 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>torch_tweak/torch/backend/openvino/openvino_backend.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-300">300</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-301">301</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-302">302</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-303">303</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-304">304</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-305">305</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-306">306</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-307">307</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-308">308</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-309">309</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-310">310</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-311">311</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-312">312</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-313">313</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-314">314</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-315">315</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-316">316</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-317">317</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-300" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-300"></a><span class="nd">@classmethod</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-301" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-301"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">module</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Module</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">state_dict</span><span class="p">:</span> <span class="nb">dict</span><span class="p">):</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-302" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-302"></a><span class="w">    </span><span class="sd">"""Creates a backend from a state_dict."""</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-303" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-303"></a>    <span class="k">if</span> <span class="n">state_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_TYPE</span><span class="p">)</span> <span class="o">!=</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="p">:</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-304" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-304"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid state_dict type: </span><span class="si">{</span><span class="n">state_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_TYPE</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-305" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-305"></a>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-306" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-306"></a>    <span class="n">config</span> <span class="o">=</span> <span class="n">OpenVINOBackendConfig</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_CONFIG</span><span class="p">])</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-307" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-307"></a>    <span class="n">backend</span> <span class="o">=</span> <span class="bp">cls</span><span class="p">(</span><span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-308" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-308"></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">STATE_OV_MODEL_DIR</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">state_dict</span><span class="p">:</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-309" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-309"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Checkpoint is missing OpenVINO model path (ov_model_dir)."</span><span class="p">)</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-310" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-310"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_ov_model_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_OV_MODEL_DIR</span><span class="p">])</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-311" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-311"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_ov_model_xml</span> <span class="o">=</span> <span class="n">backend</span><span class="o">.</span><span class="n">_ov_model_dir</span> <span class="o">/</span> <span class="n">OV_MODEL_XML_NAME</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-312" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-312"></a>    <span class="n">output_spec</span> <span class="o">=</span> <span class="n">pytree</span><span class="o">.</span><span class="n">treespec_loads</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_OUTPUT_SPEC</span><span class="p">])</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-313" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-313"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_output_object</span> <span class="o">=</span> <span class="n">pytree</span><span class="o">.</span><span class="n">tree_unflatten</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_OUTPUT_LEAVES</span><span class="p">],</span> <span class="n">output_spec</span><span class="p">)</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-314" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-314"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_graph_spec</span> <span class="o">=</span> <span class="n">GraphSpec</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_GRAPH_SPEC</span><span class="p">])</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-315" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-315"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_set_device</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_DEVICE</span><span class="p">])</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-316" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-316"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">state</span> <span class="o">=</span> <span class="n">BackendState</span><span class="o">.</span><span class="n">CHECKPOINT_LOADED</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-317" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-317"></a>    <span class="k">return</span> <span class="n">backend</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-320">320</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-321">321</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-322">322</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-323">323</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-324">324</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-325">325</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-326">326</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-327">327</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-328">328</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-329">329</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-330">330</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-331">331</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-332">332</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-333">333</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-334">334</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-335">335</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-336">336</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-337">337</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-320" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-320"></a><span class="nd">@classmethod</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-321" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-321"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">module</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Module</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">state_dict</span><span class="p">:</span> <span class="nb">dict</span><span class="p">):</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-322" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-322"></a><span class="w">    </span><span class="sd">"""Creates a backend from a state_dict."""</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-323" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-323"></a>    <span class="k">if</span> <span class="n">state_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_TYPE</span><span class="p">)</span> <span class="o">!=</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-324" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-324"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid state_dict type: </span><span class="si">{</span><span class="n">state_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_TYPE</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-325" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-325"></a>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-326" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-326"></a>    <span class="n">config</span> <span class="o">=</span> <span class="n">OpenVINOBackendConfig</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_CONFIG</span><span class="p">])</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-327" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-327"></a>    <span class="n">backend</span> <span class="o">=</span> <span class="bp">cls</span><span class="p">(</span><span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-328" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-328"></a>    <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">STATE_OV_MODEL_DIR</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">state_dict</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-329" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-329"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Checkpoint is missing OpenVINO model path (ov_model_dir)."</span><span class="p">)</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-330" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-330"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_ov_model_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_OV_MODEL_DIR</span><span class="p">])</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-331" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-331"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_ov_model_xml</span> <span class="o">=</span> <span class="n">backend</span><span class="o">.</span><span class="n">_ov_model_dir</span> <span class="o">/</span> <span class="n">OV_MODEL_XML_NAME</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-332" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-332"></a>    <span class="n">output_spec</span> <span class="o">=</span> <span class="n">pytree</span><span class="o">.</span><span class="n">treespec_loads</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_OUTPUT_SPEC</span><span class="p">])</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-333" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-333"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_output_object</span> <span class="o">=</span> <span class="n">pytree</span><span class="o">.</span><span class="n">tree_unflatten</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_OUTPUT_LEAVES</span><span class="p">],</span> <span class="n">output_spec</span><span class="p">)</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-334" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-334"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_graph_spec</span> <span class="o">=</span> <span class="n">GraphSpec</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_GRAPH_SPEC</span><span class="p">])</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-335" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-335"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">_set_device</span><span class="p">(</span><span class="n">state_dict</span><span class="p">[</span><span class="bp">cls</span><span class="o">.</span><span class="n">STATE_DEVICE</span><span class="p">])</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-336" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-336"></a>    <span class="n">backend</span><span class="o">.</span><span class="n">state</span> <span class="o">=</span> <span class="n">BackendState</span><span class="o">.</span><span class="n">CHECKPOINT_LOADED</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-337" name="torch_tweak.torch.backend.OpenVINOBackend.from_dict--source--__codelineno-0-337"></a>    <span class="k">return</span> <span class="n">backend</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -3631,11 +3691,17 @@ inputs at most once so that subsequent calls have exact same state as the first 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>torch_tweak/torch/backend/openvino/openvino_backend.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-124">124</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-125">125</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-126">126</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-124" name="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-124"></a><span class="k">def</span><span class="w"> </span><span class="nf">key</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-125" name="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-125"></a><span class="w">    </span><span class="sd">"""Returns the key of the backend."""</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-126" name="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-126"></a>    <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">key</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-129">129</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-130">130</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-131">131</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-132">132</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-133">133</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-134">134</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-129" name="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-129"></a><span class="k">def</span><span class="w"> </span><span class="nf">key</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-130" name="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-130"></a><span class="w">    </span><span class="sd">"""Returns the key of the backend."""</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-131" name="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-131"></a>    <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">key</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-132" name="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-132"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_decompositions</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-133" name="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-133"></a>        <span class="n">key</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"_</span><span class="si">{</span><span class="n">hash_string</span><span class="p">(</span><span class="s1">','</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_decomposition_fields</span><span class="p">()))</span><span class="si">}</span><span class="s2">"</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-134" name="torch_tweak.torch.backend.OpenVINOBackend.key--source--__codelineno-0-134"></a>    <span class="k">return</span> <span class="n">key</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -3660,45 +3726,45 @@ inputs at most once so that subsequent calls have exact same state as the first 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>torch_tweak/torch/backend/openvino/openvino_backend.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-279">279</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-280">280</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-281">281</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-282">282</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-283">283</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-284">284</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-285">285</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-286">286</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-287">287</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-288">288</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-289">289</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-290">290</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-291">291</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-292">292</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-293">293</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-294">294</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-295">295</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-296">296</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-297">297</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-298">298</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-279" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-279"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-280" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-280"></a><span class="w">    </span><span class="sd">"""Returns the state_dict of the backend."""</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-281" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-281"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ov_model_dir</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_graph_spec</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-282" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-282"></a>        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"Backend has not been properly initialized. Please call build() first."</span><span class="p">)</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-283" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-283"></a>    <span class="c1"># A checkpoint cannot hold output classes such as transformers `ModelOutput`. Their `TreeSpec`</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-284" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-284"></a>    <span class="c1"># names the class instead, and loading rebuilds it from the pytree registry.</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-285" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-285"></a>    <span class="n">output_leaves</span><span class="p">,</span> <span class="n">output_spec</span> <span class="o">=</span> <span class="n">pytree</span><span class="o">.</span><span class="n">tree_flatten</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_output_object</span><span class="p">)</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-286" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-286"></a>    <span class="k">try</span><span class="p">:</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-287" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-287"></a>        <span class="n">output_spec_str</span> <span class="o">=</span> <span class="n">pytree</span><span class="o">.</span><span class="n">treespec_dumps</span><span class="p">(</span><span class="n">output_spec</span><span class="p">)</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-288" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-288"></a>    <span class="k">except</span> <span class="ne">NotImplementedError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-289" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-289"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">STATE_OUTPUT_SPEC</span><span class="si">}</span><span class="s2">: forward() output cannot be saved in a checkpoint"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-290" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-290"></a>    <span class="k">return</span> <span class="p">{</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-291" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-291"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_TYPE</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-292" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-292"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_CONFIG</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-293" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-293"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_OV_MODEL_DIR</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ov_model_dir</span><span class="p">,</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-294" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-294"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_OUTPUT_SPEC</span><span class="p">:</span> <span class="n">output_spec_str</span><span class="p">,</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-295" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-295"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_OUTPUT_LEAVES</span><span class="p">:</span> <span class="n">output_leaves</span><span class="p">,</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-296" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-296"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_GRAPH_SPEC</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_graph_spec</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-297" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-297"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_DEVICE</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">,</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-298" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-298"></a>    <span class="p">}</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-299">299</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-300">300</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-301">301</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-302">302</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-303">303</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-304">304</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-305">305</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-306">306</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-307">307</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-308">308</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-309">309</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-310">310</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-311">311</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-312">312</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-313">313</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-314">314</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-315">315</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-316">316</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-317">317</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-318">318</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-299" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-299"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-300" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-300"></a><span class="w">    </span><span class="sd">"""Returns the state_dict of the backend."""</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-301" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-301"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ov_model_dir</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_graph_spec</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-302" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-302"></a>        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"Backend has not been properly initialized. Please call build() first."</span><span class="p">)</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-303" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-303"></a>    <span class="c1"># A checkpoint cannot hold output classes such as transformers `ModelOutput`. Their `TreeSpec`</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-304" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-304"></a>    <span class="c1"># names the class instead, and loading rebuilds it from the pytree registry.</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-305" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-305"></a>    <span class="n">output_leaves</span><span class="p">,</span> <span class="n">output_spec</span> <span class="o">=</span> <span class="n">pytree</span><span class="o">.</span><span class="n">tree_flatten</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_output_object</span><span class="p">)</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-306" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-306"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-307" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-307"></a>        <span class="n">output_spec_str</span> <span class="o">=</span> <span class="n">pytree</span><span class="o">.</span><span class="n">treespec_dumps</span><span class="p">(</span><span class="n">output_spec</span><span class="p">)</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-308" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-308"></a>    <span class="k">except</span> <span class="ne">NotImplementedError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-309" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-309"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">STATE_OUTPUT_SPEC</span><span class="si">}</span><span class="s2">: forward() output cannot be saved in a checkpoint"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-310" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-310"></a>    <span class="k">return</span> <span class="p">{</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-311" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-311"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_TYPE</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-312" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-312"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_CONFIG</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_config</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-313" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-313"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_OV_MODEL_DIR</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ov_model_dir</span><span class="p">,</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-314" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-314"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_OUTPUT_SPEC</span><span class="p">:</span> <span class="n">output_spec_str</span><span class="p">,</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-315" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-315"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_OUTPUT_LEAVES</span><span class="p">:</span> <span class="n">output_leaves</span><span class="p">,</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-316" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-316"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_GRAPH_SPEC</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_graph_spec</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-317" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-317"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">STATE_DEVICE</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">,</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-318" name="torch_tweak.torch.backend.OpenVINOBackend.to_dict--source--__codelineno-0-318"></a>    <span class="p">}</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -3781,7 +3847,8 @@ The compiled model does not see later changes to the module's weights. Build it 
           –
           <div class="doc-md-description">
             <p>Compile the IR already in the build directory instead of converting the module.
-The IR holds the weights, so the caller keys that directory by the weights and the shapes.</p>
+The IR holds the weights, so the caller keys that directory by the weights and the shapes.
+An IR that a decomposition from <code>register_decomposition</code> changed is converted again.</p>
           </div>
         </li>
     </ul>
@@ -3862,13 +3929,13 @@ The IR holds the weights, so the caller keys that directory by the weights and t
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>torch_tweak/torch/backend/openvino/openvino_backend.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-90">90</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-91">91</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-92">92</a></span>
-<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-93">93</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-90" name="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-90"></a><span class="nd">@classmethod</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-91" name="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-91"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">state_dict</span><span class="p">:</span> <span class="nb">dict</span><span class="p">):</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-92" name="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-92"></a><span class="w">    </span><span class="sd">"""Convert dict to OpenVINOBackendConfig."""</span>
-<a id="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-93" name="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-93"></a>    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="o">**</span><span class="n">state_dict</span><span class="p">)</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-94">94</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-95">95</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-96">96</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-97">97</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-94" name="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-94"></a><span class="nd">@classmethod</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-95" name="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-95"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">state_dict</span><span class="p">:</span> <span class="nb">dict</span><span class="p">):</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-96" name="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-96"></a><span class="w">    </span><span class="sd">"""Convert dict to OpenVINOBackendConfig."""</span>
+<a id="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-97" name="torch_tweak.torch.backend.OpenVINOBackendConfig.from_dict--source--__codelineno-0-97"></a>    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="o">**</span><span class="n">state_dict</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -3982,6 +4049,103 @@ The IR holds the weights, so the caller keys that directory by the weights and t
 
   </div>
 
+    </div>
+
+</div><h2 id="register_decomposition">register_decomposition</h2>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="torch_tweak.torch.backend.openvino.register_decomposition" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">torch_tweak.torch.backend.openvino.register_decomposition</span>
+
+
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">register_decomposition</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">decomposition</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Replaces <code>op</code> with <code>decomposition</code> in the <code>torch.export</code> program that OVC converts.</p>
+<p>OVC has no conversion rule for a custom operator.
+<code>decomposition</code> returns the result of <code>op</code> through operators that OVC converts.
+It receives the keyword-only arguments of <code>op</code> by name and the others positionally, in the order of the schema
+of <code>op</code>.
+A keyword-only argument whose value equals its default is left out.
+So is a positional argument whose value equals its default, when the same holds for every positional argument
+after it.
+It repeats the signature of <code>op</code>, names and defaults included.
+The registration applies to each <code>OpenVINOBackend</code> with <code>use_dynamo=True</code> created after it.
+A strategy or an <code>OnlineTunedModule</code> created earlier holds backends without it.
+The conversion without <code>torch.export</code> (<code>use_dynamo=False</code>) keeps <code>op</code>.</p>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError">TypeError</a></code>
+            –
+          <div class="doc-md-description">
+            <p><code>op</code> is not an overload, such as <code>torch.ops.mylib.op</code> instead of <code>torch.ops.mylib.op.default</code>.</p>
+          </div>
+        </li>
+    </ul>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>torch_tweak/torch/backend/openvino/decompositions.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-19">19</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-20">20</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-21">21</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-22">22</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-23">23</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-24">24</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-25">25</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-26">26</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-27">27</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-28">28</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-29">29</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-30">30</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-31">31</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-32">32</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-33">33</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-34">34</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-35">35</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-36">36</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-37">37</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-38">38</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-39">39</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-40">40</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-41">41</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-42">42</a></span>
+<span class="normal"><a href="#torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-43">43</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-19" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-19"></a><span class="k">def</span><span class="w"> </span><span class="nf">register_decomposition</span><span class="p">(</span><span class="n">op</span><span class="p">:</span> <span class="n">OpOverload</span><span class="p">,</span> <span class="n">decomposition</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-20" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-20"></a><span class="w">    </span><span class="sd">"""Replaces ``op`` with ``decomposition`` in the ``torch.export`` program that OVC converts.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-21" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-21"></a>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-22" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-22"></a><span class="sd">    OVC has no conversion rule for a custom operator.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-23" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-23"></a><span class="sd">    ``decomposition`` returns the result of ``op`` through operators that OVC converts.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-24" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-24"></a><span class="sd">    It receives the keyword-only arguments of ``op`` by name and the others positionally, in the order of the schema</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-25" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-25"></a><span class="sd">    of ``op``.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-26" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-26"></a><span class="sd">    A keyword-only argument whose value equals its default is left out.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-27" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-27"></a><span class="sd">    So is a positional argument whose value equals its default, when the same holds for every positional argument</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-28" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-28"></a><span class="sd">    after it.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-29" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-29"></a><span class="sd">    It repeats the signature of ``op``, names and defaults included.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-30" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-30"></a><span class="sd">    The registration applies to each ``OpenVINOBackend`` with ``use_dynamo=True`` created after it.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-31" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-31"></a><span class="sd">    A strategy or an ``OnlineTunedModule`` created earlier holds backends without it.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-32" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-32"></a><span class="sd">    The conversion without ``torch.export`` (``use_dynamo=False``) keeps ``op``.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-33" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-33"></a>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-34" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-34"></a><span class="sd">    Raises:</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-35" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-35"></a><span class="sd">        TypeError: ``op`` is not an overload, such as ``torch.ops.mylib.op`` instead of ``torch.ops.mylib.op.default``.</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-36" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-36"></a><span class="sd">    """</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-37" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-37"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">OpOverload</span><span class="p">):</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-38" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-38"></a>        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">OpOverloadPacket</span><span class="p">):</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-39" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-39"></a>            <span class="n">overloads</span> <span class="o">=</span> <span class="s2">" or "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">"torch.ops.</span><span class="si">{</span><span class="n">op</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">op</span><span class="o">.</span><span class="n">overloads</span><span class="p">())</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-40" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-40"></a>        <span class="k">else</span><span class="p">:</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-41" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-41"></a>            <span class="n">overloads</span> <span class="o">=</span> <span class="s2">"torch.ops.&lt;namespace&gt;.&lt;name&gt;.default"</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-42" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-42"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"register_decomposition needs an overload such as </span><span class="si">{</span><span class="n">overloads</span><span class="si">}</span><span class="s2">, not </span><span class="si">{</span><span class="n">op</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+<a id="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-43" name="torch_tweak.torch.backend.openvino.register_decomposition--source--__codelineno-0-43"></a>    <span class="n">_decompositions</span><span class="p">[</span><span class="n">op</span><span class="p">]</span> <span class="o">=</span> <span class="n">decomposition</span>
+</code></pre></div></td></tr></table></div>
+            </details>
     </div>
 
 </div>

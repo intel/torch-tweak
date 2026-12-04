@@ -892,6 +892,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#custom-operators" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Custom Operators
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#next-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2523,6 +2534,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#custom-operators" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Custom Operators
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#next-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2603,6 +2625,32 @@ The weights then exist twice on the device: in the module and in the compiled mo
 <code>TunableModule</code> replaces the module's forward, so after tuning it still moves the module to <code>config.device_after_tuning</code>.</p>
 <p><code>reuse_ir=True</code> compiles the IR already in the build directory instead of converting the module.
 The IR holds the weights, so the caller keys that directory by the weights and the shapes, as <code>OnlineTunedModule</code> does.</p>
+<h2 id="custom-operators">Custom Operators</h2>
+<p>OVC has no conversion rule for a custom operator, so a module that calls one fails to convert.
+<code>register_decomposition</code> replaces the operator with PyTorch operators that OVC converts:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">torch_tweak.torch.backend.openvino</span><span class="w"> </span><span class="kn">import</span> <span class="n">register_decomposition</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="k">def</span><span class="w"> </span><span class="nf">layer_norm</span><span class="p">(</span><span class="nb">input</span><span class="p">,</span> <span class="n">weight</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">eps</span><span class="o">=</span><span class="mf">1e-5</span><span class="p">):</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="k">return</span> <span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">functional</span><span class="o">.</span><span class="n">layer_norm</span><span class="p">(</span><span class="nb">input</span><span class="p">,</span> <span class="p">[</span><span class="nb">input</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]],</span> <span class="n">weight</span><span class="p">,</span> <span class="n">bias</span><span class="p">,</span> <span class="n">eps</span><span class="p">)</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">register_decomposition</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">mylib</span><span class="o">.</span><span class="n">layer_norm</span><span class="o">.</span><span class="n">default</span><span class="p">,</span> <span class="n">layer_norm</span><span class="p">)</span>
+</code></pre></div>
+<p>The decomposition receives keyword-only arguments by name and the others positionally, in the order of the operator schema.
+A keyword-only argument whose value equals its default is left out.
+So is a positional argument whose value equals its default, when the same holds for every positional argument after it.
+The decomposition therefore repeats the operator signature with its names and defaults.
+Each <code>OpenVINOBackend</code> created after the registration applies it.
+Register before creating a strategy or an <code>OnlineTunedModule</code>, because they create their backends up front.
+The backend description names the operator and a hash of the code and defaults of the decomposition.
+A backend selected before the registration is therefore not restored for the same shapes, and they tune again.
+The hash does not cover captured values, globals, or the functions the decomposition calls.
+A change there can restore a selection measured with the old decomposition.
+The backend still converts that module with the current decomposition, because <code>reuse_ir</code> skips an IR that a decomposition changed.
+The conversion with <code>use_dynamo=False</code> keeps the operator.</p>
 <h2 id="next-steps">Next Steps</h2>
 <ul>
 <li>Compare with the <a href="../torch_inductor_backend/">Torch Inductor backend</a></li>
