@@ -4,8 +4,10 @@
 
 import errno
 import gc
+import os
 import threading
 import weakref
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -569,10 +571,11 @@ def test_failed_export_of_a_one_backend_strategy_still_returns_the_module_output
     torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
 
 
-def test_tuning_error_outside_the_backends_reaches_the_caller(monkeypatch):
-    def full_disk(path):
-        raise OSError("No space left on device")
+def full_disk(path):
+    raise OSError("No space left on device")
 
+
+def test_tuning_error_outside_the_backends_reaches_the_caller(monkeypatch):
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
     monkeypatch.setattr(online_tuned_module, "secure_mkdir", full_disk)
 
@@ -675,13 +678,137 @@ def test_instances_with_one_name_tune_in_separate_private_directories(tmp_path):
     assert len(list((tmp_path / "doubling").glob("private-*/0"))) == 2
 
 
-def test_reset_removes_the_private_graphs(tmp_path):
+def test_reset_removes_the_private_directory(tmp_path):
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
     online(torch.tensor([[1.0, 3.0]]))
 
     online.reset()
 
-    assert [path.name for path in (tmp_path / "doubling").glob("private-*/*")] == [".lock"]
+    assert list((tmp_path / "doubling").glob("private-*")) == []
+
+
+def test_call_after_reset_tunes_in_a_new_private_directory(tmp_path):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    online.reset()
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*")) == [".lock", "1"]
+
+
+def test_call_after_reset_with_a_full_disk_raises(monkeypatch):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    online.reset()
+    monkeypatch.setattr(online_tuned_module, "secure_mkdir", full_disk)
+
+    with pytest.raises(OSError, match="No space left on device"):
+        online(torch.tensor([[1.0, 3.0]]))
+
+
+def test_call_after_a_full_disk_restores_once_the_disk_has_space(monkeypatch):
+    strategy = sleep_strategy()
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    online.reset()
+    with monkeypatch.context() as patch, pytest.raises(OSError, match="No space left on device"):
+        patch.setattr(online_tuned_module, "secure_mkdir", full_disk)
+        online(torch.tensor([[1.0, 3.0]]))
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert (strategy.tune_calls, [type(backend) for backend in online.backends.values()]) == (1, [SleepBackend])
+
+
+def refusing_rmtree(path, ignore_errors=False):
+    """Removes nothing, as `rmtree(ignore_errors=True)` does when the file system refuses. Root ignores `chmod`."""
+
+
+def test_reset_logs_a_private_directory_it_cannot_remove(tmp_path, caplog, monkeypatch):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    (private,) = (tmp_path / "doubling").glob("private-*")
+    monkeypatch.setattr(online_tuned_module.shutil, "rmtree", refusing_rmtree)
+
+    online.reset()
+
+    assert f"Cannot remove the private directory {private}" in caplog.messages
+
+
+def closing_with_an_io_error(descriptor):
+    """Closes `descriptor` and reports EIO, as `close` on a network file system can."""
+    os.close(descriptor)
+    raise OSError(errno.EIO, "Input/output error")
+
+
+def test_reset_removes_the_private_directory_when_closing_the_lock_fails(tmp_path, monkeypatch):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    monkeypatch.setattr(online_tuned_module, "os", SimpleNamespace(close=closing_with_an_io_error, path=os.path))
+
+    online.reset()
+
+    assert list((tmp_path / "doubling").glob("private-*")) == []
+
+
+class DeactivationFailsBackend(SleepBackend):
+    """Fails to deactivate once `fails` is set. The strategy deactivates it once while it tunes."""
+
+    fails = False
+
+    def _deactivate(self):
+        if self.fails:
+            raise RuntimeError("deactivation failed")
+
+
+def tuned_with_failing_deactivation() -> OnlineTunedModule:
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([DeactivationFailsBackend()]))
+    online(torch.tensor([[1.0, 3.0]]))
+    (backend,) = online.backends.values()
+    backend.fails = True
+    return online
+
+
+def test_reset_drops_the_tuned_shapes_when_deactivation_fails():
+    online = tuned_with_failing_deactivation()
+
+    online.reset()
+
+    assert online.backends == {}
+
+
+def test_call_after_reset_with_a_failed_deactivation_restores_the_selection():
+    online = tuned_with_failing_deactivation()
+    online.reset()
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert [type(backend) for backend in online.backends.values()] == [DeactivationFailsBackend]
+
+
+def test_reset_in_an_exception_handler_keeps_the_handled_exception():
+    online = tuned_with_failing_deactivation()
+
+    with pytest.raises(KeyboardInterrupt, match="canceled"):
+        try:
+            raise KeyboardInterrupt("canceled")
+        except BaseException:
+            online.reset()
+            raise
+
+
+def failing_rename(source, target):
+    raise OSError(errno.EIO, "Input/output error")
+
+
+def test_instance_that_cannot_name_its_lock_file_removes_its_private_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(online_tuned_module.os, "rename", failing_rename)
+
+    with pytest.raises(OSError, match="Input/output error"):
+        OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+    assert list((tmp_path / "doubling").glob("private-*")) == []
 
 
 def test_collected_instance_removes_its_private_directory(tmp_path):
