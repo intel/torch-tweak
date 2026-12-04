@@ -41,9 +41,10 @@ Prefer `uv run ...` over manually activating `.venv/bin/activate`.
   and `transformers` and `diffusers` imports fail.
   `uv sync` reuses the venv and keeps the flag.
   Delete that venv directory and run its sync command again.
-- A new venv uses Python 3.14, the version CI jobs use.
-  Pass `--python 3.14` on the sync that creates it.
-  OpenVINO has wheels for 3.11 through 3.14 and none for 3.15.
+- The GPU test job and the checks job use the newest Python (`3.x`).
+  The other CI jobs use 3.14.
+  Pass `--python` on the sync that creates a new venv, with the version of the job you reproduce.
+  OpenVINO has wheels for 3.11 through 3.15 from 2026.5.0 on.
   An existing venv on 3.11, 3.12, or 3.13 already has an OpenVINO wheel.
 
 ## OpenVINO on XPU
