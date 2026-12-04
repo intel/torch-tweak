@@ -18,6 +18,7 @@ import torch.nn as nn
 from torch_tweak.torch.backend.backend import Backend, BackendConfig, BackendState, samples_for_checkpoint
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
+from torch_tweak.torch.utils.compile import shared_process_compile
 from torch_tweak.utils.trace import annotate
 
 logger = getLogger(__name__)
@@ -178,7 +179,7 @@ class TorchInductorBackend(Backend):
             torch.no_grad(),
         ):
             self._orig_module.to(self._device)
-            self._compiled_module = torch.compile(
+            compiled_module = torch.compile(
                 self._orig_module,
                 fullgraph=self._config.fullgraph,
                 dynamic=self._config.dynamic,
@@ -186,8 +187,10 @@ class TorchInductorBackend(Backend):
                 options=self._config.options,
             )
 
-            for args, kwargs in self._data:
-                self._compiled_module(*deepcopy(args), **deepcopy(kwargs))
+            with shared_process_compile():
+                for args, kwargs in self._data:
+                    compiled_module(*deepcopy(args), **deepcopy(kwargs))
+            self._compiled_module = compiled_module
         logger.info("Module has been compiled.")
 
     def _activate(self):

@@ -33,6 +33,8 @@ from torch_tweak.torch.module.tunable_module import sanitize_model_name
 from torch_tweak.torch.tune_strategy import HighestThroughputStrategy, NoCorrectBackendError
 from torch_tweak.torch.tune_strategy.default_backends import default_backends
 from torch_tweak.torch.tune_strategy.tune_strategy import TuneStrategy
+from torch_tweak.torch.utils.compile import RecompileLimitError
+from torch_tweak.torch.utils.memory import keep_process_state
 from torch_tweak.torch.utils.module import get_module_device, weights_fingerprint
 from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
@@ -135,6 +137,13 @@ class OnlineTunedModule:
     Later calls with the same shapes run the selected backend.
     Only the backend of the last call stays active, since an OpenVINO model holds its own copy of the weights.
     Returning to other shapes activates their backend again, which can recompile it.
+    Tuning, switching shapes, and `reset` leave the torch.compile state and the garbage collector of the process
+    alone, since the process owns other compiled code and may be inside a loop that a collection disturbs.
+    A shape whose backend would pass `torch._dynamo.config.accumulated_recompile_limit` compilations of one
+    `forward` fails to tune and runs `module`.
+    A `forward` that dynamo stopped compiling stays in eager for every shape, and so do the backends that compile it.
+    Dynamo stops after the process compiled it past `recompile_limit` outside Torch Tweak, or after a shape that it
+    could not trace.
     Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
     The backends run under `torch.no_grad`, so only the first call with new shapes records autograd history.
 
@@ -209,6 +218,23 @@ class OnlineTunedModule:
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         """Runs the backend tuned for these shapes, tuning them first if they are new."""
+        with keep_process_state():
+            return self._call(args, kwargs)
+
+    def reset(self) -> None:
+        """Drops every tuned shape and removes the private graph directory.
+
+        The next call with any shape restores a published selection for the current weights or tunes again.
+        """
+        with keep_process_state():
+            self._deactivate_active()
+        self._backends.clear()
+        self._failed.clear()
+        self._model_key = None
+        self._remove_private_dir()
+        self._create_private_dir()
+
+    def _call(self, args: tuple, kwargs: dict) -> Any:
         try:
             inputs = SampleMetadata.from_inputs(args, kwargs, strict=True)
             key = _shapes_key(inputs)
@@ -255,18 +281,6 @@ class OnlineTunedModule:
         else:
             self._active = self._backends[key] = backend
         return output
-
-    def reset(self) -> None:
-        """Drops every tuned shape and removes the private graph directory.
-
-        The next call with any shape restores a published selection for the current weights or tunes again.
-        """
-        self._deactivate_active()
-        self._backends.clear()
-        self._failed.clear()
-        self._model_key = None
-        self._remove_private_dir()
-        self._create_private_dir()
 
     def _mark_failed(self, key: Hashable, step: str) -> None:
         logger.warning(
@@ -343,10 +357,12 @@ class OnlineTunedModule:
         try:
             shutil.copytree(published / backend_key, backend_dir, copy_function=_link_or_copy)
             backend.build(self._module, graph_spec, [sample], self._device, backend_dir)
-        except Exception:
+        except Exception as error:
             logger.warning("Restoring %s from %s failed, tuning again", backend.describe(), published, exc_info=True)
             shutil.rmtree(backend_dir, ignore_errors=True)
-            shutil.rmtree(published, ignore_errors=True)
+            # The limit counts the compilations of this process, so the published files still serve other processes.
+            if not isinstance(error, RecompileLimitError):
+                shutil.rmtree(published, ignore_errors=True)
             return None
         self._raise_if_moved(backend)
         logger.info("Restored %s from %s", backend.describe(), published)

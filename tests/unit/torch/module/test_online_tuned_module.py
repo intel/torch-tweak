@@ -5,17 +5,22 @@
 import errno
 import gc
 import threading
+import weakref
 
 import numpy as np
 import pytest
 import torch
+import torch._dynamo.testing
 
 from tests.toy_backends import BuildFailsBackend, OffloadingBackend, SleepBackend
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
+from torch_tweak.torch.backend import TorchInductorBackend
 from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendConfig
+from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackendConfig
 from torch_tweak.torch.backend.torchao_backend import TorchAOBackend, TorchAOBackendConfig
 from torch_tweak.torch.module import online_tuned_module
+from torch_tweak.torch.utils.compile import RecompileLimitError
 
 
 @pytest.fixture(autouse=True)
@@ -205,6 +210,213 @@ def test_reset_drops_the_tuned_shapes():
     online.reset()
 
     assert online.backends == {}
+
+
+def test_reset_keeps_the_compiled_code_of_the_process():
+    counter = torch._dynamo.testing.CompileCounter()
+    compiled = torch.compile(lambda x: x + 1, backend=counter)
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    compiled(torch.ones(2))
+
+    online.reset()
+    compiled(torch.ones(2))
+
+    assert counter.frame_count == 1
+
+
+def test_reset_does_not_collect_garbage():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    collected = []
+    gc.disable()
+    try:
+        garbage = threading.Event()
+        garbage.cycle = garbage
+        weakref.finalize(garbage, collected.append, "garbage")
+        del garbage
+
+        online.reset()
+
+        assert collected == []
+    finally:
+        gc.enable()
+
+
+def test_switching_shapes_keeps_the_compiled_code_of_the_process():
+    counter = torch._dynamo.testing.CompileCounter()
+    compiled = torch.compile(lambda x: x + 1, backend=counter)
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    compiled(torch.ones(2))
+
+    online(torch.tensor([[4.0, 5.0]]))
+    compiled(torch.ones(2))
+
+    assert counter.frame_count == 1
+
+
+def test_tuning_a_new_shape_keeps_the_compiled_code_of_the_process():
+    counter = torch._dynamo.testing.CompileCounter()
+    compiled = torch.compile(lambda x: x + 1, backend=counter)
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    compiled(torch.ones(2))
+
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    compiled(torch.ones(2))
+
+    assert counter.frame_count == 1
+
+
+def test_tuning_a_new_shape_does_not_collect_garbage():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    collected = []
+    gc.disable()
+    try:
+        garbage = threading.Event()
+        garbage.cycle = garbage
+        weakref.finalize(garbage, collected.append, "garbage")
+        del garbage
+
+        online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+        assert collected == []
+    finally:
+        gc.enable()
+
+
+class ReportsCompiling(torch.nn.Module):
+    """Returns ones under torch.compile and zeros in eager."""
+
+    def __init__(self):
+        super().__init__()
+        self.linear = torch.nn.Linear(16, 16)
+
+    def forward(self, x):
+        compiling = torch.ones(()) if torch.compiler.is_compiling() else torch.zeros(())
+        return self.linear(x).sum() * 0 + compiling
+
+
+def unchecked_strategy(backend) -> OneBackendStrategy:
+    strategy = OneBackendStrategy(backend)
+    strategy.enable_find_max_batch_size(False)
+    strategy.enable_correctness_check(False)
+    return strategy
+
+
+@pytest.fixture
+def fresh_dynamo():
+    """Starts and ends the test without compiled code, since `OnlineTunedModule` keeps it."""
+    torch._dynamo.reset()
+    yield
+    torch._dynamo.reset()
+
+
+def test_compiling_a_new_shape_does_not_collect_garbage(fresh_dynamo):
+    backend = TorchInductorBackend(TorchInductorBackendConfig(dynamic=False))
+    online = OnlineTunedModule(doubling(), "doubling", strategy=unchecked_strategy(backend))
+    online(torch.tensor([[1.0, 3.0]]))
+    collected = []
+    gc.disable()
+    try:
+        garbage = threading.Event()
+        garbage.cycle = garbage
+        weakref.finalize(garbage, collected.append, "garbage")
+        del garbage
+
+        online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+        assert collected == []
+    finally:
+        gc.enable()
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        TorchInductorBackend(TorchInductorBackendConfig(dynamic=False)),
+        TorchAOBackend(TorchAOBackendConfig(quantization="int8wo", offload_module=False)),
+    ],
+    ids=["inductor", "torchao"],
+)
+def test_shapes_past_the_recompile_limit_run_compiled(backend, fresh_dynamo):
+    online = OnlineTunedModule(ReportsCompiling(), "reports_compiling", strategy=unchecked_strategy(backend))
+    shapes = [(1, 16), (2, 16), (3, 16)]
+    with torch._dynamo.config.patch(recompile_limit=1, automatic_dynamic_shapes=False):
+        for shape in shapes:
+            online(torch.zeros(shape))
+
+        compiled = [online(torch.zeros(shape)).item() for shape in shapes]
+
+    assert compiled == [1.0, 1.0, 1.0]
+
+
+def test_a_shape_past_the_accumulated_recompile_limit_runs_without_a_backend(fresh_dynamo):
+    backend = TorchInductorBackend(TorchInductorBackendConfig(dynamic=False))
+    online = OnlineTunedModule(ReportsCompiling(), "reports_compiling", strategy=unchecked_strategy(backend))
+    with torch._dynamo.config.patch(accumulated_recompile_limit=2, automatic_dynamic_shapes=False):
+        online(torch.zeros(1, 16))
+        online(torch.zeros(2, 16))
+        online(torch.zeros(3, 16))
+
+    assert len(online.backends) == 2
+
+
+@requires_xpu
+def test_switching_shapes_frees_the_torchao_weights_without_a_collection(fresh_dynamo):
+    backend = TorchAOBackend(TorchAOBackendConfig(quantization="int8wo", offload_module=False))
+    online = OnlineTunedModule(
+        torch.nn.Linear(1024, 1024, device="xpu"), "linear", strategy=unchecked_strategy(backend)
+    )
+    online(torch.zeros(1, 1024, device="xpu"))
+    online(torch.zeros(2, 1024, device="xpu"))
+    allocated = torch.xpu.memory_allocated()
+    gc.disable()
+    try:
+        online(torch.zeros(1, 1024, device="xpu"))
+        online(torch.zeros(2, 1024, device="xpu"))
+
+        assert torch.xpu.memory_allocated() == allocated
+    finally:
+        gc.enable()
+
+
+@requires_xpu
+def test_failed_torchao_builds_free_their_weights_without_a_collection(fresh_dynamo):
+    backend = TorchAOBackend(TorchAOBackendConfig(quantization="int8wo", offload_module=False))
+    online = OnlineTunedModule(
+        torch.nn.Linear(1024, 1024, device="xpu"), "linear", strategy=unchecked_strategy(backend)
+    )
+    with torch._dynamo.config.patch(accumulated_recompile_limit=1, automatic_dynamic_shapes=False):
+        online(torch.zeros(1, 1024, device="xpu"))
+        online(torch.zeros(2, 1024, device="xpu"))
+        allocated = torch.xpu.memory_allocated()
+        gc.disable()
+        try:
+            online(torch.zeros(3, 1024, device="xpu"))
+            online(torch.zeros(4, 1024, device="xpu"))
+
+            # The frames of a failed compilation keep copies of its inputs until a collection, 84 KiB here.
+            # Each quantized copy of the weights takes 1 MiB.
+            assert torch.xpu.memory_allocated() - allocated < 2**20
+        finally:
+            gc.enable()
+
+
+def test_torchao_backend_switches_shapes_with_dynamo_disabled(monkeypatch):
+    monkeypatch.setenv("TORCHDYNAMO_DISABLE", "1")
+    backend = TorchAOBackend(TorchAOBackendConfig(quantization="int8wo", offload_module=False))
+    online = OnlineTunedModule(ReportsCompiling(), "reports_compiling", strategy=unchecked_strategy(backend))
+    online(torch.zeros(1, 16))
+    online(torch.zeros(2, 16))
+
+    actual = online(torch.zeros(1, 16))
+
+    assert actual.item() == 0.0
+    assert len(online.backends) == 2
 
 
 def test_tuned_shapes_are_not_tuned_again():
@@ -405,7 +617,7 @@ def test_backend_that_fails_to_activate_is_dropped():
 
 
 @requires_leo
-def test_default_strategy_leaves_the_weights_where_they_are():
+def test_default_strategy_leaves_the_weights_where_they_are(fresh_dynamo):
     module = doubling().to("xpu")
     weight = module.weight.data_ptr()
     online = OnlineTunedModule(module, "doubling")
@@ -416,7 +628,7 @@ def test_default_strategy_leaves_the_weights_where_they_are():
 
 
 @requires_xpu
-def test_new_shape_after_torchao_without_offload_returns_the_module_output():
+def test_new_shape_after_torchao_without_offload_returns_the_module_output(fresh_dynamo):
     config = TorchAOBackendConfig(quantization="int8wo", offload_module=False)
     online = OnlineTunedModule(doubling().to("xpu"), "doubling", strategy=OneBackendStrategy(TorchAOBackend(config)))
     online(torch.tensor([[1.0, 3.0]], device="xpu"))
@@ -638,6 +850,15 @@ def test_published_selection_that_fails_to_restore_is_removed(tmp_path):
     OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
 
     assert list((tmp_path / "doubling").glob("*/*/selected_backend.txt")) == []
+
+
+def test_published_selection_past_the_recompile_limit_of_this_process_is_kept(tmp_path):
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy(backends=[RestoreFailsBackend(RecompileLimitError)])
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert [path.read_text() for path in (tmp_path / "doubling").glob("*/*/selected_backend.txt")] == ["SleepBackend"]
 
 
 class RestoreOffloadsBackend(OffloadingBackend):
