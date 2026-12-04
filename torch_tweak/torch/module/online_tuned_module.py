@@ -89,14 +89,23 @@ def _lock_private_dir(path: Path) -> int | None:
         os.close(descriptor)
         logger.warning("Cannot lock %s. A process killed before removing it leaves it behind.", path, exc_info=True)
         return None
-    os.rename(pending, path / PRIVATE_DIR_LOCK)
+    try:
+        os.rename(pending, path / PRIVATE_DIR_LOCK)
+    except OSError:
+        os.close(descriptor)
+        raise
     return descriptor
 
 
 def _remove_private_dir(path: Path, lock: int | None) -> None:
-    shutil.rmtree(path, ignore_errors=True)
-    if lock is not None:
-        os.close(lock)
+    # An NFS client keeps an unlinked file that is still open as `.nfs*`, so `rmtree` would leave `path`.
+    try:
+        if lock is not None:
+            os.close(lock)
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
+    if os.path.exists(path):
+        logger.warning("Cannot remove the private directory %s", path)
 
 
 def _remove_abandoned_private_dirs(parent: Path) -> None:
@@ -225,14 +234,25 @@ class OnlineTunedModule:
         """Drops every tuned shape and removes the private graph directory.
 
         The next call with any shape restores a published selection for the current weights or tunes again.
+        The next call that tunes or restores a shape creates a new private directory.
+        An error from deactivating the active backend or from removing the directory is logged and not raised,
+        so a caller can reset while it handles another exception. The tuned shapes are dropped either way.
         """
-        with keep_process_state():
-            self._deactivate_active()
-        self._backends.clear()
-        self._failed.clear()
-        self._model_key = None
-        self._remove_private_dir()
-        self._create_private_dir()
+        try:
+            with keep_process_state():
+                self._deactivate_active()
+        except Exception:
+            logger.warning("Deactivating the backend failed for %s", self._name, exc_info=True)
+        finally:
+            self._active = None
+            self._backends.clear()
+            self._failed.clear()
+            self._model_key = None
+        self._private_dir = None
+        try:
+            self._remove_private_dir()
+        except OSError:
+            logger.warning("Removing the private directory failed for %s", self._name, exc_info=True)
 
     def _call(self, args: tuple, kwargs: dict) -> Any:
         try:
@@ -297,11 +317,18 @@ class OnlineTunedModule:
         parent = torch_tweak_cache_dir() / self._name
         secure_mkdir(parent)
         _remove_abandoned_private_dirs(parent)
-        self._private_dir = Path(tempfile.mkdtemp(prefix=PRIVATE_DIR_PREFIX, dir=parent))
-        lock = _lock_private_dir(self._private_dir)
-        self._remove_private_dir = weakref.finalize(self, _remove_private_dir, self._private_dir, lock)
+        private_dir = Path(tempfile.mkdtemp(prefix=PRIVATE_DIR_PREFIX, dir=parent))
+        try:
+            lock = _lock_private_dir(private_dir)
+        except OSError:
+            shutil.rmtree(private_dir, ignore_errors=True)
+            raise
+        self._remove_private_dir = weakref.finalize(self, _remove_private_dir, private_dir, lock)
+        self._private_dir = private_dir
 
     def _restore_or_tune(self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict]) -> Backend:
+        if self._private_dir is None:
+            self._create_private_dir()
         graph_dir = self._private_dir / graph_spec.name
         secure_mkdir(graph_dir)
         published = self._published_dir(key)
