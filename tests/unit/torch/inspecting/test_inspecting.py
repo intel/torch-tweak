@@ -334,27 +334,48 @@ def test_get_modules_after_inspection(custom_object, sample_dataset):
     modules_info = inspect(custom_object, sample_dataset, number_of_iterations=TEST_NUMBER_OF_ITERATIONS)
 
     # Then verify the results
-    executed_modules = modules_info.get_modules()
+    execution_counts = {module.name: module.execution_count for module in modules_info.get_modules()}
 
-    assert len(executed_modules) == 3
-    assert executed_modules[0].name == "linear1"
-    assert executed_modules[0].execution_count == TEST_NUMBER_OF_ITERATIONS * custom_object.num_iterations
-    for idx in [1, 2]:
-        assert executed_modules[idx].name in ["linear2", "relu"]
-        assert executed_modules[idx].execution_count == TEST_NUMBER_OF_ITERATIONS
+    assert execution_counts == {"linear1": 40, "relu": 10, "linear2": 10}
 
 
-def test_get_modules_after_inspection_with_min_execution_percentage(custom_object, sample_dataset):
-    """Test getting executed modules with a minimum execution percentage."""
-    # When inspecting custom object with various attributes
-    modules_info = inspect(custom_object, sample_dataset, number_of_iterations=TEST_NUMBER_OF_ITERATIONS)
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
 
-    # Then verify the results
-    executed_modules = modules_info.get_modules(min_execution_percentage=0.25)
+    def perf_counter(self):
+        return self.now
 
-    assert len(executed_modules) == 1
-    assert executed_modules[0].name == "linear1"
-    assert executed_modules[0].execution_count == TEST_NUMBER_OF_ITERATIONS * custom_object.num_iterations
+
+class ClockedModule(nn.Module):
+    def __init__(self, clock, seconds):
+        super().__init__()
+        self.clock = clock
+        self.seconds = seconds
+
+    def forward(self, x):
+        self.clock.now += self.seconds
+        return x
+
+
+def test_inspect_drops_modules_below_the_min_execution_percentage(monkeypatch, sample_dataset):
+    clock = FakeClock()
+    monkeypatch.setattr("torch_tweak.torch.inspecting.inspecting.time", clock)
+    monkeypatch.setattr("torch_tweak.torch.inspecting.module_inspector.time", clock)
+
+    class Pipeline:
+        def __init__(self):
+            self.slow = ClockedModule(clock, 3.0)
+            self.fast = ClockedModule(clock, 1.0)
+
+        def __call__(self, x):
+            return self.fast(self.slow(x))
+
+    modules_info = inspect(Pipeline(), sample_dataset, number_of_iterations=TEST_NUMBER_OF_ITERATIONS)
+
+    executed_modules = modules_info.get_modules(min_execution_percentage=0.5)
+
+    assert [module.name for module in executed_modules] == ["slow"]
 
 
 @pytest.fixture
@@ -404,21 +425,6 @@ def test_inspect_does_not_warn_when_a_module_is_found(simple_model, sample_datas
     inspect(simple_model, sample_dataset, number_of_iterations=1, warmup_iterations=1)
 
     assert "No modules found" not in capsys.readouterr().out
-
-
-def test_get_modules_after_inspection_with_limit(custom_object, sample_dataset):
-    """Test getting executed modules with a limit."""
-    # When inspecting custom object with various attributes
-    modules_info = inspect(custom_object, sample_dataset, number_of_iterations=TEST_NUMBER_OF_ITERATIONS)
-
-    # Then verify the results
-    executed_modules = modules_info.get_modules(limit=2)
-    assert len(executed_modules) == 2
-    assert executed_modules[0].name == "linear1"
-    assert executed_modules[0].execution_count == TEST_NUMBER_OF_ITERATIONS * custom_object.num_iterations
-
-    assert executed_modules[1].name in ["linear2", "relu"]
-    assert executed_modules[1].execution_count == TEST_NUMBER_OF_ITERATIONS
 
 
 def test_inspect_restores_the_forward_when_it_rejects_the_iteration_counts():

@@ -71,7 +71,7 @@ Configuration: `[dependency-groups]`, optional extra `xpu`, and `[tool.uv]` inde
 
 ```bash
 uv sync --extra xpu --extra dev
-uv run pytest -m "not functional and not nightly"
+uv run pytest -n auto -m "not functional and not nightly"
 ```
 
 The `xpu` extra brings TorchAO. Without it, `uv sync` removes TorchAO from `.venv`.
@@ -86,14 +86,14 @@ See [OpenVINO Backend](../guides/backends/openvino_backend.md).
 
 ```bash
 UV_PROJECT_ENVIRONMENT=.venv-cpu uv sync --no-default-groups --group cpu --extra torchao --extra dev
-UV_PROJECT_ENVIRONMENT=.venv-cpu uv run pytest -m "not functional and not nightly"
+UV_PROJECT_ENVIRONMENT=.venv-cpu uv run pytest -n auto -m "not functional and not nightly"
 ```
 
 **Nightly (optional)**. The recommended option is a separate environment, so stable and nightly stay installed side by side:
 
 ```bash
 UV_PROJECT_ENVIRONMENT=.venv-nightly uv sync --no-default-groups --group xpu-nightly --extra torchao --extra dev
-UV_PROJECT_ENVIRONMENT=.venv-nightly uv run pytest -m "not functional and not nightly"
+UV_PROJECT_ENVIRONMENT=.venv-nightly uv run pytest -n auto -m "not functional and not nightly"
 ```
 
 **Nightly in the same `.venv` as stable (optional)**. `uv sync` reconciles the environment (removes packages not in the current resolution unless you pass `--inexact`).

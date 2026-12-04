@@ -37,7 +37,8 @@ A test name does not prove which behavior the test exercises.
 
 Do not rerun a wider green level after an amendment unless the amendment can affect code that level exercises.
 Estimate unusually expensive validation before starting it.
-Run accelerator tests serially unless each process has its own device.
+Run one accelerator test command at a time unless each command has its own device.
+The unit suite with `-n auto` is one command; its workers share the device.
 
 If a needed run is impractical on the available machine, name the command, why it is needed, and why it was not run.
 Do not silently replace it with tests that cannot observe the behavior.

@@ -18,10 +18,11 @@ From the repository root. **Do not** set `UV_PROJECT_ENVIRONMENT` (uv uses **`.v
 
 ```bash
 uv sync --extra xpu --extra dev
-uv run pytest -m "not functional and not nightly"
+uv run pytest -n auto -m "not functional and not nightly"
 ```
 
 The GPU test job in `.github/workflows/reusable_tests_gpu.yml` runs this sync, then unit tests with this marker.
+`-n auto` starts one pytest-xdist worker per CPU core. The root `conftest.py` splits the torch threads between them.
 Functional tests are the next step in that job: `uv run pytest -m functional`.
 Checks run `uv sync --extra dev --no-default-groups`.
 The CPU job uses the `cpu` group and `--extra torchao`, because the `xpu` extra conflicts with that group.
@@ -80,7 +81,7 @@ UV_PROJECT_ENVIRONMENT=.venv-nightly uv sync --no-default-groups --group xpu-nig
 **Run tests on nightly:**
 
 ```bash
-UV_PROJECT_ENVIRONMENT=.venv-nightly uv run pytest -m "not functional and not nightly"
+UV_PROJECT_ENVIRONMENT=.venv-nightly uv run pytest -n auto -m "not functional and not nightly"
 ```
 
 ### Nightly rules (do not break resolution)
@@ -111,12 +112,12 @@ uv sync --extra xpu --extra dev
 | Task | Command |
 |------|---------|
 | Stable: install deps | `uv sync --extra xpu --extra dev` |
-| Stable: unit tests | `uv run pytest -m "not functional and not nightly"` |
+| Stable: unit tests | `uv run pytest -n auto -m "not functional and not nightly"` |
 | Stable: OpenVINO tests | `uv run pytest tests/unit/torch/backend/test_openvino_backend.py -v` |
 | Stable: script with OpenVINO on XPU | `EnableLEO=1 uv run python <script>` |
 | Nightly: install deps | `UV_PROJECT_ENVIRONMENT=.venv-nightly uv sync --no-default-groups --group xpu-nightly --extra torchao --extra dev` |
-| Nightly: unit tests | `UV_PROJECT_ENVIRONMENT=.venv-nightly uv run pytest -m "not functional and not nightly"` |
+| Nightly: unit tests | `UV_PROJECT_ENVIRONMENT=.venv-nightly uv run pytest -n auto -m "not functional and not nightly"` |
 | CPU build: install deps | `UV_PROJECT_ENVIRONMENT=.venv-cpu uv sync --no-default-groups --group cpu --extra torchao --extra dev` |
-| CPU build: unit tests | `UV_PROJECT_ENVIRONMENT=.venv-cpu uv run pytest -m "not functional and not nightly"` |
+| CPU build: unit tests | `UV_PROJECT_ENVIRONMENT=.venv-cpu uv run pytest -n auto -m "not functional and not nightly"` |
 | Ruff (lint + fix) | `uv run ruff check --fix && uv run ruff format` |
 | Pre-commit | `uv run pre-commit run --all-files` |
