@@ -23,7 +23,7 @@ from torch_tweak.torch.backend.openvino.ov_model_converter import (
     OV_MODEL_XML_NAME,
     OpenVINOModelConverter,
 )
-from torch_tweak.torch.backend.openvino.xpu_remote import XpuInferRequest
+from torch_tweak.torch.backend.openvino.xpu_remote import XpuInferRequest, xpu_remote_context
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.task.correctness import tolerance
@@ -132,12 +132,9 @@ class OpenVINOBackend(Backend):
     @property
     def output_tolerance(self) -> float:
         """The tolerance of the precision the compiled model computes in, float16 for float32 models on a GPU."""
-        if self._xpu_request is not None:
-            precision = self._xpu_request.inference_precision
-        elif self._compiled_model is not None:
-            precision = self._compiled_model.get_property("INFERENCE_PRECISION_HINT").get_type_name()
-        else:
+        if self._compiled_model is None:
             raise RuntimeError("OpenVINO model is not compiled. Call build() or activate() first.")
+        precision = self._compiled_model.get_property("INFERENCE_PRECISION_HINT").get_type_name()
         return tolerance(_TORCH_DTYPES[precision])
 
     def _build(self, module: nn.Module, graph_spec: GraphSpec, data: list[Sample], cache_dir: Path) -> Backend:
@@ -178,28 +175,25 @@ class OpenVINOBackend(Backend):
         if self._config.performance_hint:
             compile_config["PERFORMANCE_HINT"] = self._config.performance_hint
         if self._device.type == "xpu":
-            self._xpu_request = XpuInferRequest(
-                self._ov_model_xml,
-                self._device,
-                ov_device=openvino_device_for_xpu(core, self._device),
-                config=compile_config,
-            )
+            context = xpu_remote_context(core, self._device, openvino_device_for_xpu(core, self._device))
+            compiled_model = core.compile_model(ov_model, context, compile_config)
+            self._xpu_request = XpuInferRequest(compiled_model, context, self._device)
             self._shape_model = ov_model
+            # _is_compiled reads only _compiled_model, so it is set after the request exists.
+            self._compiled_model = compiled_model
         elif self._device.type == "cpu":
-            self._compiled_model = core.compile_model(ov_model, "CPU", config=compile_config or None)
+            self._compiled_model = core.compile_model(ov_model, "CPU", compile_config)
         else:
             raise ValueError(f"Device {self._device.type} is not supported by OpenVINO backend")
 
     def _is_compiled(self) -> bool:
-        return self._compiled_model is not None or self._xpu_request is not None
+        return self._compiled_model is not None
 
     def _activate(self):
         if not self._is_compiled():
             self._compile_model()
 
     def _deactivate(self):
-        if self._xpu_request is not None:
-            self._xpu_request.close()
         self._xpu_request = None
         self._shape_model = None
         self._xpu_output_shapes.clear()
