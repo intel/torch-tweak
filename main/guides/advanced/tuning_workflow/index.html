@@ -3080,7 +3080,10 @@ NOTE: This file has been modified by Intel Corporation.
 <p>Each backend is a small state machine that enforces safe usage:</p>
 <ul>
 <li><code>INIT</code> → <code>ACTIVE</code>: <code>build()</code> succeeds. A build is allowed only once and must set up a runnable backend.</li>
-<li><code>ACTIVE</code> → <code>INACTIVE</code>: <code>deactivate()</code> releases resources (and clears compiler/runtime caches).</li>
+<li><code>ACTIVE</code> → <code>INACTIVE</code>: <code>deactivate()</code> releases resources and empties the XPU cache.
+  It also resets torch.compile state for the whole process and collects garbage, except inside
+  <code>torch_tweak.torch.utils.memory.keep_process_state()</code>.
+  <code>OnlineTunedModule</code> tunes and switches shapes inside it, since it shares the process with other compiled code.</li>
 <li><code>INACTIVE</code> → <code>ACTIVE</code>: <code>activate()</code> restores the backend for inference.</li>
 <li><code>CHECKPOINT_LOADED</code> → <code>ACTIVE</code> or <code>DEPLOYED</code>: A backend created from a checkpoint can be activated for tinkering or
   deployed for final use.</li>
