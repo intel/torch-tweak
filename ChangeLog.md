@@ -5,6 +5,12 @@ SPDX-License-Identifier: Apache-2.0
 
 # Changelog
 
+## Unreleased
+
+**Features**:
+- feat: `register_decomposition` replaces a custom operator that OVC cannot convert
+  with operators that it converts, so `OpenVINOBackend` builds modules that call it
+
 ## 0.5.0
 
 **Breaking changes**:

@@ -51,7 +51,8 @@ def borrowed_module_strategy(device: torch.device) -> HighestThroughputStrategy:
 
     OpenVINO keeps the module on its device after conversion, so the backends tuned for other shapes keep
     pointing at the weights.
-    It also reuses the IR that an earlier process converted for the same weights and shapes.
+    It also reuses the IR that an earlier process converted for the same weights and shapes, unless a decomposition
+    from `register_decomposition` changed it.
     """
     backends = [
         OpenVINOBackend(OpenVINOBackendConfig(offload_module=False, reuse_ir=True))
@@ -160,7 +161,7 @@ class OnlineTunedModule:
     when it activates. `reset` removes that directory, and so does the end of the instance or of the process.
     The selected backend and its files are then published to `<cache>/<name>/<model>/<shapes>`.
     `<model>` covers the weights, `repr(module)` and `tuning_environment()`.
-    `<shapes>` also covers the device type and the strategy.
+    `<shapes>` also covers the device type, the strategy and the descriptions of its candidate backends.
     A later process with the same model builds the published backend for those shapes and skips tuning.
     A new instance also removes the private directories of processes that ended without removing them.
     It tells them apart with `flock`, so processes on different hosts share the cache only on a file system
@@ -346,7 +347,7 @@ class OnlineTunedModule:
         return backend
 
     def _published_dir(self, key: Hashable) -> Path | None:
-        """The directory shared by every process for this model, shapes, device type and strategy.
+        """The directory shared by every process for this model, shapes, device type, strategy and candidate backends.
 
         None when `key` has no stable name: a non-tensor value other than a primitive has no `repr` that names it
         across processes.
@@ -363,7 +364,9 @@ class OnlineTunedModule:
                 self._model_key = ""
         if not self._model_key:
             return None
-        name = repr((self._device.type, self._strategy.describe(), key))
+        # A strategy with the default backends does not describe them.
+        candidates = [backend.describe() for backend in self._strategy.candidate_backends(self._device)]
+        name = repr((self._device.type, self._strategy.describe(), candidates, key))
         digest = hashlib.sha256(name.encode()).hexdigest()[:16]
         return torch_tweak_cache_dir() / self._name / self._model_key / digest
 
