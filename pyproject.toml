@@ -64,6 +64,7 @@ test = [
     "multidict>=6.9.1", # sec
     "pytest>=9.1.1",
     "pytest-mock",
+    "pytest-xdist",
     "pillow>=13.0.0",
     "pyarrow>=24.0.0", # sec
     "sentencepiece>=0.2.1",
@@ -199,11 +200,13 @@ markers = [
 [tool.coverage.run]
 source_pkgs = ["torch_tweak"]
 parallel = true
+patch = ["subprocess"]
 relative_files = true
 
 [tool.coverage.paths]
 # Examples install torch_tweak non-editable into their own venvs; map those copies back to the sources.
-torch_tweak = ["torch_tweak/", "*/site-packages/torch_tweak/"]
+# Subprocesses that start outside the repository, such as pytester scripts, record absolute paths.
+torch_tweak = ["torch_tweak/", "*/site-packages/torch_tweak/", "*/torch_tweak/"]
 
 [tool.coverage.report]
 skip_empty = true

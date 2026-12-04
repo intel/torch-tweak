@@ -59,8 +59,8 @@ Commit `pyproject.toml` and `uv.lock` together.
 ## Running tests
 
 ```bash
-# Unit tests and library doctests
-uv run pytest -m "not functional and not nightly"
+# Unit tests and library doctests, one pytest-xdist worker per CPU core
+uv run pytest -n auto -m "not functional and not nightly"
 
 # Functional tests
 uv run pytest -m functional
@@ -89,7 +89,7 @@ and examples. The Tests workflow summary shows the total compared to the latest
 if total coverage drops noticeably. To measure coverage locally:
 
 ```bash
-uv run coverage run -m pytest -m "not functional and not nightly"
+uv run coverage run -m pytest -n auto -m "not functional and not nightly"
 uv run coverage combine
 uv run coverage report      # or `coverage html` for a browsable report
 ```

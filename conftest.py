@@ -21,6 +21,19 @@ from torch_tweak.utils.logging import setup_logging
 os.environ.setdefault("EnableLEO", "1")
 
 
+def pytest_configure():
+    """Splits the CPU cores between pytest-xdist workers."""
+    worker_count = os.environ.get("PYTEST_XDIST_WORKER_COUNT")
+    if worker_count is None:
+        return
+
+    import torch._inductor.config
+
+    cpu_count = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    torch.set_num_threads(max(1, cpu_count // int(worker_count)))
+    torch._inductor.config.compile_threads = 1
+
+
 @pytest.fixture(autouse=True)
 def module_registry_cleanup():
     """Cleans up the module registry after each test."""
