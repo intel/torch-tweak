@@ -428,3 +428,22 @@ def test_inspect_restores_the_forward_when_it_rejects_the_iteration_counts():
         inspect(model, torch.zeros(2), number_of_iterations=0, warmup_iterations=0)
 
     assert model.forward.__func__ is nn.Linear.forward
+
+
+class _CallsTheChildForwardFunction(nn.Module):
+    """Calls `self.child.forward.__func__` with itself as the first argument, as the HF kernels library does."""
+
+    def __init__(self):
+        super().__init__()
+        self.child = nn.Linear(2, 2)
+
+    def forward(self, x):
+        return self.child.forward.__func__(self, x)
+
+
+def test_inspect_keeps_forward_a_bound_method():
+    model = _CallsTheChildForwardFunction()
+
+    modules_info = inspect(model, torch.zeros(2, 2), depth=1, number_of_iterations=3, warmup_iterations=0)
+
+    assert [(m.name, m.execution_count) for m in modules_info.get_modules()] == [("child", 3)]

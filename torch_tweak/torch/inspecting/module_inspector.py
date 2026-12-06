@@ -43,6 +43,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cache, wraps
 from logging import getLogger
+from types import MethodType
 from typing import Any
 
 import torch
@@ -339,7 +340,7 @@ class ModuleInspector:
             if _get_inspect_debug():
                 logger.debug("%-75s from %s", " " * depth * 2 + module_info.object_path + "()", exec_parent.object_path)
 
-        def wrapped_forward(*args, **kwargs):
+        def wrapped_forward(_module, /, *args, **kwargs):
             module_info = self._module_info[module]
 
             execution_parent_module = ModuleInfo(name="root", module=None, object_path="root")
@@ -386,7 +387,8 @@ class ModuleInspector:
 
             return output
 
-        module.forward = wrapped_forward
+        # The HF kernels library reads `forward.__func__`, so `forward` must stay a bound method.
+        module.forward = MethodType(wrapped_forward, module)
 
     @cache
     @staticmethod
