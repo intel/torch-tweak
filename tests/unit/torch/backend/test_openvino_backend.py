@@ -16,6 +16,7 @@ import subprocess  # nosec B404
 import sys
 import uuid
 from types import SimpleNamespace
+from typing import Any
 
 import openvino as ov
 import pytest
@@ -576,6 +577,120 @@ def test_openvino_backend_feeds_the_inputs_after_an_unused_one(tmp_path, torch_d
     actual = backend.infer(_tensor([[100.0, 100.0]], torch_device), _tensor([[3.0, 3.0]], torch_device))
 
     torch.testing.assert_close(actual.cpu(), torch.tensor([[4.0, 4.0]]))
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_the_input_of_an_identity_module(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)), nn.Identity(), [sample], tmp_path, torch_device
+    )
+
+    actual = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close(actual.cpu(), torch.tensor([[3.0, 4.0]]))
+
+
+class _SameOutputTwiceModel(nn.Module):
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        y = x + 1
+        return y, y
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_both_copies_of_an_output_returned_twice(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _SameOutputTwiceModel(),
+        [sample],
+        tmp_path,
+        torch_device,
+    )
+
+    first, second = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close((first.cpu(), second.cpu()), (torch.tensor([[4.0, 5.0]]), torch.tensor([[4.0, 5.0]])))
+
+
+class _WeightTwiceModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.weight = nn.Parameter(torch.tensor([[7.0, 8.0]]))
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        return self.weight, x + 1, self.weight
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_both_copies_of_a_weight_returned_twice(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _WeightTwiceModel(),
+        [sample],
+        tmp_path,
+        torch_device,
+    )
+
+    actual = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close(
+        tuple(tensor.cpu() for tensor in actual),
+        (torch.tensor([[7.0, 8.0]]), torch.tensor([[4.0, 5.0]]), torch.tensor([[7.0, 8.0]])),
+    )
+
+
+class _CollidingOutputNamesModel(nn.Module):
+    """Returns `y` under two paths that flatten to one name, next to an output named like the renamed duplicate."""
+
+    def forward(self, x: torch.Tensor) -> dict[str, Any]:
+        y = x + 1
+        return {"a_b": y, "a": {"b": y}, "a_b_1": x + 2}
+
+
+class _CollidingWithFrontendNameModel(nn.Module):
+    """Returns `y` under two paths that flatten to one name, next to an output named like the frontend name."""
+
+    def forward(self, x: torch.Tensor) -> dict[str, Any]:
+        y = x + 1
+        return {"outputs_t_0": y, "outputs_t": [y], "t_0": x + 2}
+
+
+@pytest.mark.parametrize(
+    ("model", "keys"),
+    [(_CollidingOutputNamesModel(), ("a_b", "a_b_1")), (_CollidingWithFrontendNameModel(), ("outputs_t_0", "t_0"))],
+    ids=["renamed-duplicate", "frontend-name"],
+)
+def test_openvino_backend_returns_the_output_next_to_two_that_flatten_to_one_name(tmp_path, torch_device, model, keys):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(OpenVINOBackend(), model, [sample], tmp_path, torch_device)
+
+    actual = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close(actual[keys[0]].cpu(), torch.tensor([[4.0, 5.0]]))
+    torch.testing.assert_close(actual[keys[1]].cpu(), torch.tensor([[5.0, 6.0]]))
+
+
+class _InputAndResultModel(nn.Module):
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return x, x + 1
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_an_input_next_to_a_result(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _InputAndResultModel(),
+        [sample],
+        tmp_path,
+        torch_device,
+    )
+
+    passed, result = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close((passed.cpu(), result.cpu()), (torch.tensor([[3.0, 4.0]]), torch.tensor([[4.0, 5.0]])))
 
 
 @dataclasses.dataclass

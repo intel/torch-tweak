@@ -28,6 +28,7 @@ from torch_tweak.torch.backend.openvino.ov_model_converter import (
 from torch_tweak.torch.backend.openvino.xpu_remote import XpuInferRequest, xpu_remote_context
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
+from torch_tweak.torch.module.tensor_spec import TensorSpec
 from torch_tweak.torch.task.correctness import tolerance
 from torch_tweak.torch.utils.module import offload
 from torch_tweak.utils.hashing import hash_string
@@ -40,6 +41,20 @@ def _port_names(ports: Sequence[ov.ConstOutput]) -> set[str]:
     # Compilation can merge a removed node's names into a port.
     # get_any_name may return one of them instead of the original name.
     return {name for port in ports for name in port.get_names()}
+
+
+def _tensor_specs_by_port(ports: Sequence[ov.Output], tensor_specs: Sequence[TensorSpec]) -> dict[int, TensorSpec]:
+    """The tensor spec of every port that carries the name of one, keyed by port index.
+
+    A port can carry no such name, for example the constant a traced model returns for `x.shape[0]`.
+    """
+    by_name = {tensor_spec.name: tensor_spec for tensor_spec in tensor_specs}
+    specs: dict[int, TensorSpec] = {}
+    for index, port in enumerate(ports):
+        names = sorted(name for name in port.get_names() if name in by_name)
+        if names:
+            specs[index] = by_name[names[0]]
+    return specs
 
 
 _TORCH_DTYPES = {"f16": torch.float16, "bf16": torch.bfloat16, "f32": torch.float32}
@@ -124,7 +139,8 @@ class OpenVINOBackend(Backend):
         self._compiled_model: ov.CompiledModel | None = None
         self._xpu_request: XpuInferRequest | None = None
         self._shape_model: ov.Model | None = None
-        self._xpu_output_shapes: dict[tuple, dict[str, list[int]]] = {}
+        self._xpu_output_shapes: dict[tuple, list[list[int]]] = {}
+        self._xpu_output_specs: dict[int, TensorSpec] = {}
 
     def key(self) -> str:
         """Returns the key of the backend."""
@@ -199,6 +215,7 @@ class OpenVINOBackend(Backend):
             compiled_model = core.compile_model(ov_model, context, compile_config)
             self._xpu_request = XpuInferRequest(compiled_model, context, self._device)
             self._shape_model = ov_model
+            self._xpu_output_specs = _tensor_specs_by_port(ov_model.outputs, self._graph_spec.output_spec.tensor_specs)
             # _is_compiled reads only _compiled_model, so it is set after the request exists.
             self._compiled_model = compiled_model
         elif self._device.type == "cpu":
@@ -217,6 +234,7 @@ class OpenVINOBackend(Backend):
         self._xpu_request = None
         self._shape_model = None
         self._xpu_output_shapes.clear()
+        self._xpu_output_specs = {}
         self._compiled_model = None
 
     def _deploy(self):
@@ -256,21 +274,18 @@ class OpenVINOBackend(Backend):
         inputs = {name: tensor.contiguous() for name, tensor in inputs.items()}
         output_shapes = self._output_shapes_for(inputs)
         outputs = {
-            tensor_spec.name: torch.empty(output_shapes[tensor_spec.name], dtype=tensor_spec.dtype, device=self._device)
-            for tensor_spec in self._graph_spec.output_spec.tensor_specs
-            if tensor_spec.name in output_shapes
+            index: torch.empty(output_shapes[index], dtype=tensor_spec.dtype, device=self._device)
+            for index, tensor_spec in self._xpu_output_specs.items()
         }
         self._xpu_request.infer(inputs, outputs)
-        return outputs
+        return {self._xpu_output_specs[index].name: tensor for index, tensor in outputs.items()}
 
-    def _output_shapes_for(self, inputs: dict[str, torch.Tensor]) -> dict[str, list[int]]:
+    def _output_shapes_for(self, inputs: dict[str, torch.Tensor]) -> list[list[int]]:
         input_shapes = tuple((name, tuple(tensor.shape)) for name, tensor in inputs.items())
         output_shapes = self._xpu_output_shapes.get(input_shapes)
         if output_shapes is None:
             self._shape_model.reshape({name: list(shape) for name, shape in input_shapes})
-            output_shapes = {
-                name: list(port.get_shape()) for port in self._shape_model.outputs for name in port.get_names()
-            }
+            output_shapes = [list(port.get_shape()) for port in self._shape_model.outputs]
             self._xpu_output_shapes[input_shapes] = output_shapes
         return output_shapes
 

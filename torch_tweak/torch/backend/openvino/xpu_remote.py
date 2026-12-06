@@ -212,6 +212,7 @@ class XpuInferRequest:
         self._device = device if device.index is not None else torch.device(device.type, torch.xpu.current_device())
         self._context = context
         self._request = compiled_model.create_infer_request()
+        self._outputs = compiled_model.outputs
 
     def _remote_tensor(self, tensor: torch.Tensor) -> ov.RemoteTensor:
         return self._context.create_tensor(
@@ -220,18 +221,24 @@ class XpuInferRequest:
             {"SHARED_MEM_TYPE": "USM_USER_BUFFER", "MEM_HANDLE": tensor.data_ptr()},
         )
 
-    def infer(self, inputs: Mapping[str, torch.Tensor], outputs: Mapping[str, torch.Tensor]) -> None:
+    def infer(self, inputs: Mapping[str, torch.Tensor], outputs: Mapping[int, torch.Tensor]) -> None:
         """Runs the model on ``inputs`` and writes the results into ``outputs``.
 
-        Every tensor is contiguous. Each mapping is keyed by OpenVINO tensor name.
+        Every tensor is contiguous. ``inputs`` is keyed by OpenVINO tensor name. ``outputs`` is keyed by output port
+        index of the compiled model. Compilation can give several output ports the same names, so outputs are bound
+        by port. A port missing from ``outputs`` keeps plugin memory.
 
         Raises:
             ValueError: A tensor is not on the XPU device of this request.
         """
-        for name, tensor in (*inputs.items(), *outputs.items()):
+        for name, tensor in (*inputs.items(), *((f"output {index}", tensor) for index, tensor in outputs.items())):
             if tensor.device != self._device:
                 raise ValueError(f"OpenVINO tensor {name} is on {tensor.device}, but the model runs on {self._device}")
+        for name, tensor in inputs.items():
             self._request.set_tensor(name, self._remote_tensor(tensor))
+        self._request.set_tensors({
+            self._outputs[index]: self._remote_tensor(tensor) for index, tensor in outputs.items()
+        })
         # OpenVINO runs on its own queue and does not wait for the PyTorch stream.
         torch.xpu.current_stream(self._device).synchronize()
         # InferRequest.infer returns the outputs as host arrays, which a remote tensor cannot provide.
