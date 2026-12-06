@@ -8,6 +8,7 @@ import itertools
 import logging
 import tempfile
 from collections import OrderedDict, defaultdict
+from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -63,6 +64,8 @@ class RecordingModule:
         self._samples_dir = Path(self._temp_dir.name)
         self._graph_specs: OrderedDict[SampleMetadata, GraphSpec] = OrderedDict()
         self._graphs_counter = itertools.count()
+        self._dtypes_before_calls: defaultdict[str, set[torch.dtype]] = defaultdict(set)
+        self._dtypes_after_calls: defaultdict[str, set[torch.dtype]] = defaultdict(set)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         """Record a sample and run the module.
@@ -73,12 +76,37 @@ class RecordingModule:
         logger.debug("Calling recording %s module.", self._name)
         inputs_metadata = SampleMetadata.from_inputs(args, kwargs, strict=self._config.strict_mode)
         original_args, original_kwargs = self._copy_inputs(args, kwargs)
+        dtypes_before_call = [(name, tensor.dtype) for name, tensor in self._named_tensors()]
         outputs = self._forward_call(*args, **kwargs)
         outputs_metadata = SampleMetadata.from_outputs(outputs, strict=self._config.strict_mode)
 
         self.record_sample((original_args, original_kwargs), inputs_metadata, outputs_metadata)
+        # A forward can cast its own weights, as the router of SwitchTransformers does, and its caller can cast them
+        # back after the call.
+        for name, dtype in dtypes_before_call:
+            self._dtypes_before_calls[name].add(dtype)
+        for name, tensor in self._named_tensors():
+            self._dtypes_after_calls[name].add(tensor.dtype)
 
         return outputs
+
+    def _named_tensors(self) -> Iterator[tuple[str, torch.Tensor]]:
+        return itertools.chain(self._module.named_parameters(), self._module.named_buffers())
+
+    def dtype_changes(self) -> list[str]:
+        """Parameters and buffers whose dtype is neither the one they had before every recorded call nor after it.
+
+        Each entry names the tensor, the dtypes it had in the recorded calls, and its dtype now.
+        """
+        changes = []
+        for name, tensor in self._named_tensors():
+            before = self._dtypes_before_calls.get(name, set())
+            after = self._dtypes_after_calls.get(name, set())
+            if not (before or after) or {tensor.dtype} in (before, after):
+                continue
+            recorded = ", ".join(sorted(str(dtype) for dtype in before | after))
+            changes.append(f"{name}: {recorded} -> {tensor.dtype}")
+        return changes
 
     @property
     def device(self) -> torch.device:
