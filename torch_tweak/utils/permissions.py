@@ -27,6 +27,8 @@ def secure_tree(path: Path) -> None:
         return
 
     for child in path.rglob("*"):
+        if child.is_symlink():
+            continue
         if child.is_dir():
             child.chmod(SECURE_DIR_MODE)
         elif child.is_file():

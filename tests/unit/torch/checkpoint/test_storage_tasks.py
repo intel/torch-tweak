@@ -18,6 +18,7 @@ import torch
 from tests.toy_models.torch_models import ToyTorchModel
 from torch_tweak.torch.checkpoint.storage_tasks import (
     _WEIGHTS_ONLY_SAFE_LEAF_TYPES,
+    CHECKPOINT_MARKER_FILE,
     STATE_DICT_FILE,
     TT_EXTENSION,
     CopyBackendArtifactsTask,
@@ -376,10 +377,11 @@ def test_sha_sums_save_task_uses_secure_permissions(tmp_path):
 @pytest.mark.parametrize("checkpoint", ["valid", "invalid", "missing"])
 def test_zip_unzip_tasks(tmp_path, checkpoint):
     """Test ZipSaveTask and UnzipLoadTask functionality."""
+    MakeFolderTask().save(tmp_path, {})
     # Create test files and subdirectories
-    test_file1 = tmp_path / "test_file1.txt"
-    test_file2 = tmp_path / "test_file2.txt"
-    subdir = tmp_path / "subdir"
+    test_file1 = tmp_path / "0_test_file1.txt"
+    test_file2 = tmp_path / "1_test_file2.txt"
+    subdir = tmp_path / "2_subdir"
     subdir.mkdir()
     test_file3 = subdir / "test_file3.txt"
 
@@ -425,9 +427,9 @@ def test_zip_unzip_tasks(tmp_path, checkpoint):
     assert extract_path.is_dir()
 
     # Verify all files are present and have correct content
-    extracted_file1 = extract_path / "test_file1.txt"
-    extracted_file2 = extract_path / "test_file2.txt"
-    extracted_subdir = extract_path / "subdir"
+    extracted_file1 = extract_path / "0_test_file1.txt"
+    extracted_file2 = extract_path / "1_test_file2.txt"
+    extracted_subdir = extract_path / "2_subdir"
     extracted_file3 = extracted_subdir / "test_file3.txt"
 
     assert extracted_file1.exists()
@@ -570,3 +572,246 @@ class _Opaque:
 )
 def test_is_weights_only_safe(obj, expected):
     assert is_weights_only_safe(obj) is expected
+
+
+def test_make_folder_task_keeps_a_folder_with_other_files(tmp_path):
+    folder_path = tmp_path / "sdxl"
+    folder_path.mkdir()
+    (folder_path / "diffusion_pytorch_model.safetensors").write_text("weights")
+
+    with pytest.raises(FileExistsError, match="is not a Torch Tweak checkpoint folder"):
+        MakeFolderTask(overwrite=True).save(folder_path, {})
+
+    assert (folder_path / "diffusion_pytorch_model.safetensors").read_text() == "weights"
+
+
+def test_make_folder_task_keeps_a_file_at_the_path(tmp_path):
+    file_path = tmp_path / "sdxl"
+    file_path.write_text("weights")
+
+    with pytest.raises(FileExistsError, match="is not a Torch Tweak checkpoint folder"):
+        MakeFolderTask(overwrite=True).save(file_path, {})
+
+    assert file_path.read_text() == "weights"
+
+
+def test_make_folder_task_keeps_a_symlink_to_a_checkpoint_folder(tmp_path):
+    checkpoint_folder = tmp_path / "checkpoint"
+    MakeFolderTask().save(checkpoint_folder, {})
+    link = tmp_path / "link"
+    link.symlink_to(checkpoint_folder)
+
+    with pytest.raises(FileExistsError, match="is not a Torch Tweak checkpoint folder"):
+        MakeFolderTask(overwrite=True).save(link, {})
+
+    assert link.is_symlink()
+
+
+def test_make_folder_task_keeps_a_folder_without_a_state_dict(tmp_path):
+    folder_path = tmp_path / "model"
+    (folder_path / "2026_training").mkdir(parents=True)
+    (folder_path / "2026_training" / "config.json").write_text("config")
+
+    with pytest.raises(FileExistsError, match="is not a Torch Tweak checkpoint folder"):
+        MakeFolderTask(overwrite=True).save(folder_path, {})
+
+    assert (folder_path / "2026_training" / "config.json").read_text() == "config"
+
+
+def test_make_folder_task_keeps_a_checkpoint_folder_with_files_added_later(tmp_path):
+    folder_path = tmp_path / "sdxl"
+    MakeFolderTask().save(folder_path, {})
+    (folder_path / "model_index.json").write_text("index")
+
+    with pytest.raises(FileExistsError, match="is not a Torch Tweak checkpoint folder"):
+        MakeFolderTask(overwrite=True).save(folder_path, {})
+
+    assert (folder_path / "model_index.json").read_text() == "index"
+
+
+def test_make_folder_task_keeps_a_folder_without_a_marker_that_holds_other_files(tmp_path):
+    folder_path = tmp_path / "model"
+    folder_path.mkdir()
+    (folder_path / STATE_DICT_FILE).write_text("state")
+    get_sha_sums_path(folder_path, "256").write_text("sums")
+    (folder_path / "config.json").write_text("config")
+
+    with pytest.raises(FileExistsError, match="is not a Torch Tweak checkpoint folder"):
+        MakeFolderTask(overwrite=True).save(folder_path, {})
+
+    assert (folder_path / "config.json").read_text() == "config"
+
+
+def test_make_folder_task_replaces_a_checkpoint_folder_saved_without_a_marker(tmp_path):
+    folder_path = tmp_path / "model"
+    (folder_path / "1_openvino").mkdir(parents=True)
+    (folder_path / STATE_DICT_FILE).write_text("state")
+    get_sha_sums_path(folder_path, "256").write_text("sums")
+
+    MakeFolderTask(overwrite=True).save(folder_path, {})
+
+    assert [p.name for p in folder_path.iterdir()] == [CHECKPOINT_MARKER_FILE]
+
+
+def test_make_folder_task_keeps_the_folder_the_module_reads_its_artifacts_from(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    artifact = folder_path / "1_openvino"
+    artifact.mkdir()
+
+    with pytest.raises(ValueError, match="would delete it"):
+        MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": artifact}]})
+
+    assert artifact.is_dir()
+
+
+def test_make_folder_task_keeps_the_folder_the_module_reads_its_artifacts_from_through_a_symlink(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    (tmp_path / "openvino").mkdir()
+    artifact = folder_path / "1_openvino"
+    artifact.symlink_to(tmp_path / "openvino")
+
+    with pytest.raises(ValueError, match="would delete it"):
+        MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": artifact}]})
+
+    assert artifact.is_symlink()
+
+
+def test_unzip_load_task_keeps_the_mode_of_a_file_a_symlink_in_the_folder_points_to(tmp_path):
+    checkpoint = tmp_path / "model"
+    MakeFolderTask().save(checkpoint, {})
+    ShaSumsSaveTask().save(checkpoint, {})
+    ZipSaveTask(environment={}).save(checkpoint, {})
+    outside = tmp_path / "outside.txt"
+    outside.write_text("user")
+    outside.chmod(0o644)
+    (checkpoint / "10_link").symlink_to(outside)
+
+    UnzipLoadTask(environment={}).load(checkpoint)
+
+    assert file_mode(outside) == 0o644
+
+
+def test_make_folder_task_keeps_the_artifacts_when_saving_through_a_symlinked_parent(tmp_path):
+    folder_path = tmp_path / "real" / "model"
+    MakeFolderTask().save(folder_path, {})
+    (tmp_path / "openvino").mkdir()
+    artifact = folder_path / "1_openvino"
+    artifact.symlink_to(tmp_path / "openvino")
+    (tmp_path / "alias").symlink_to(tmp_path / "real")
+
+    with pytest.raises(ValueError, match="would delete it"):
+        MakeFolderTask(overwrite=True).save(tmp_path / "alias" / "model", {"backends": [{"path": artifact}]})
+
+    assert artifact.is_symlink()
+
+
+def test_make_folder_task_keeps_the_folder_an_artifact_path_passes_through(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    (folder_path / "1_cache").mkdir()
+    (tmp_path / "external" / "openvino").mkdir(parents=True)
+    artifact = folder_path / "1_cache" / ".." / ".." / "external" / "openvino"
+
+    with pytest.raises(ValueError, match="would delete it"):
+        MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": artifact}]})
+
+    assert (folder_path / "1_cache").is_dir()
+
+
+def test_make_folder_task_keeps_the_artifacts_reached_through_a_symlink_to_a_subfolder(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    (folder_path / "1_openvino").mkdir()
+    (tmp_path / "link").symlink_to(folder_path / "1_openvino")
+
+    with pytest.raises(ValueError, match="would delete it"):
+        MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": tmp_path / "link" / "model.xml"}]})
+
+    assert (folder_path / "1_openvino").is_dir()
+
+
+def test_make_folder_task_keeps_the_artifacts_reached_through_a_chain_of_symlinks(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    (tmp_path / "external" / "openvino").mkdir(parents=True)
+    (folder_path / "1_openvino").symlink_to(tmp_path / "external" / "openvino")
+    (tmp_path / "current_openvino").symlink_to(folder_path / "1_openvino")
+
+    with pytest.raises(ValueError, match="would delete it"):
+        MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": tmp_path / "current_openvino"}]})
+
+    assert (folder_path / "1_openvino").is_symlink()
+
+
+def test_make_folder_task_keeps_the_files_a_symlink_in_an_artifact_folder_points_to(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    (folder_path / "1_openvino").mkdir()
+    (folder_path / "1_openvino" / "model.bin").write_text("weights")
+    artifact = tmp_path / "external" / "openvino"
+    artifact.mkdir(parents=True)
+    (artifact / "model.bin").symlink_to(folder_path / "1_openvino" / "model.bin")
+
+    with pytest.raises(ValueError, match="would delete it"):
+        MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": artifact}]})
+
+    assert (folder_path / "1_openvino" / "model.bin").read_text() == "weights"
+
+
+def test_make_folder_task_keeps_the_weights_next_to_an_ir_file(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    (folder_path / "1_openvino").mkdir()
+    (folder_path / "1_openvino" / "model.bin").write_text("weights")
+    artifact = tmp_path / "external" / "model.xml"
+    artifact.parent.mkdir()
+    artifact.write_text("ir")
+    artifact.with_suffix(".bin").symlink_to(folder_path / "1_openvino" / "model.bin")
+
+    with pytest.raises(ValueError, match="would delete it"):
+        MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": artifact}]})
+
+    assert (folder_path / "1_openvino" / "model.bin").read_text() == "weights"
+
+
+def test_make_folder_task_replaces_a_checkpoint_when_an_artifact_folder_holds_a_symlink_loop(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    (folder_path / "1_old").mkdir()
+    artifact = tmp_path / "external" / "openvino"
+    artifact.mkdir(parents=True)
+    (artifact / "self").symlink_to(artifact)
+    (artifact / "loop").symlink_to(artifact / "loop")
+
+    MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": artifact}]})
+
+    assert not (folder_path / "1_old").exists()
+
+
+def test_make_folder_task_replaces_a_checkpoint_when_a_folder_on_the_artifact_path_links_into_it(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    (folder_path / "1_old").mkdir()
+    shared = tmp_path / "shared"
+    (shared / "openvino").mkdir(parents=True)
+    (shared / "unrelated").symlink_to(folder_path / "1_old")
+    (tmp_path / "current").symlink_to(shared)
+
+    MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": tmp_path / "current" / "openvino"}]})
+
+    assert not (folder_path / "1_old").exists()
+
+
+def test_make_folder_task_keeps_the_artifacts_reached_through_a_chain_of_relative_symlinks(tmp_path):
+    folder_path = tmp_path / "model"
+    MakeFolderTask().save(folder_path, {})
+    (tmp_path / "external" / "openvino").mkdir(parents=True)
+    (folder_path / "1_openvino").symlink_to(Path("..") / "external" / "openvino")
+    (tmp_path / "current_openvino").symlink_to(Path("model") / "1_openvino")
+
+    with pytest.raises(ValueError, match="would delete it"):
+        MakeFolderTask(overwrite=True).save(folder_path, {"backends": [{"path": tmp_path / "current_openvino"}]})
+
+    assert (folder_path / "1_openvino").is_symlink()
