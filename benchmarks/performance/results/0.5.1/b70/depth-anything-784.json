@@ -1,0 +1,6568 @@
+{
+ "case": {
+  "name": "depth-anything-784",
+  "family": "Depth estimation",
+  "model": "depth-anything/Depth-Anything-V2-Small-hf",
+  "inputs": "784x784",
+  "dtype": "bfloat16",
+  "batch_size": 1,
+  "tweak_kwargs": {}
+ },
+ "environment": {
+  "gpu": "Intel(R) Arc(TM) Pro B70 Graphics",
+  "gpu_memory_gib": 31.9,
+  "gpu_driver": "1.17.39758+17",
+  "driver_packages": {
+   "intel-opencl-icd": "26.35.39758.17-1~24.04~ppa1",
+   "libze-intel-gpu1": "26.35.39758.17-1~24.04~ppa1",
+   "libze1": "1.32.0-1~24.04~ppa1"
+  },
+  "cpu": "Intel(R) Core(TM) i9-14900K",
+  "os": "Linux Mint 22.3",
+  "kernel": "6.18.17-061817-generic",
+  "python": "3.14.8",
+  "packages": {
+   "torch-tweak": "0.5.1",
+   "torch": "2.15.0+xpu",
+   "torchao": "0.18.0+xpu",
+   "openvino": "2026.5.0",
+   "triton-xpu": "3.9.0",
+   "intel-sycl-rt": "2026.1.2",
+   "timm": "1.0.31",
+   "transformers": "5.26.0",
+   "diffusers": "0.43.0",
+   "numpy": "2.5.5"
+  },
+  "env": {
+   "EnableLEO": "1",
+   "ZE_AFFINITY_MASK": null
+  }
+ },
+ "tweak_time_s": 1026.800749987,
+ "result": {
+  "baseline_s": 0.008118408500195073,
+  "best_depth": 0,
+  "tuned_s": 0.007855502500206057,
+  "depths": [
+   {
+    "depth": 0,
+    "modules": [
+     ""
+    ],
+    "latency_s": 0.007855502500206057,
+    "error": null
+   },
+   {
+    "depth": 1,
+    "modules": [
+     ".backbone",
+     ".neck",
+     ".head"
+    ],
+    "latency_s": 0.012392810499477491,
+    "error": null
+   },
+   {
+    "depth": 2,
+    "modules": [
+     ".backbone.encoder",
+     ".neck.fusion_stage",
+     ".backbone.embeddings",
+     ".neck.reassemble_stage",
+     ".head.conv2",
+     ".head.conv1",
+     ".backbone.layernorm",
+     ".head.activation1",
+     ".neck.convs.0",
+     ".neck.convs.1",
+     ".neck.convs.2",
+     ".neck.convs.3",
+     ".head.conv3",
+     ".head.activation2"
+    ],
+    "latency_s": 0.00810163099959027,
+    "error": null
+   },
+   {
+    "depth": 3,
+    "modules": [
+     ".backbone.encoder.layer.0",
+     ".backbone.encoder.layer.8",
+     ".backbone.encoder.layer.1",
+     ".backbone.encoder.layer.4",
+     ".backbone.encoder.layer.2",
+     ".backbone.encoder.layer.5",
+     ".backbone.encoder.layer.3",
+     ".backbone.encoder.layer.7",
+     ".backbone.encoder.layer.6",
+     ".backbone.encoder.layer.9",
+     ".backbone.encoder.layer.11",
+     ".backbone.encoder.layer.10",
+     ".neck.fusion_stage.layers.3",
+     ".head.conv2",
+     ".neck.fusion_stage.layers.2",
+     ".neck.fusion_stage.layers.1",
+     ".head.conv1",
+     ".neck.fusion_stage.layers.0",
+     ".neck.reassemble_stage.layers.0",
+     ".backbone.embeddings.patch_embeddings",
+     ".backbone.layernorm",
+     ".neck.reassemble_stage.layers.3",
+     ".head.activation1",
+     ".neck.reassemble_stage.layers.1",
+     ".neck.convs.0",
+     ".neck.reassemble_stage.layers.2",
+     ".neck.convs.1",
+     ".neck.convs.2",
+     ".neck.convs.3",
+     ".head.conv3",
+     ".backbone.embeddings.dropout",
+     ".head.activation2"
+    ],
+    "latency_s": 0.008512123001310101,
+    "error": null
+   },
+   {
+    "depth": 4,
+    "modules": [
+     ".backbone.encoder.layer.0.attention",
+     ".backbone.encoder.layer.1.attention",
+     ".backbone.encoder.layer.4.attention",
+     ".backbone.encoder.layer.2.attention",
+     ".backbone.encoder.layer.5.attention",
+     ".backbone.encoder.layer.7.attention",
+     ".backbone.encoder.layer.6.attention",
+     ".backbone.encoder.layer.3.attention",
+     ".backbone.encoder.layer.8.attention",
+     ".backbone.encoder.layer.11.attention",
+     ".backbone.encoder.layer.9.attention",
+     ".backbone.encoder.layer.10.attention",
+     ".head.conv2",
+     ".backbone.encoder.layer.8.mlp",
+     ".head.conv1",
+     ".neck.fusion_stage.layers.3.residual_layer1",
+     ".neck.fusion_stage.layers.3.residual_layer2",
+     ".backbone.encoder.layer.0.mlp",
+     ".backbone.encoder.layer.3.mlp",
+     ".backbone.encoder.layer.1.mlp",
+     ".backbone.encoder.layer.5.mlp",
+     ".backbone.encoder.layer.4.mlp",
+     ".backbone.encoder.layer.7.mlp",
+     ".backbone.encoder.layer.2.mlp",
+     ".backbone.encoder.layer.6.mlp",
+     ".backbone.encoder.layer.11.mlp",
+     ".backbone.encoder.layer.10.mlp",
+     ".backbone.encoder.layer.9.mlp",
+     ".neck.fusion_stage.layers.0.residual_layer2",
+     ".neck.fusion_stage.layers.2.residual_layer1",
+     ".backbone.embeddings.patch_embeddings.projection",
+     ".neck.fusion_stage.layers.3.projection",
+     ".backbone.layernorm",
+     ".neck.fusion_stage.layers.2.residual_layer2",
+     ".neck.fusion_stage.layers.1.residual_layer1",
+     ".neck.fusion_stage.layers.1.residual_layer2",
+     ".head.activation1",
+     ".neck.reassemble_stage.layers.0.resize",
+     ".neck.reassemble_stage.layers.3.resize",
+     ".neck.convs.0",
+     ".neck.reassemble_stage.layers.0.projection",
+     ".backbone.encoder.layer.0.norm1",
+     ".backbone.encoder.layer.0.norm2",
+     ".neck.reassemble_stage.layers.1.resize",
+     ".neck.convs.1",
+     ".backbone.encoder.layer.7.norm2",
+     ".backbone.encoder.layer.4.norm2",
+     ".backbone.encoder.layer.3.norm2",
+     ".backbone.encoder.layer.5.norm2",
+     ".backbone.encoder.layer.2.norm2",
+     ".backbone.encoder.layer.6.norm2",
+     ".backbone.encoder.layer.9.norm2",
+     ".backbone.encoder.layer.1.norm2",
+     ".neck.convs.2",
+     ".backbone.encoder.layer.1.norm1",
+     ".backbone.encoder.layer.2.norm1",
+     ".backbone.encoder.layer.10.norm2",
+     ".backbone.encoder.layer.8.norm2",
+     ".neck.reassemble_stage.layers.3.projection",
+     ".backbone.encoder.layer.11.norm2",
+     ".neck.convs.3",
+     ".backbone.encoder.layer.9.norm1",
+     ".head.conv3",
+     ".backbone.encoder.layer.4.norm1",
+     ".backbone.encoder.layer.5.norm1",
+     ".neck.reassemble_stage.layers.2.projection",
+     ".backbone.encoder.layer.8.norm1",
+     ".backbone.encoder.layer.6.norm1",
+     ".neck.fusion_stage.layers.2.projection",
+     ".backbone.encoder.layer.11.norm1",
+     ".backbone.encoder.layer.3.norm1",
+     ".neck.reassemble_stage.layers.1.projection",
+     ".backbone.encoder.layer.10.norm1",
+     ".backbone.encoder.layer.7.norm1",
+     ".neck.fusion_stage.layers.0.projection",
+     ".neck.fusion_stage.layers.1.projection",
+     ".backbone.encoder.layer.0.layer_scale1",
+     ".backbone.encoder.layer.7.layer_scale1",
+     ".backbone.encoder.layer.4.layer_scale1",
+     ".backbone.encoder.layer.5.layer_scale1",
+     ".backbone.encoder.layer.9.layer_scale2",
+     ".backbone.encoder.layer.2.layer_scale1",
+     ".backbone.encoder.layer.6.layer_scale1",
+     ".backbone.encoder.layer.8.layer_scale1",
+     ".backbone.encoder.layer.1.layer_scale1",
+     ".backbone.encoder.layer.3.layer_scale1",
+     ".backbone.encoder.layer.11.layer_scale1",
+     ".backbone.encoder.layer.9.layer_scale1",
+     ".backbone.encoder.layer.10.layer_scale1",
+     ".backbone.encoder.layer.1.layer_scale2",
+     ".backbone.encoder.layer.5.layer_scale2",
+     ".backbone.encoder.layer.2.layer_scale2",
+     ".backbone.encoder.layer.0.layer_scale2",
+     ".backbone.encoder.layer.3.layer_scale2",
+     ".backbone.encoder.layer.11.layer_scale2",
+     ".backbone.encoder.layer.4.layer_scale2",
+     ".backbone.encoder.layer.6.layer_scale2",
+     ".backbone.encoder.layer.8.layer_scale2",
+     ".backbone.encoder.layer.7.layer_scale2",
+     ".backbone.encoder.layer.10.layer_scale2",
+     ".backbone.embeddings.dropout",
+     ".head.activation2",
+     ".backbone.encoder.layer.4.drop_path",
+     ".backbone.encoder.layer.0.drop_path",
+     ".backbone.encoder.layer.11.drop_path",
+     ".backbone.encoder.layer.10.drop_path",
+     ".backbone.encoder.layer.3.drop_path",
+     ".backbone.encoder.layer.8.drop_path",
+     ".backbone.encoder.layer.5.drop_path",
+     ".backbone.encoder.layer.9.drop_path",
+     ".backbone.encoder.layer.2.drop_path",
+     ".backbone.encoder.layer.1.drop_path",
+     ".backbone.encoder.layer.7.drop_path",
+     ".backbone.encoder.layer.6.drop_path",
+     ".neck.reassemble_stage.layers.2.resize"
+    ],
+    "latency_s": 0.012147247499342484,
+    "error": null
+   },
+   {
+    "depth": 5,
+    "modules": [
+     ".head.conv2",
+     ".head.conv1",
+     ".backbone.embeddings.patch_embeddings.projection",
+     ".neck.fusion_stage.layers.3.projection",
+     ".backbone.layernorm",
+     ".head.activation1",
+     ".neck.reassemble_stage.layers.0.resize",
+     ".neck.fusion_stage.layers.3.residual_layer1.convolution1",
+     ".neck.reassemble_stage.layers.3.resize",
+     ".neck.convs.0",
+     ".backbone.encoder.layer.0.attention.q_proj",
+     ".backbone.encoder.layer.8.mlp.fc2",
+     ".backbone.encoder.layer.0.mlp.fc1",
+     ".neck.reassemble_stage.layers.0.projection",
+     ".neck.fusion_stage.layers.3.residual_layer2.convolution1",
+     ".neck.fusion_stage.layers.3.residual_layer1.convolution2",
+     ".backbone.encoder.layer.3.mlp.fc1",
+     ".backbone.encoder.layer.0.norm1",
+     ".backbone.encoder.layer.0.mlp.fc2",
+     ".backbone.encoder.layer.3.mlp.fc2",
+     ".neck.fusion_stage.layers.3.residual_layer2.convolution2",
+     ".backbone.encoder.layer.2.mlp.fc2",
+     ".backbone.encoder.layer.4.mlp.fc2",
+     ".backbone.encoder.layer.1.mlp.fc2",
+     ".backbone.encoder.layer.5.mlp.fc2",
+     ".backbone.encoder.layer.1.mlp.fc1",
+     ".backbone.encoder.layer.5.mlp.fc1",
+     ".backbone.encoder.layer.7.mlp.fc2",
+     ".backbone.encoder.layer.6.mlp.fc2",
+     ".backbone.encoder.layer.11.mlp.fc2",
+     ".backbone.encoder.layer.10.mlp.fc2",
+     ".backbone.encoder.layer.9.mlp.fc2",
+     ".backbone.encoder.layer.4.mlp.fc1",
+     ".backbone.encoder.layer.6.mlp.fc1",
+     ".backbone.encoder.layer.8.mlp.fc1",
+     ".backbone.encoder.layer.7.mlp.fc1",
+     ".backbone.encoder.layer.2.mlp.fc1",
+     ".backbone.encoder.layer.10.mlp.fc1",
+     ".backbone.encoder.layer.9.mlp.fc1",
+     ".backbone.encoder.layer.11.mlp.fc1",
+     ".backbone.encoder.layer.0.norm2",
+     ".neck.reassemble_stage.layers.1.resize",
+     ".neck.convs.1",
+     ".backbone.encoder.layer.0.attention.o_proj",
+     ".neck.fusion_stage.layers.2.residual_layer1.convolution1",
+     ".backbone.encoder.layer.7.norm2",
+     ".backbone.encoder.layer.1.attention.q_proj",
+     ".backbone.encoder.layer.11.attention.q_proj",
+     ".backbone.encoder.layer.7.attention.q_proj",
+     ".backbone.encoder.layer.4.norm2",
+     ".backbone.encoder.layer.4.attention.q_proj",
+     ".backbone.encoder.layer.3.norm2",
+     ".backbone.encoder.layer.5.attention.q_proj",
+     ".backbone.encoder.layer.0.attention.k_proj",
+     ".backbone.encoder.layer.5.norm2",
+     ".backbone.encoder.layer.8.attention.q_proj",
+     ".backbone.encoder.layer.9.attention.q_proj",
+     ".backbone.encoder.layer.2.attention.q_proj",
+     ".backbone.encoder.layer.2.norm2",
+     ".backbone.encoder.layer.6.norm2",
+     ".backbone.encoder.layer.6.attention.q_proj",
+     ".backbone.encoder.layer.9.norm2",
+     ".backbone.encoder.layer.1.norm2",
+     ".neck.convs.2",
+     ".backbone.encoder.layer.1.norm1",
+     ".backbone.encoder.layer.5.attention.o_proj",
+     ".backbone.encoder.layer.2.norm1",
+     ".backbone.encoder.layer.10.norm2",
+     ".neck.fusion_stage.layers.2.residual_layer2.convolution1",
+     ".backbone.encoder.layer.8.norm2",
+     ".backbone.encoder.layer.4.attention.o_proj",
+     ".backbone.encoder.layer.3.attention.o_proj",
+     ".backbone.encoder.layer.2.attention.o_proj",
+     ".backbone.encoder.layer.3.attention.q_proj",
+     ".backbone.encoder.layer.0.mlp.activation_fn",
+     ".backbone.encoder.layer.6.attention.o_proj",
+     ".backbone.encoder.layer.10.attention.q_proj",
+     ".backbone.encoder.layer.7.attention.o_proj",
+     ".backbone.encoder.layer.8.attention.o_proj",
+     ".backbone.encoder.layer.10.attention.o_proj",
+     ".neck.reassemble_stage.layers.3.projection",
+     ".backbone.encoder.layer.1.attention.o_proj",
+     ".backbone.encoder.layer.11.norm2",
+     ".backbone.encoder.layer.0.attention.v_proj",
+     ".backbone.encoder.layer.4.attention.k_proj",
+     ".neck.convs.3",
+     ".backbone.encoder.layer.9.norm1",
+     ".backbone.encoder.layer.11.attention.o_proj",
+     ".neck.fusion_stage.layers.2.residual_layer1.convolution2",
+     ".backbone.encoder.layer.9.attention.o_proj",
+     ".neck.fusion_stage.layers.2.residual_layer2.convolution2",
+     ".head.conv3",
+     ".backbone.encoder.layer.4.norm1",
+     ".backbone.encoder.layer.5.norm1",
+     ".backbone.encoder.layer.1.attention.v_proj",
+     ".backbone.encoder.layer.7.attention.k_proj",
+     ".backbone.encoder.layer.1.attention.k_proj",
+     ".neck.reassemble_stage.layers.2.projection",
+     ".backbone.encoder.layer.2.attention.k_proj",
+     ".neck.fusion_stage.layers.0.residual_layer2.convolution1",
+     ".backbone.encoder.layer.3.attention.k_proj",
+     ".backbone.encoder.layer.6.attention.k_proj",
+     ".backbone.encoder.layer.8.norm1",
+     ".backbone.encoder.layer.5.attention.k_proj",
+     ".backbone.encoder.layer.6.norm1",
+     ".neck.fusion_stage.layers.2.projection",
+     ".backbone.encoder.layer.8.attention.k_proj",
+     ".backbone.encoder.layer.11.norm1",
+     ".backbone.encoder.layer.3.norm1",
+     ".backbone.encoder.layer.11.attention.k_proj",
+     ".neck.reassemble_stage.layers.1.projection",
+     ".backbone.encoder.layer.4.attention.v_proj",
+     ".backbone.encoder.layer.5.mlp.activation_fn",
+     ".backbone.encoder.layer.10.norm1",
+     ".backbone.encoder.layer.9.attention.k_proj",
+     ".backbone.encoder.layer.1.mlp.activation_fn",
+     ".neck.fusion_stage.layers.1.residual_layer1.convolution1",
+     ".backbone.encoder.layer.7.norm1",
+     ".backbone.encoder.layer.7.mlp.activation_fn",
+     ".backbone.encoder.layer.6.attention.v_proj",
+     ".backbone.encoder.layer.2.attention.v_proj",
+     ".backbone.encoder.layer.2.mlp.activation_fn",
+     ".backbone.encoder.layer.10.attention.k_proj",
+     ".backbone.encoder.layer.4.mlp.activation_fn",
+     ".backbone.encoder.layer.3.attention.v_proj",
+     ".backbone.encoder.layer.3.mlp.activation_fn",
+     ".backbone.encoder.layer.8.mlp.activation_fn",
+     ".backbone.encoder.layer.10.mlp.activation_fn",
+     ".backbone.encoder.layer.5.attention.v_proj",
+     ".backbone.encoder.layer.9.mlp.activation_fn",
+     ".backbone.encoder.layer.6.mlp.activation_fn",
+     ".backbone.encoder.layer.11.mlp.activation_fn",
+     ".backbone.encoder.layer.9.attention.v_proj",
+     ".backbone.encoder.layer.7.attention.v_proj",
+     ".backbone.encoder.layer.10.attention.v_proj",
+     ".backbone.encoder.layer.8.attention.v_proj",
+     ".backbone.encoder.layer.11.attention.v_proj",
+     ".neck.fusion_stage.layers.0.projection",
+     ".neck.fusion_stage.layers.1.residual_layer2.convolution1",
+     ".neck.fusion_stage.layers.0.residual_layer2.convolution2",
+     ".neck.fusion_stage.layers.1.residual_layer2.convolution2",
+     ".neck.fusion_stage.layers.1.residual_layer1.convolution2",
+     ".neck.fusion_stage.layers.1.projection",
+     ".neck.fusion_stage.layers.3.residual_layer1.activation1",
+     ".backbone.encoder.layer.0.layer_scale1",
+     ".neck.fusion_stage.layers.0.residual_layer2.activation1",
+     ".backbone.encoder.layer.7.layer_scale1",
+     ".backbone.encoder.layer.4.layer_scale1",
+     ".backbone.encoder.layer.5.layer_scale1",
+     ".backbone.encoder.layer.9.layer_scale2",
+     ".backbone.encoder.layer.2.layer_scale1",
+     ".backbone.encoder.layer.6.layer_scale1",
+     ".backbone.encoder.layer.8.layer_scale1",
+     ".backbone.encoder.layer.1.layer_scale1",
+     ".backbone.encoder.layer.3.layer_scale1",
+     ".backbone.encoder.layer.11.layer_scale1",
+     ".backbone.encoder.layer.9.layer_scale1",
+     ".backbone.encoder.layer.10.layer_scale1",
+     ".neck.fusion_stage.layers.3.residual_layer1.activation2",
+     ".backbone.encoder.layer.1.layer_scale2",
+     ".backbone.encoder.layer.5.layer_scale2",
+     ".backbone.encoder.layer.2.layer_scale2",
+     ".backbone.encoder.layer.0.layer_scale2",
+     ".backbone.encoder.layer.3.layer_scale2",
+     ".backbone.encoder.layer.11.layer_scale2",
+     ".neck.fusion_stage.layers.3.residual_layer2.activation2",
+     ".backbone.encoder.layer.4.layer_scale2",
+     ".backbone.encoder.layer.6.layer_scale2",
+     ".backbone.encoder.layer.8.layer_scale2",
+     ".backbone.encoder.layer.7.layer_scale2",
+     ".backbone.encoder.layer.10.layer_scale2",
+     ".neck.fusion_stage.layers.3.residual_layer2.activation1",
+     ".neck.fusion_stage.layers.2.residual_layer1.activation1",
+     ".neck.fusion_stage.layers.2.residual_layer1.activation2",
+     ".neck.fusion_stage.layers.1.residual_layer1.activation1",
+     ".neck.fusion_stage.layers.0.residual_layer2.activation2",
+     ".backbone.embeddings.dropout",
+     ".head.activation2",
+     ".neck.fusion_stage.layers.2.residual_layer2.activation2",
+     ".neck.fusion_stage.layers.2.residual_layer2.activation1",
+     ".neck.fusion_stage.layers.1.residual_layer1.activation2",
+     ".neck.fusion_stage.layers.1.residual_layer2.activation1",
+     ".neck.fusion_stage.layers.1.residual_layer2.activation2",
+     ".backbone.encoder.layer.4.drop_path",
+     ".backbone.encoder.layer.0.drop_path",
+     ".backbone.encoder.layer.11.drop_path",
+     ".backbone.encoder.layer.10.drop_path",
+     ".backbone.encoder.layer.3.drop_path",
+     ".backbone.encoder.layer.8.drop_path",
+     ".backbone.encoder.layer.5.drop_path",
+     ".backbone.encoder.layer.9.drop_path",
+     ".backbone.encoder.layer.2.drop_path",
+     ".backbone.encoder.layer.1.drop_path",
+     ".backbone.encoder.layer.7.drop_path",
+     ".backbone.encoder.layer.6.drop_path",
+     ".neck.reassemble_stage.layers.2.resize"
+    ],
+    "latency_s": 0.015215576000628062,
+    "error": null
+   }
+  ],
+  "summary": "Tweak Summary:\n================================================================================\n Depth   # modules    Total latency (ms)   Speedup  Status\n--------------------------------------------------------------------------------\n eager           -                 8.118      1.00  baseline\n     0           1                 7.856      1.03  selected\n     1           3                12.393      0.66\n     2          14                 8.102      1.00\n     3          32                 8.512      0.95\n     4         115                12.147      0.67\n     5         196                15.216      0.53\n--------------------------------------------------------------------------------\nFastest for batch size 1, batch 0: depth 0\n================================================================================"
+ },
+ "modules": [
+  {
+   "module": "DepthAnythingForDepthEstimation",
+   "graph": "0",
+   "depth": 0,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 124.89255493498942,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 125.09061564197104,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 20.57802342578316,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 122.16989766951635,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone",
+   "graph": "0",
+   "depth": 1,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 161.15214501320892,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 161.28781481526642,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 20.844796364547445,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 162.39925278155005,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck",
+   "graph": "0",
+   "depth": 1,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 706.0640024424166,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 647.0151347839284,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 468.4157780233838,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 678.5967596190412,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "head",
+   "graph": "0",
+   "depth": 1,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 828.6454786989636,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1339.9774776585557,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1091.1610499151623,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 743.6658816281732,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 178.99519329887818,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 162.0517042167474,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 171.04889371049114,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "neck.fusion_stage",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 803.1340862072884,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 928.1773576145767,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 501.27858622595727,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 852.8532247275923,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.embeddings",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 827.2777977335567,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3997.2562832871517,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2395.793752824042,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 510.84018191223214,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1088.8098654884293,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2225.8042832487304,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 842.9691024005989,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2121.4477947762316,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "head.conv2",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1486.054125063343,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1957.0214603059296,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1199.8379258929704,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2060.63416016279,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "head.conv1",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1620.467673452429,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3533.151917759529,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2193.480799585169,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3063.768668308438,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.layernorm",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9463.1999810736,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11117.584015582404,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3055.8499357660344,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8826.514850611236,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "head.activation1",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1710.7527654318453,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6064.071769502206,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1057.251322066347,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5914.3425764650565,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.convs.0",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3858.6871588679383,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6737.772627124925,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5016.715696701409,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 10643.32514506852,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.convs.1",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8743.36815525424,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8683.781821718487,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4681.0365125529015,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 13369.93129192309,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.convs.2",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6721.247678649083,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9093.769494768356,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5241.142338419512,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 15337.282172249948,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.convs.3",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8784.158297559849,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9016.31953836444,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4958.529339866031,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16205.932019356365,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "head.conv3",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 4336.57174055679,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3983.2861313926765,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4073.6864703502843,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17344.278729496895,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "head.activation2",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13156.232896897232,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8745.233847553083,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5921.669342274265,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 46739.89249824725,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1643.8227360739038,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1623.458323389651,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 960.3195943610034,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1000.8966031771262,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 666.1867013545641,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1105.2690274549932,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 851.8317107642906,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 716.8689001625286,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1871.3257688108006,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1368.5329121901384,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 968.0784832843341,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 742.5827860993255,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 778.9256978882156,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1358.9523021331474,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 985.2253634053014,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 817.1211726146415,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1984.4978962337802,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1107.335834140581,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 874.382915187393,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 692.0128841726827,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 734.4132537503548,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1092.9759680816042,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 902.1284457698114,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 713.4354012068187,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1873.083952184662,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1134.813584172528,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 820.7217131285436,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 700.8611200237284,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 784.893192126862,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1100.9589242134007,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 826.5715646487243,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 706.2781844723753,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1784.2878113336892,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1127.814164195532,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 929.5120349964999,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 705.0829216295398,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 776.868220465257,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1081.4538026727482,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 928.0360048272721,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1050.8894255197358,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 771.2616792156083,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1136.1534479757609,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 784.7048470041342,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 707.607967354365,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1823.0589981999117,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1055.5575845718015,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 892.4843712599327,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 678.661373017469,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1442.750366963556,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1589.8579779868264,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 966.2915007705208,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 840.3077475870143,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph inputs do not match the captured call"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2261.9015036895007,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2616.893355053548,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3048.8632161055593,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph inputs do not match the captured call"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1259.0958659224068,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2967.510507954709,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3045.9481275033886,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.0",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph inputs do not match the captured call"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3897.9273161289216,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4368.635989522263,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6865.670412118731,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.0",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2729.096011508052,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5832.2878957280245,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4236.561098625024,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6677.876595511665,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.embeddings.patch_embeddings",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3052.9457109928944,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5857.994023674497,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2288.576706683193,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3749.995312505859,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.3",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2572.981990927151,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4063.2617345983076,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4603.642494014114,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6271.468018962411,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.1",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6120.018457975669,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6074.481649294661,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4627.804217965876,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9088.422168115814,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.2",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8937.95628266823,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9167.835565701294,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4500.7396965691305,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17906.962585192374,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.embeddings.dropout",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 34977.38711922742,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 85796.40513062503,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2240.159427666148,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1215.3697112123568,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1364.251455008283,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1221.6615745776135,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 730.0682781755798,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1688.3227830042622,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1016.0153483342581,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1166.809270206307,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 832.7712127647171,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1685.732867306863,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1303.8069729422243,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1162.8290980771924,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 774.1914305989253,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2070.5768544293364,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1439.6420704298814,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1377.2746379282705,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 888.3805772643689,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1807.984457119219,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1274.5560753053612,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1160.2703476320796,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 835.6670729122864,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1749.5724919615893,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1297.586048770031,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1167.5794024048398,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 832.2466965631872,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1714.1826674190786,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1248.027336790785,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1165.8332513363946,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 834.9974833175853,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1811.1141920175864,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1309.8867105181807,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1165.5878374172812,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 834.4711347255316,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1757.9431783542348,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1019.3872157629884,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1155.4671854252142,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 833.2784063983781,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1832.3821132386495,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1342.36097939194,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1156.6162497643395,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 835.1185383955769,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1685.03353216729,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1249.8311165703735,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1163.9488267570418,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 832.442758322388,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1848.6249742578973,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1339.6075191098362,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1060.4732764976216,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1925.9376812788844,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4239.9902310625075,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2847.4736501907096,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5147.347983372008,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2343.5866813031466,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4879.203128545046,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2935.943582908111,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3403.6087783154726,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1874.3358993616573,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2369.717100802789,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1274.491911054739,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1346.7550946061785,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1420.2195233317213,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1514.1425456188435,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1129.6802936988015,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4138.423649601325,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2518.5294508019124,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2257.27774561157,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2055.283847030978,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2000.404081624488,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1405.974209371493,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1525.7836844593896,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1534.2023566882401,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1694.2642547346638,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1394.3907286402698,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1568.6156402273361,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1429.8399008263045,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1670.8032971632267,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1396.398604215811,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1613.8835298989677,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1623.2177272257277,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1692.2867600222298,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1417.8138671270215,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1589.68358937837,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1581.9640906807128,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1719.670346073339,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1383.3413059903935,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1629.1134299549647,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1327.3834696688893,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1657.1202729608513,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1420.6569487101644,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1562.6211031354928,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1488.7168660008927,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1716.5887878943413,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1422.9807405248694,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1571.8352276567553,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1576.44264996226,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1700.7256826415262,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1423.2278180693575,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1474.4632548275033,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1385.5476023583683,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1730.992961609519,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.mlp",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1413.584005127352,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1568.7524590194796,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1714.4260033163857,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1889.971884778242,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.0.residual_layer2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 4381.30113252253,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6854.413625477581,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7096.844246269011,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 10798.261479901736,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 4824.401436513772,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5820.484613548924,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3506.920029949097,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5332.676347607308,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.embeddings.patch_embeddings.projection",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1583.212375907814,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1370.6854249536023,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1232.8598576145494,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1708.6945727246896,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.projection",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2273.0677162784154,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2522.844355640323,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2276.2176455578588,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7177.972811274585,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5618.64355830944,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4732.329953187792,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3411.747807696152,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4555.27737995022,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 4130.4392722166,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4260.580512616005,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4851.59928118705,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9509.02977467403,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5937.7556946046,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4818.580446200549,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3364.4069963516367,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4821.5031325305845,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.0.resize",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2326.7907854431314,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6519.087562428412,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4617.645130277622,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6788.847823902719,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.3.resize",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3996.3808774773565,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4483.2554890738575,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6097.449436900544,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7402.620379561958,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.0.projection",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 12690.097662991613,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9180.553018152708,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4452.62936669362,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20751.150132496095,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8690.203793969173,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10526.980651409564,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3546.741980550376,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8573.549912635526,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6014.762633407435,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10692.5340450284,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3833.6943395503076,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8468.189247093294,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.1.resize",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 4205.978546144632,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8456.209098373618,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4806.9389124589125,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11410.93989629738,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8671.70319188051,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11007.542368030574,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3996.9543208075447,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9323.783292899192,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5974.454427757793,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10429.507998389683,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3907.9765318193313,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8494.653889574596,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5830.067523842061,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10401.292256549954,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3709.1203932261074,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8692.492641804978,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6003.8676915669075,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11909.10021984199,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3282.037278692226,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6127.638714421398,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6112.357352860277,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9859.793733115102,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3605.361460921307,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8503.84969275591,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6056.850813101938,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10441.650490809781,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3205.443612560595,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8658.810816240119,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6076.759191402115,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10525.67316942755,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3811.3227538636334,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8658.38347980432,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6088.4728161865705,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9769.212132579933,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3035.606142245468,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8124.895899771284,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6066.643289867857,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10396.988200458092,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2849.1465239130293,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9565.16748608268,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5918.921430461255,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10494.853323929945,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3932.389638467894,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8196.963189077711,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5835.633545555873,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10029.687876113296,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3559.23691384262,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8725.242125468982,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6089.303286275198,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10545.697671720869,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3969.3723231545396,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8692.651319501007,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.3.projection",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5470.965313532815,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9224.173237352736,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5001.225300198548,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 15599.699237798695,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.norm2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8770.729619455582,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10635.0960295996,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3736.8816768733363,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8438.861293812459,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5986.686805881082,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10511.710044990119,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3358.887751345571,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8362.826233851383,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6024.103643498366,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9967.009199549491,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3235.9380693228536,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8490.016589492416,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5805.923086614503,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10320.141096969079,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3823.132705523968,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8638.27151642265,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.2.projection",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6385.818374553791,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6027.4550577882255,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3634.8092597492855,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 10013.598466717804,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6025.410360572607,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10251.100711938945,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3777.465003675474,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8523.136480132143,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6053.415336933098,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9877.138276972737,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3863.6382954555115,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8657.791276236354,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.projection",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5658.992506928022,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8512.391488289502,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6522.78703035118,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19861.762135536665,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8301.19387770349,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11899.747011378538,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3716.579587206939,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9515.0647262278,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5929.678753723838,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10152.397640988886,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3728.5969215212376,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8695.304361738574,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.1.projection",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8451.792244804472,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6904.546713056015,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6213.696478325384,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 21608.446309493454,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8310.514046846367,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11325.669630216886,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4305.1174500617135,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9452.233610063226,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.norm1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5923.745987402562,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10333.289933515613,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3113.648804078631,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8679.222029254186,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.0.projection",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9533.161100889443,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8355.726680837979,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 8304.785632720856,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 21906.76480897301,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.projection",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 12932.009957647668,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 7399.2791622240165,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4337.305292943768,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9792.803856014447,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8209.93796570873,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4456.51466683542,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5217.92943167878,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 36240.15626755382,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 11453.218755332906,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17774.08076897783,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3494.259107000154,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19140.844072941927,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8184.8800710447595,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17835.962651494207,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3700.5637068694678,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17489.580582368053,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8231.658629823958,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17167.52933501575,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2022.28885888711,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17598.662501649873,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8176.97592534748,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15693.388846080812,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3912.1671528186384,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16961.888333104347,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7884.091244164787,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17951.387642264748,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3395.973190829242,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18639.85013560491,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8230.8930107372,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16894.97408310976,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3791.326884791812,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16992.52668676316,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7939.160624303835,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17159.222138142035,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3934.6997233906095,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16864.458659309264,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8019.51629485516,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16022.380060468464,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3661.159672326209,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17816.41961231471,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7883.587789268545,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15600.721377356489,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3540.079899603334,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19178.875619237948,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8232.559939210778,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16750.923813448313,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3988.1710845631856,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16900.45631232043,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8004.027626701756,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16459.713205957098,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2559.4109669224285,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19285.17567830784,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.layer_scale1",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8091.105851892307,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16950.617765264455,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3735.7816151726533,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17308.94387748037,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8181.9133895376235,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16899.628039186857,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3171.1270153701357,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17294.39557816894,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8158.763000988842,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17693.509489913813,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3997.1987631068146,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16469.119577336514,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8217.669633245405,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17854.62407981731,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2783.8775628376843,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16680.706261103096,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8213.188080364404,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 18038.429069289214,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3908.373651464526,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16763.50384051873,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8217.683139286442,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16405.491246029873,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3283.2926697536186,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17054.86379133033,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8143.236268671422,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17346.80601934169,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2672.8234263351155,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17164.877228215624,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8194.242888831166,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17629.470833803454,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3901.316967568742,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17522.64802256917,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7864.126763432126,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16399.115103749,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2882.03623930008,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18743.47492779076,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8162.212547279616,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16878.833605082553,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3971.790753353383,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17552.01979867833,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7956.81043296984,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16605.916688115976,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3462.331735005593,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19554.585648107408,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.layer_scale2",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8317.675309563081,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16892.063095234073,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3493.9795238823986,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19106.94155186579,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 59660.88751536267,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 107477.18796685405,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 61119.837665711166,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 103476.82119205299,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 59239.60048813431,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 107358.34066948661,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 60369.70406771066,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 98501.78780744871,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 55008.52632157985,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 102186.79746576742,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 58866.46730556407,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 106001.8232313596,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 58849.838751441814,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 98006.54683732874,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 61212.247346449076,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 104917.48240009234,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 62849.99591475027,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 103692.48955298169,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 58669.95218398897,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 102825.64882984411,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 56977.459716935984,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 103672.06452549297,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.drop_path",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 59973.971296457334,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 100263.69351394166,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.reassemble_stage.layers.2.resize",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 57010.91759071862,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 104090.76714895389,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer1.convolution1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 10170.849937245855,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6875.058867691555,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4646.365148544294,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7041.78737463858,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6099.063427820024,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9701.400591203352,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3503.47001187326,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 15675.848533681128,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 4014.5148800001284,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8992.166923393033,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2262.724487724833,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5831.77090471178,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3758.1438978265905,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4027.2937753744677,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1680.2972378601885,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4091.58104010445,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer2.convolution1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2284.884415694505,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2245.864184956797,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2386.4918831831314,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3031.847435011592,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer1.convolution2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2289.814492968667,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2274.976914671758,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2525.1473107812426,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2792.065396872552,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3055.8256565899796,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4582.478891956604,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1101.617251238025,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11992.952940851956,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6395.841168238764,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4854.910985207086,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2328.1082048819035,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4574.324772484521,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2591.1065450055776,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3222.2038198581845,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1594.907269698979,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3163.1605667751105,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer2.convolution2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2295.6967623329424,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2297.0430394657265,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1657.7147308343726,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2772.4492842783548,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2558.405847083059,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3024.9644264183453,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1496.0246137937659,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3478.0927113436946,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2515.772003633781,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3218.9324732345763,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1624.0660605110772,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3530.5274113678747,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2547.804454988958,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3159.3809761665775,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1990.6899412826094,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3146.1697899742894,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2556.7888368553954,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3181.6239581374643,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1106.7256492412344,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3489.8849175549585,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3062.3688157758543,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3919.393748175032,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1898.7131471645093,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4476.279745997982,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3002.9939850030482,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3947.4421758932863,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1758.7727143297589,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4522.040652241056,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2549.9028741995216,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3179.764487563464,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1812.4065024795534,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3502.4760754615477,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2580.4673587652155,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3085.993047874862,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1811.3717191982578,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3458.70564858513,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2546.25203159084,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3191.2462837937023,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1468.5758544394607,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3169.455576276752,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2593.503584740655,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3119.8911781957045,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3104.224974359102,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 10012.244975605165,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.mlp.fc2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5900.164496586165,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4506.833034905872,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2345.3274159159077,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4369.951340591822,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3088.174484328904,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3920.8951560477067,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1887.3518924194323,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4341.359349073945,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3078.551393798751,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3813.361867449067,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1736.9322337625931,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4442.2114928007295,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3032.868101476127,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4063.9024273282807,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1691.4143132891718,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4018.162092658818,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3061.0302080827114,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3687.262609424127,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1343.8654758405912,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4468.069610737308,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3018.110777341594,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4656.319393709964,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1938.7085060641832,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4838.505211553964,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3026.292733901409,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3969.928584954685,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1771.9851975444537,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4584.918186719876,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3086.0206658459906,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4721.736276863729,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2038.7742236959389,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4731.481336908441,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.mlp.fc1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3061.3591271207947,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4053.2089052242213,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1852.720228684963,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4430.444240644009,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5448.213639711811,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5604.372755798984,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2460.4495044408654,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8370.41426854298,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer1.convolution1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5297.039431691233,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8872.358698815362,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4313.9614892657855,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 14382.632683382162,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6134.472545781568,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6431.459613327785,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3312.7029237584734,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7641.281565178985,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5465.388785896674,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5640.138837657628,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3297.2743411386414,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8445.938812551678,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5582.129593604219,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5805.5455732424725,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3601.623035404675,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7910.647652633969,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5432.948988412063,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5631.242584357421,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3126.110746224518,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8316.859021754408,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5394.106938170049,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5712.173842013838,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2873.4847755592878,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7581.857524766138,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5591.412038421947,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5640.409245533218,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2777.710649770408,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8284.70899545418,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5469.792251820484,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5749.019648424452,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2980.500670463626,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7923.7858581024275,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5477.96024863366,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6236.295740111105,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3428.625111044596,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8884.774251213437,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5439.275923589052,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5592.731685901003,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3161.598466245352,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6326.963557322606,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5506.829294349387,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5507.9394192759155,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2689.840177766158,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8270.320383941353,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5490.864025890522,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5622.769517616981,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2911.6718149877142,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8339.288975543366,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer2.convolution1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5375.555093257818,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5214.498391327246,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3038.0297526405793,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6670.958316516959,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5480.689339182325,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5632.543031220623,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2679.362558212501,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8392.176477400708,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5481.133936988885,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6237.820655170779,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3022.6611932317783,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6130.670333624949,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5446.6527595466205,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5824.929416417796,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3131.066441229883,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8387.263437234753,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5458.163720895707,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5676.757481540604,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3058.1339022277893,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8462.785745960713,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3888.9668842802903,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 13696.472473514446,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2879.129535492757,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11190.764485885089,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5540.095610970055,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6691.330912409809,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3508.5663401477877,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8143.342369728916,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5478.920674542797,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6437.570692573167,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3176.455602838862,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8281.511773411214,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5477.537167828453,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6594.944447485447,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2826.8103741679283,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7224.175559024765,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5550.045593624552,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6213.6848953397985,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2628.98317240451,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7931.585317683787,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5448.145369594009,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5251.392012737776,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2571.52371780613,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8042.975225223413,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5416.472576399346,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6378.336108972596,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3096.513047622203,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8387.580007028793,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.0.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5492.094404709142,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5875.934347010354,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3207.558547566169,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8125.41744332115,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5469.454192227249,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6498.245148897539,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3332.7278877670556,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8526.014148067878,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5486.718574682196,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5700.175337393378,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3299.6352583185458,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8271.182291067867,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer1.convolution2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5330.538709572528,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5274.022380841375,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3568.1140483429504,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7536.294795736265,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.attention.o_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5605.371739845729,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5981.533808825394,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3119.503824199738,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8491.92714945537,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer2.convolution2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5292.738732950103,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5227.358741084739,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3762.6448383097445,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6649.665688057533,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5490.366602758799,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5394.1476734231965,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3152.0664001699593,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8279.20801096167,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5466.1655286110035,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5793.256070608205,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2585.1215911940417,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8176.621567147643,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5437.134760472465,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6528.118237277514,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3526.3778351637,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8138.444710662014,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5411.548243952595,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6712.013026674882,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1839.1281502655977,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8289.234605233492,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.0.residual_layer2.convolution1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7447.203053949028,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8516.987984233352,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5709.603839137621,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18704.209756489894,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7701.703770908201,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5786.45772153598,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2629.288698528387,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8103.5832424381415,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5538.208655334015,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5472.50721823702,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2925.6421711424605,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8271.018104431529,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5513.046901143903,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6335.565775527103,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3349.5563512612753,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7612.661683418329,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5441.255928928492,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6653.47061661039,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3515.8443282575086,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8314.514814802496,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5416.067739842436,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5228.290699236826,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3261.576476466747,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8235.020908718087,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5423.078779438505,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5615.046978290544,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2608.577472272778,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8312.2548404338,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3501.199510952452,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5270.619983028603,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1210.9130878029448,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6731.327801528146,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5540.196898597776,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5911.940464394747,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2835.1863638876644,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8350.73766241141,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.1.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3481.2444474151066,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4973.42450615138,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1490.4569025443889,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6462.666147068308,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer1.convolution1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7151.039975743673,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8628.879652152604,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7687.765996703486,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16760.04806781786,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5198.17253046519,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 7076.640011322624,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1678.156444456378,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6481.603911777594,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5500.3291947023035,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6486.522951264159,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3123.11832121147,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8941.57663244129,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5498.381551390348,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5797.319899010688,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3344.5744480532403,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8404.420725301508,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.2.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3268.557069333286,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 7009.889552180216,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1321.6731800923772,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6352.025438591476,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5561.9363325148015,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5770.087405284015,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2540.756916893112,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8484.31885767131,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.4.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3351.0941322341746,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5459.972667376827,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1397.4652495810049,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6162.128053950663,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5428.542734845544,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5725.215969459408,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3029.705352065396,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8254.959373217445,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.3.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3351.737725182309,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5604.913042576601,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1310.7937970615935,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5828.467049052962,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3585.297269545158,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5935.218279522666,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1288.364930912719,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6497.966461395907,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3580.178271396846,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5746.895239846673,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1456.8826121205932,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6493.350484436412,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.5.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5577.59324620389,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6380.330207609564,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3057.5897020378834,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7452.009061643019,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3564.527391788969,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4908.435588317727,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1211.4091971882224,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6509.369912520578,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.6.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3410.7505493013764,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6372.799870504707,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1456.59273536026,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6402.688104573825,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.mlp.activation_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3582.1314685234524,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6588.487671951293,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1424.5178612459772,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 6519.563580413927,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.9.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5434.513836543953,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5654.119421787131,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3356.4311738614565,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8419.166738229584,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.7.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5455.061205786729,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5664.226895335282,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2953.9435885392895,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7772.296581510795,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.10.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5437.329879541394,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6649.161640454564,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3077.4495575243022,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8424.670805988257,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.8.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5495.501931668929,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5473.459741061567,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3205.00288129759,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8241.543146538757,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "backbone.encoder.layer.11.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5421.38530490142,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6687.643575348008,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3255.8813426603483,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8223.995315612268,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer2.convolution1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6965.893591795849,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6640.648605430589,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5651.869695013807,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8819.508753362437,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.0.residual_layer2.convolution2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7535.34074810863,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8133.963118984426,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6323.01501589606,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9985.720419799687,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer2.convolution2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6853.49757968733,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6384.138734995678,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3155.332606765412,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9068.032916959488,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer1.convolution2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6900.515951577699,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6468.983166412005,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5887.936089986505,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9203.58608528227,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer1.activation1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5594.602774811084,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15649.599213764135,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3897.4745923631326,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 25336.40410551092,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.0.residual_layer2.activation1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13868.971504811147,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5972.941380955993,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4424.8512033161605,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 43607.18646432932,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer1.activation2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 7322.198709828587,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5391.068078407694,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2166.673997247024,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11486.22571811883,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer2.activation2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5491.765646589504,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5386.430611731538,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2193.708400433389,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11205.448537296776,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.3.residual_layer2.activation1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5593.319786312811,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5319.700713637851,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2253.310394633516,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11777.148092926409,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer1.activation1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9293.006640782545,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8613.67990187296,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7904.507229067086,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 45166.09832659606,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer1.activation2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 16258.576399050498,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17410.19819769628,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5530.144541387878,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 24365.99676419563,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer1.activation1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 10748.331052895763,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16114.087741207752,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 8496.220031707893,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 43685.48200376568,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.0.residual_layer2.activation2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 16589.66298099654,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17375.288864177368,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4222.022661284433,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 23922.472052572026,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer2.activation2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9322.262214727123,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17533.370387189418,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4540.1075369871205,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 21253.397886987183,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.2.residual_layer2.activation1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9126.360854482915,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16582.482928333826,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4792.115627999565,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20992.835145364887,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer1.activation2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 10780.996983477044,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15056.771557156257,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4839.868123273377,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 30110.958883485644,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer2.activation1",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 10900.37061260083,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16052.343481624883,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6679.129923103177,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 28925.05806705407,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "neck.fusion_stage.layers.1.residual_layer2.activation2",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 10941.409844424094,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17453.712753776985,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6320.708981285013,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 29604.98074196003,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  }
+ ],
+ "wall_time_s": 1028.323920973
+}
