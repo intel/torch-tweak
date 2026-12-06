@@ -4,6 +4,8 @@
 #
 # NOTE: This file has been modified by Intel Corporation.
 
+from types import MethodType
+
 import pytest
 import torch
 import torch.nn as nn
@@ -482,6 +484,259 @@ def test_wrap_forward_methods(simple_model):
         assert module_info.forward_called
         assert module_info.execution_count == 1
         assert module_info.total_execution_time > 0
+
+
+def test_restoring_leaves_no_forward_on_a_module_whose_class_provides_it(simple_model):
+    inspector = ModuleInspector()
+    inspector.inspect(simple_model)
+
+    inspector.restore_forward_methods()
+
+    assert [module for module in simple_model.modules() if "forward" in vars(module)] == []
+
+
+def _doubles(x):
+    return 2 * x
+
+
+def test_restoring_puts_back_a_forward_set_on_the_module():
+    model = nn.Linear(2, 2)
+    model.forward = _doubles
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert vars(model)["forward"] is _doubles
+
+
+class _RemovesItsForward(nn.Module):
+    """Drops the `forward` in its `__dict__` when called, as `kernels` does when it kernelizes again."""
+
+    def forward(self, x):
+        vars(self).pop("forward", None)
+        return x
+
+
+def test_restoring_goes_on_after_a_module_removed_the_wrapper():
+    model = nn.Sequential(_RemovesItsForward(), nn.Linear(2, 2))
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+    model(torch.ones(1, 2))
+
+    inspector.restore_forward_methods()
+
+    assert [module for module in model.modules() if "forward" in vars(module)] == []
+
+
+def test_restoring_a_traced_module_puts_back_its_script_method():
+    traced = torch.jit.trace(nn.Linear(2, 2), torch.ones(1, 2))
+    inspector = ModuleInspector()
+    inspector.inspect(traced)
+
+    inspector.restore_forward_methods()
+
+    assert isinstance(traced.forward, torch.ScriptMethod)
+
+
+def test_wrapper_kept_after_restoring_calls_the_original_forward():
+    model = nn.Linear(2, 2)
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+    kept = model.forward
+    inspector.reset()
+
+    torch.testing.assert_close(kept(torch.ones(1, 2)), model(torch.ones(1, 2)))
+
+
+class _RejectsForward(nn.Module):
+    @property
+    def forward(self):
+        return self._double
+
+    def _double(self, x):
+        return 2 * x
+
+
+def test_restoring_goes_on_after_a_module_rejected_the_wrapper():
+    model = nn.Sequential(nn.Linear(2, 2), _RejectsForward())
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert [m for m in model.modules() if "forward" in vars(m)] == []
+
+
+class _StoresForwardWithoutDeleter(nn.Module):
+    @property
+    def forward(self):
+        return vars(self).get("forward", self._double)
+
+    @forward.setter
+    def forward(self, fn):
+        vars(self)["forward"] = fn
+
+    def _double(self, x):
+        return 2 * x
+
+
+def test_restoring_goes_on_after_a_module_without_a_forward_deleter():
+    model = nn.Sequential(_StoresForwardWithoutDeleter(), nn.Linear(2, 2))
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert [m for m in model.modules() if "forward" in vars(m)] == [model[0]]
+    torch.testing.assert_close(model(torch.ones(1, 2)), model[1](torch.full((1, 2), 2.0)))
+
+
+class _RaisesAfterStoringForward(nn.Linear):
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if name == "forward":
+            raise ValueError("forward assignment callback failed")
+
+
+def test_restoring_removes_a_wrapper_stored_before_the_assignment_raised():
+    model = _RaisesAfterStoringForward(2, 2)
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert "forward" not in vars(model)
+
+
+class _SetterRaisesAfterStoringForward(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self._run = self._double
+
+    @property
+    def forward(self):
+        return self._run
+
+    @forward.setter
+    def forward(self, fn):
+        self._run = fn
+        if fn != self._double:
+            raise ValueError("forward assignment callback failed")
+
+    def _double(self, x):
+        return 2 * x
+
+
+class _GetterBindsForwardAgain(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self._run = _GetterBindsForwardAgain._double
+
+    @property
+    def forward(self):
+        return MethodType(self._run, self)
+
+    @forward.setter
+    def forward(self, fn):
+        self._run = fn.__func__
+
+    def _double(self, x):
+        return 2 * x
+
+
+def test_restoring_puts_back_a_forward_that_the_getter_binds_on_each_read():
+    model = _GetterBindsForwardAgain()
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert model._run is _GetterBindsForwardAgain._double
+
+
+class _EqualToEverything:
+    def __eq__(self, other):
+        return True
+
+    def __call__(self, x):
+        return x
+
+
+def test_restoring_keeps_a_forward_set_during_inspection_that_claims_to_equal_the_wrapper():
+    model = nn.Linear(2, 2)
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+    replacement = _EqualToEverything()
+    model.forward = replacement
+
+    inspector.restore_forward_methods()
+
+    assert model.forward is replacement
+
+
+def test_restoring_puts_back_a_forward_whose_setter_stored_the_wrapper_and_raised():
+    model = _SetterRaisesAfterStoringForward()
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert model.forward == model._double
+
+
+class _InterruptedForwardAssignment(nn.Linear):
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if name == "forward" and "forward" in vars(self):
+            raise KeyboardInterrupt
+
+
+class _InterruptedSetterBreaksGetter(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.ready = True
+
+    @property
+    def forward(self):
+        if not self.ready:
+            raise RuntimeError("forward is not ready")
+        return self._double
+
+    @forward.setter
+    def forward(self, fn):
+        self.ready = False
+        raise KeyboardInterrupt
+
+    def _double(self, x):
+        return 2 * x
+
+
+def test_an_interrupt_during_wrapping_reaches_the_caller_when_the_getter_fails():
+    with pytest.raises(KeyboardInterrupt):
+        ModuleInspector().inspect(_InterruptedSetterBreaksGetter())
+
+
+def test_restoring_goes_on_after_a_module_whose_forward_getter_fails():
+    model = nn.Sequential(nn.Linear(2, 2), _InterruptedSetterBreaksGetter())
+    inspector = ModuleInspector()
+    with pytest.raises(KeyboardInterrupt):
+        inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert "forward" not in vars(model[0])
+
+
+def test_restoring_removes_a_wrapper_stored_before_an_interrupt():
+    model = _InterruptedForwardAssignment(2, 2)
+    inspector = ModuleInspector()
+    with pytest.raises(KeyboardInterrupt):
+        inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert "forward" not in vars(model)
 
 
 def test_wrap_forward_methods_with_dict_model(model_with_dict):
