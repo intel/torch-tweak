@@ -301,7 +301,7 @@ Example output from that command, with the cache directory set to `/tmp/torch-tw
 
 2026-10-01 06:19:51,359 - INFO -   num samples: 1
 2026-10-01 06:19:51,359 - INFO -   device: xpu:0
-2026-10-01 06:19:51,359 - INFO -   cache_dir: /tmp/torch-tweak/mlp/0
+2026-10-01 06:19:51,359 - INFO -   cache_dir: /tmp/torch-tweak/tunable-modules/private-k3x9q1ab/mlp-r5c0w2zt/0
 2026-10-01 06:19:51,359 - INFO -   strategy:
 2026-10-01 06:19:51,359 - INFO -     name: First Wins Strategy
 2026-10-01 06:19:51,359 - INFO -     description: evaluate backends in order, return first working backend

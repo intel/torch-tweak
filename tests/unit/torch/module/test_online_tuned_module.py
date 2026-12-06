@@ -22,7 +22,7 @@ from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendC
 from torch_tweak.torch.backend.openvino import decompositions as decompositions_module
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackendConfig
 from torch_tweak.torch.backend.torchao_backend import TorchAOBackend, TorchAOBackendConfig
-from torch_tweak.torch.module import online_tuned_module
+from torch_tweak.torch.module import online_tuned_module, private_dir
 from torch_tweak.torch.utils.compile import RecompileLimitError
 
 
@@ -746,7 +746,9 @@ def closing_with_an_io_error(descriptor):
 def test_reset_removes_the_private_directory_when_closing_the_lock_fails(tmp_path, monkeypatch):
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
     online(torch.tensor([[1.0, 3.0]]))
-    monkeypatch.setattr(online_tuned_module, "os", SimpleNamespace(close=closing_with_an_io_error, path=os.path))
+    monkeypatch.setattr(
+        private_dir, "os", SimpleNamespace(close=closing_with_an_io_error, path=os.path, getpid=os.getpid)
+    )
 
     online.reset()
 
@@ -804,7 +806,7 @@ def failing_rename(source, target):
 
 
 def test_instance_that_cannot_name_its_lock_file_removes_its_private_directory(tmp_path, monkeypatch):
-    monkeypatch.setattr(online_tuned_module.os, "rename", failing_rename)
+    monkeypatch.setattr(private_dir.os, "rename", failing_rename)
 
     with pytest.raises(OSError, match="Input/output error"):
         OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
@@ -850,7 +852,7 @@ def test_new_instance_keeps_a_private_directory_without_a_lock_file(tmp_path):
 
 
 def test_new_instance_without_fcntl_keeps_an_unlocked_private_directory(tmp_path, monkeypatch):
-    monkeypatch.setattr(online_tuned_module, "fcntl", None)
+    monkeypatch.setattr(private_dir, "fcntl", None)
     abandoned = tmp_path / "doubling" / "private-abandoned"
     abandoned.mkdir(parents=True)
     (abandoned / ".lock").touch()
@@ -865,7 +867,7 @@ def unsupported_flock(descriptor, operation):
 
 
 def test_instance_runs_on_a_file_system_without_flock(monkeypatch):
-    monkeypatch.setattr(online_tuned_module.fcntl, "flock", unsupported_flock)
+    monkeypatch.setattr(private_dir.fcntl, "flock", unsupported_flock)
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
 
     actual = online(torch.tensor([[1.0, 3.0]]))

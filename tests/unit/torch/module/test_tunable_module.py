@@ -5,19 +5,28 @@
 """Tests for the tunable module."""
 
 import inspect
+import os
+import shutil
+import subprocess  # nosec B404
+import sys
 from collections import OrderedDict
 from copy import deepcopy
-from unittest.mock import Mock, call
+from unittest.mock import ANY, Mock, call
 
 import pytest
 import torch
 
 from tests.toy_backends import SleepBackend
+from tests.utilities.helpers import LEO_MISSING, has_leo
+from torch_tweak.torch.backend.openvino import OpenVINOBackend
 from torch_tweak.torch.backend.torch_eager import TorchEagerBackend
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackend
+from torch_tweak.torch.checkpoint.local_torch_storage import LocalTorchStorage
 from torch_tweak.torch.config import config as global_config
 from torch_tweak.torch.config import torch_tweak_cache_dir
+from torch_tweak.torch.module import tunable_module
 from torch_tweak.torch.module.graph_spec import GraphSpec
+from torch_tweak.torch.module.private_dir import PRIVATE_DIR_LOCK
 from torch_tweak.torch.module.sample_metadata import SampleMetadata
 from torch_tweak.torch.module.tunable_module import ModuleState, TunableModule
 from torch_tweak.torch.module.tuned_module import TunedModule
@@ -26,6 +35,7 @@ from torch_tweak.torch.tune_strategy import (
     OneBackendStrategy,
 )
 from torch_tweak.torch.tune_strategy.tune_strategy import DummyTuneStrategy
+from torch_tweak.torch.tuning import load, save
 
 
 class Identity(torch.nn.Module):
@@ -148,7 +158,7 @@ def test_tune_dry_run(module, torch_device):
                 ((1,), {"a": 1}),
             ],
             torch_device,
-            torch_tweak_cache_dir() / module._self_name / module.graph_specs[0].name,
+            ANY,
         ),
         call(
             module,
@@ -160,11 +170,18 @@ def test_tune_dry_run(module, torch_device):
             ),
             [((2,), {"b": 2})],
             torch_device,
-            torch_tweak_cache_dir() / module._self_name / module.graph_specs[1].name,
+            ANY,
         ),
     ])
 
     assert module.state == ModuleState.RECORDING
+    _assert_one_cache_dir_per_graph(strategy.tune_dry_run.call_args_list)
+
+
+def _assert_one_cache_dir_per_graph(calls):
+    cache_dirs = [c.args[-1] for c in calls]
+    assert [d.name for d in cache_dirs] == ["0", "1"]
+    assert cache_dirs[0].parent == cache_dirs[1].parent
 
 
 def test_tune(module, torch_device):
@@ -192,7 +209,7 @@ def test_tune(module, torch_device):
             ),
             [((1,), {"a": 1})],
             torch_device,
-            torch_tweak_cache_dir() / module._self_name / module.graph_specs[0].name,
+            ANY,
         ),
         call(
             module,
@@ -204,11 +221,41 @@ def test_tune(module, torch_device):
             ),
             [((2,), {"b": 2})],
             torch_device,
-            torch_tweak_cache_dir() / module._self_name / module.graph_specs[1].name,
+            ANY,
         ),
     ]
 
     assert module.state == ModuleState.TUNED
+    _assert_one_cache_dir_per_graph(strategy.tune.call_args_list)
+
+
+def test_graphs_of_a_module_share_its_cache_directory_when_the_cache_path_is_relative(
+    module, torch_device, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TORCH_TWEAK_CACHE_DIR", "cache")
+    strategy = Mock()
+    module(1, a=1)
+    module(2, b=2)
+
+    module.tune(strategy=strategy, dry_run=False, device=torch_device)
+
+    _assert_one_cache_dir_per_graph(strategy.tune.call_args_list)
+
+
+def test_a_module_tuned_again_in_a_forked_child_gets_its_own_cache_directory(module, torch_device, monkeypatch):
+    strategy = Mock()
+    module(1, a=1)
+    module.tune(strategy=strategy, dry_run=False, device=torch_device)
+    parent_dir = strategy.tune.call_args.args[-1]
+    child_pid = os.getpid() + 1
+    monkeypatch.setattr(tunable_module.os, "getpid", lambda: child_pid)
+    module.enable_recording(force=True)
+    module(1, a=1)
+
+    module.tune(strategy=strategy, dry_run=False, device=torch_device)
+
+    assert strategy.tune.call_args.args[-1].parent != parent_dir.parent
 
 
 def test_tune_with_provided_strategy(torch_device):
@@ -455,3 +502,96 @@ def test_wrapper_calls_the_method_of_the_wrapped_module(method, expected):
     module = TunableModule(_ModuleWithOwnMethods(2, 2), "own")
 
     assert getattr(module, method)() == expected
+
+
+@pytest.fixture
+def openvino_device(torch_device):
+    if torch_device.type == "xpu" and not has_leo:
+        pytest.skip(LEO_MISSING)
+    return torch_device
+
+
+def _linear(weight: float) -> torch.nn.Linear:
+    layer = torch.nn.Linear(2, 2, bias=False)
+    with torch.no_grad():
+        layer.weight.fill_(weight)
+    return layer
+
+
+def test_a_module_keeps_its_outputs_after_another_module_with_its_name_tunes(openvino_device):
+    x = torch.tensor([[1.0, 2.0]], device=openvino_device)
+    first = TunableModule(_linear(1.0).to(openvino_device), "linear", strategy=OneBackendStrategy(OpenVINOBackend()))
+    first(x)
+    first.tune(device=openvino_device)
+    second = TunableModule(_linear(2.0).to(openvino_device), "linear", strategy=OneBackendStrategy(OpenVINOBackend()))
+    second(x)
+    second.tune(device=openvino_device)
+
+    first.deactivate()
+    first.activate()
+
+    torch.testing.assert_close(first(x), torch.tensor([[3.0, 3.0]], device=openvino_device))
+
+
+def test_the_checkpoint_of_a_module_keeps_its_outputs_after_another_module_with_its_name_tunes(
+    openvino_device, tmp_path
+):
+    x = torch.tensor([[1.0, 2.0]], device=openvino_device)
+    first = TunableModule(_linear(1.0).to(openvino_device), "linear", strategy=OneBackendStrategy(OpenVINOBackend()))
+    first(x)
+    first.tune(device=openvino_device)
+    second = TunableModule(_linear(2.0).to(openvino_device), "linear", strategy=OneBackendStrategy(OpenVINOBackend()))
+    second(x)
+    second.tune(device=openvino_device)
+    storage = LocalTorchStorage(base_folder=tmp_path)
+
+    save(first, "first.tt", storage=storage)
+    loaded = load(_linear(0.0).to(openvino_device), "first.tt", storage=storage)
+
+    torch.testing.assert_close(loaded(x), torch.tensor([[3.0, 3.0]], device=openvino_device))
+
+
+def test_the_cache_directory_of_a_module_is_removed_when_the_module_is_collected():
+    module = TunableModule(_linear(1.0), "linear", strategy=OneBackendStrategy(TorchEagerBackend()))
+    module(torch.tensor([[1.0, 2.0]]))
+    module.tune(device=torch.device("cpu"))
+    module_dir = module._self_module_dir
+
+    del module
+    MODULE_REGISTRY.clear()
+
+    assert module_dir.parent.is_dir()
+    assert not module_dir.exists()
+
+
+def test_a_module_tuned_after_its_cache_directory_was_cleared_gets_a_new_one():
+    module = TunableModule(_linear(1.0), "linear", strategy=OneBackendStrategy(TorchEagerBackend()))
+    module(torch.tensor([[1.0, 2.0]]))
+    module.tune(device=torch.device("cpu"))
+    shutil.rmtree(torch_tweak_cache_dir())
+    module.enable_recording(force=True)
+    module(torch.tensor([[1.0, 2.0]]))
+
+    module.tune(device=torch.device("cpu"))
+
+    assert (module._self_module_dir.parent / PRIVATE_DIR_LOCK).is_file()
+
+
+TUNE_AND_EXIT = """
+import torch
+from torch_tweak.torch.backend.torch_eager import TorchEagerBackend
+from torch_tweak.torch.module.tunable_module import TunableModule
+from torch_tweak.torch.tune_strategy import OneBackendStrategy
+
+module = TunableModule(torch.nn.Linear(2, 2), "linear", strategy=OneBackendStrategy(TorchEagerBackend()))
+module(torch.tensor([[1.0, 2.0]]))
+module.tune(device=torch.device("cpu"))
+"""
+
+
+def test_the_cache_directory_of_a_module_stays_after_its_process_ends(tmp_path):
+    env = {**os.environ, "TORCH_TWEAK_CACHE_DIR": str(tmp_path), "OPENVINO_TELEMETRY_OPTOUT": "1"}
+
+    subprocess.run([sys.executable, "-c", TUNE_AND_EXIT], env=env, check=True)  # nosec B603
+
+    assert len(list(tmp_path.glob("tunable-modules/private-*/linear-*/0"))) == 1

@@ -68,6 +68,8 @@ The flag controls only the backend build.
 
 `reuse_ir=True` compiles the IR already in the build directory instead of converting the module.
 The IR holds the weights, so the caller keys that directory by the weights and the shapes, as `OnlineTunedModule` does.
+`TunableModule` gives each module instance a new build directory, so the backend converts each new instance.
+A second tune of the same instance reuses the IR of the first, so it needs `reuse_ir=False` after the weights change.
 
 ## Custom Operators
 

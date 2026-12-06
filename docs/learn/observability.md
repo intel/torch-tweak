@@ -28,7 +28,11 @@ With INFO (or DEBUG for more detail), you will see messages such as:
 
 ## Environment variable: `TORCH_TWEAK_CONSOLE_OUTPUT`
 
-During tuning, backend builds (e.g. OpenVINO) run inside an **output control** context. By default, their stdout, stderr, and logging are **not** printed to the console; they are redirected to a build log file (e.g. `build.log` in the backend cache directory). That keeps the terminal quiet and avoids flooding it with compiler/build logs.
+During tuning, backend builds (e.g. OpenVINO) run inside an **output control** context. By default, their stdout, stderr, and logging are **not** printed to the console; they are redirected to a build log file (e.g. `build.log` in the backend cache directory).
+That keeps the terminal quiet and avoids flooding it with compiler/build logs.
+With `TunableModule`, that directory, `<cache dir>/tunable-modules/private-*/<name>-*/`, belongs to one tuned module.
+It is removed when the module is garbage collected.
+A directory left at exit is removed by the next process that tunes a module.
 
 To see that backend output **live on the console** as well, set:
 
@@ -47,7 +51,7 @@ Accepted values (case-insensitive): `1`, `true`, `yes`. If unset or any other va
 
 So:
 
-- **Default (unset):** Cleaner terminal; inspect `build.log` under the backend cache dir if you need build details.
+- **Default (unset):** Cleaner terminal; inspect `build.log` under the backend cache dir while the module is alive. A module that failed to build, such as one that `tt.tweak` drops, takes its log with it, so set the variable to keep the output on the console.
 - **Set to 1:** More verbose terminal; same content is also written to the log file.
 
 ## Using both for maximum verbosity
