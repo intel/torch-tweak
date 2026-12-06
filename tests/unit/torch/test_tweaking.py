@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import copy
+import logging
 from collections import Counter, UserDict
 
 import pytest
@@ -667,3 +668,49 @@ def test_device_error_while_copying_a_sample_is_not_reported_as_an_autograd_prob
 
     with pytest.raises(RuntimeError, match=r"^UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY$"):
         _tweak(model, sample)
+
+
+class _UpcastsItsChildForTheCall(nn.Module):
+    """Keeps `inner` in bfloat16 and runs it in float32, as diffusers does with the VAE of SDXL."""
+
+    def __init__(self):
+        super().__init__()
+        self.inner = nn.Linear(8, 8).to(torch.bfloat16)
+
+    def forward(self, x):
+        self.inner.to(torch.float32)
+        y = self.inner(x)
+        self.inner.to(torch.bfloat16)
+        return y
+
+
+class _ModelWithUpcastingBlock(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.block = _UpcastsItsChildForTheCall()
+        self.head = nn.Linear(8, 4)
+
+    def forward(self, x):
+        return self.head(self.block(x))
+
+
+def test_module_whose_dtype_changed_since_recording_runs_eagerly_and_its_sibling_is_tuned(mocker, sample, caplog):
+    # `tweak` calls `setup_logging`, which removes the `caplog` handler from the root logger, so keep it on the logger
+    # of the module that warns.
+    module_logger = logging.getLogger("torch_tweak.torch.module.tunable_module")
+    module_logger.addHandler(caplog.handler)
+    model = _ModelWithUpcastingBlock().eval()
+    eager = model(sample.unsqueeze(0))
+    _fake_measure(mocker, [10.0, 5.0, 5.0, 1.0])
+
+    try:
+        result = _tweak(model, sample)
+    finally:
+        module_logger.removeHandler(caplog.handler)
+
+    assert result.best_depth == 2
+    assert isinstance(model.head, TunableModule)
+    assert not isinstance(model.block.inner, TunableModule)
+    assert "'block.inner' cannot be tuned" in caplog.text
+    assert "weight: torch.float32 -> torch.bfloat16" in caplog.text
+    torch.testing.assert_close(result.obj(sample.unsqueeze(0)), eager)

@@ -5,6 +5,7 @@
 """Tests for the tunable module."""
 
 import inspect
+import logging
 from collections import OrderedDict
 from copy import deepcopy
 from unittest.mock import Mock, call
@@ -455,3 +456,127 @@ def test_wrapper_calls_the_method_of_the_wrapped_module(method, expected):
     module = TunableModule(_ModuleWithOwnMethods(2, 2), "own")
 
     assert getattr(module, method)() == expected
+
+
+class _UpcastsTheChildForTheCall(torch.nn.Module):
+    """Runs `child` in float32 and keeps it in bfloat16 otherwise, as diffusers does with the VAE of SDXL."""
+
+    def __init__(self):
+        super().__init__()
+        self.child = torch.nn.Linear(2, 2).to(torch.bfloat16)
+
+    def forward(self, x):
+        self.child.to(torch.float32)
+        y = self.child(x.float())
+        self.child.to(torch.bfloat16)
+        return y
+
+
+def test_module_whose_dtype_changed_since_the_recorded_calls_is_not_tuned():
+    model = _UpcastsTheChildForTheCall()
+    model.child = TunableModule(model.child, TEST_MODULE_NAME)
+    model(torch.ones(1, 2, dtype=torch.bfloat16))
+    strategy = OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False)
+
+    with pytest.raises(ValueError, match=r"weight: torch.float32 -> torch.bfloat16"):
+        model.child.tune(device=torch.device("cpu"), strategy=strategy)
+
+
+def test_module_called_with_two_dtypes_is_not_tuned():
+    model = torch.nn.Linear(2, 2).to(torch.bfloat16)
+    module = TunableModule(model, TEST_MODULE_NAME)
+    module(torch.ones(1, 2, dtype=torch.bfloat16))
+    model.float()
+    module(torch.ones(1, 2))
+    strategy = OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False)
+
+    with pytest.raises(ValueError, match=r"weight: torch.bfloat16, torch.float32 -> torch.float32"):
+        module.tune(device=torch.device("cpu"), strategy=strategy)
+
+
+class _Scales(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.register_buffer("scale", torch.ones(2))
+
+    def forward(self, x):
+        return x * self.scale
+
+
+def test_module_whose_buffer_changed_dtype_since_the_recorded_calls_is_not_tuned():
+    model = _Scales()
+    module = TunableModule(model, TEST_MODULE_NAME)
+    module(torch.ones(1, 2))
+    model.to(torch.float64)
+    strategy = OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False)
+
+    with pytest.raises(ValueError, match=r"scale: torch.float32 -> torch.float64"):
+        module.tune(device=torch.device("cpu"), strategy=strategy)
+
+
+class _CreatesItsBufferInTheCall(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.register_buffer("scale", None)
+
+    def forward(self, x):
+        self.scale = torch.ones(2)
+        return x * self.scale
+
+
+def test_module_whose_buffer_from_the_call_changed_dtype_is_not_tuned():
+    model = _CreatesItsBufferInTheCall()
+    module = TunableModule(model, TEST_MODULE_NAME)
+    module(torch.ones(1, 2))
+    model.to(torch.float64)
+    strategy = OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False)
+
+    with pytest.raises(ValueError, match=r"scale: torch.float32 -> torch.float64"):
+        module.tune(device=torch.device("cpu"), strategy=strategy)
+
+
+class _CastsItsOwnWeight(torch.nn.Module):
+    """Casts its weight to float32 in every call, as the router of SwitchTransformers does."""
+
+    def __init__(self):
+        super().__init__()
+        self.classifier = torch.nn.Linear(2, 2).to(torch.bfloat16)
+
+    def forward(self, x):
+        self.classifier = self.classifier.to(torch.float32)
+        return self.classifier(x.float())
+
+
+def test_module_that_casts_its_own_weights_in_its_forward_is_tuned():
+    module = TunableModule(_CastsItsOwnWeight(), TEST_MODULE_NAME)
+    module(torch.ones(1, 2, dtype=torch.bfloat16))
+    strategy = OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False)
+
+    module.tune(device=torch.device("cpu"), strategy=strategy)
+
+    assert module.state == ModuleState.TUNED
+
+
+def test_module_whose_caller_casts_back_the_weights_its_forward_cast_is_tuned():
+    model = _CastsItsOwnWeight()
+    module = TunableModule(model, TEST_MODULE_NAME)
+    module(torch.ones(1, 2, dtype=torch.bfloat16))
+    model.to(torch.bfloat16)
+    strategy = OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False)
+
+    module.tune(device=torch.device("cpu"), strategy=strategy)
+
+    assert module.state == ModuleState.TUNED
+
+
+def test_dry_run_warns_about_a_dtype_changed_since_the_recorded_calls(caplog):
+    model = torch.nn.Linear(2, 2)
+    module = TunableModule(model, TEST_MODULE_NAME)
+    module(torch.ones(1, 2))
+    model.to(torch.float64)
+    strategy = OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False)
+
+    with caplog.at_level(logging.WARNING):
+        module.tune(device=torch.device("cpu"), strategy=strategy, dry_run=True)
+
+    assert "weight: torch.float32 -> torch.float64" in caplog.text

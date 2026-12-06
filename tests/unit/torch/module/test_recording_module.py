@@ -4,8 +4,6 @@
 # NOTE: This file has been modified by Intel Corporation.
 """Unit test for recording module."""
 
-from unittest.mock import Mock
-
 import pytest
 import torch
 
@@ -14,15 +12,18 @@ from torch_tweak.torch.config import TorchTweakConfig
 from torch_tweak.torch.module.recording_module import RecordingModule
 
 
+class _FirstArgument(torch.nn.Module):
+    def forward(self, *args, **kwargs):
+        return args[0]
+
+
 def recording_module(strict_mode):
     config = TorchTweakConfig()
     config.max_num_samples_stored = 10
     config.min_num_samples = 2
     config.strict_mode = strict_mode
 
-    module = Mock(spec=torch.nn.Module)
-    module.__call__ = lambda *args, **kwargs: args[0]
-    return RecordingModule(module, "test-module", config)
+    return RecordingModule(_FirstArgument(), "test-module", config)
 
 
 @pytest.mark.parametrize("strict_mode", [True, False])
@@ -145,3 +146,23 @@ def test_recording_raises_error_if_model_is_not_in_inference_mode():
     requires_grad_input = torch.tensor(1.0, requires_grad=True) + 1  # +1 fills grad buffer
     with pytest.raises(RuntimeError, match=r"Cannot copy model inputs\. Model is not in inference mode\."):
         rec_module(requires_grad_input)
+
+
+class _CastsItsWeightThenFails(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.linear = torch.nn.Linear(2, 2)
+
+    def forward(self, x):
+        self.linear.to(torch.float64)
+        raise RuntimeError("fails after the cast")
+
+
+def test_failed_call_records_no_dtype():
+    module = _CastsItsWeightThenFails()
+    rec_module = RecordingModule(module, "test-module", TorchTweakConfig())
+
+    with pytest.raises(RuntimeError, match="fails after the cast"):
+        rec_module(torch.ones(1, 2))
+
+    assert rec_module.dtype_changes() == []
