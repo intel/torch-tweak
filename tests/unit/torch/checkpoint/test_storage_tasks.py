@@ -18,6 +18,7 @@ import torch
 from tests.toy_models.torch_models import ToyTorchModel
 from torch_tweak.torch.checkpoint.storage_tasks import (
     _WEIGHTS_ONLY_SAFE_LEAF_TYPES,
+    ARTIFACT_PREFIX,
     STATE_DICT_FILE,
     TT_EXTENSION,
     CopyBackendArtifactsTask,
@@ -303,7 +304,7 @@ def test_copy_backend_artifacts_uses_secure_permissions(tmp_path):
         state_dict = {"artifact": source_file}
         CopyBackendArtifactsTask().save(target_path, state_dict)
 
-    copied_file = state_dict["artifact"]
+    copied_file = target_path / state_dict["artifact"].removeprefix(ARTIFACT_PREFIX)
     assert file_mode(target_path) == SECURE_DIR_MODE
     assert file_mode(copied_file) == SECURE_FILE_MODE
 
@@ -323,7 +324,7 @@ def test_copy_backend_artifact_directory_uses_secure_permissions(tmp_path):
         state_dict = {"artifact_dir": source_dir}
         CopyBackendArtifactsTask().save(target_path, state_dict)
 
-    copied_dir = state_dict["artifact_dir"]
+    copied_dir = target_path / state_dict["artifact_dir"].removeprefix(ARTIFACT_PREFIX)
     assert file_mode(copied_dir) == SECURE_DIR_MODE
     assert file_mode(copied_dir / "nested.bin") == SECURE_FILE_MODE
 
