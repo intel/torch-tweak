@@ -64,12 +64,18 @@ It cuts the model at every depth, tunes each cut, and keeps the fastest one.
 ```python
 import torch_tweak.torch as tt
 
-result = tt.tweak(model, input_data)
-print(result)
+if __name__ == "__main__":
+    # Load `model` and `input_data` here.
 
-model = result.obj
-tt.save(model, "tuned_model.tt")
+    result = tt.tweak(model, input_data)
+    print(result)
+
+    model = result.obj
+    tt.save(model, "tuned_model.tt")
 ```
+
+A script keeps the work, model loading included, under the `__main__` guard: on Linux with Python 3.14 and newer, OpenVINO can run a script without it more than once.
+See [known issues](docs/known_issues.md).
 
 When you know which modules to tune, `inspect`, `wrap`, and `tune` tune one cut at the depth you choose.
 Tuning takes less time, because only one cut is tuned.
