@@ -52,7 +52,7 @@ def borrowed_module_strategy(device: torch.device) -> HighestThroughputStrategy:
     OpenVINO keeps the module on its device after conversion, so the backends tuned for other shapes keep
     pointing at the weights.
     It also reuses the IR that an earlier process converted for the same weights and shapes, unless a decomposition
-    from `register_decomposition` changed it.
+    from `register_decomposition` changed it and not every registered decomposition is `pure=True`.
     """
     backends = [
         OpenVINOBackend(OpenVINOBackendConfig(offload_module=False, reuse_ir=True))

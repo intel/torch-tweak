@@ -97,7 +97,22 @@ The backend description names the operator and a hash of the code and defaults o
 A backend selected before the registration is therefore not restored for the same shapes, and they tune again.
 The hash does not cover captured values, globals, or the functions the decomposition calls.
 A change there can restore a selection measured with the old decomposition.
-The backend still converts that module with the current decomposition, because `reuse_ir` skips an IR that a decomposition changed.
+The backend still converts that module with the current decomposition, because `reuse_ir` skips an IR that a decomposition changed, unless that decomposition is pure.
+
+A decomposition whose result depends only on its arguments and its code can be registered with `pure=True`:
+
+```python
+register_decomposition(torch.ops.mylib.layer_norm.default, layer_norm, pure=True)
+```
+
+It captures no value that changes, and the globals it reads and the functions it calls do not change.
+`reuse_ir` then compiles an IR that it changed, in any process, as it does for an IR that no decomposition changed.
+`OnlineTunedModule` builds OpenVINO with `reuse_ir`, so a restored selection compiles the published IR instead of converting the module again.
+The description of such a backend names its decompositions `pure_decomposed`, so it publishes its own selections and does not restore one published without `pure=True`.
+Every registered decomposition must be pure.
+One that is not, for any operator, makes each backend convert every module that a decomposition changes.
+A callable without its own code cannot be pure, because its hash does not cover the code it runs.
+`functools.partial` and a function wrapped by `functools.wraps`, such as one decorated with `torch.no_grad()`, are rejected.
 The conversion with `use_dynamo=False` keeps the operator.
 
 ## Next Steps

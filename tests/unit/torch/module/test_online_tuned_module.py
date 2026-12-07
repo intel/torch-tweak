@@ -18,7 +18,12 @@ from tests.toy_backends import BuildFailsBackend, OffloadingBackend, SleepBacken
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
 from torch_tweak.torch.backend import TorchInductorBackend
-from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendConfig, register_decomposition
+from torch_tweak.torch.backend.openvino import (
+    OpenVINOBackend,
+    OpenVINOBackendConfig,
+    ov_model_converter,
+    register_decomposition,
+)
 from torch_tweak.torch.backend.openvino import decompositions as decompositions_module
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackendConfig
 from torch_tweak.torch.backend.torchao_backend import TorchAOBackend, TorchAOBackendConfig
@@ -998,6 +1003,7 @@ def test_strategy_that_does_not_describe_its_backends_tunes_again_when_they_chan
 def decompositions(monkeypatch) -> dict:
     registered: dict = {}
     monkeypatch.setattr(decompositions_module, "_decompositions", registered)
+    monkeypatch.setattr(decompositions_module, "_pure_decompositions", {})
     return registered
 
 
@@ -1034,6 +1040,42 @@ def test_a_later_module_with_a_changed_decomposition_tunes_again(decompositions,
 
     published = list((tmp_path / "doubling").glob(f"*/*/{online_tuned_module.SELECTED_BACKEND_FILE}"))
     assert (strategy.tune_calls, len(published)) == (1, 2)
+
+
+def _conversion_fails(*args, **kwargs):
+    raise RuntimeError("conversion")
+
+
+def test_a_later_module_restores_an_ir_that_a_pure_decomposition_changed_without_converting(
+    decompositions, monkeypatch
+):
+    register_decomposition(torch.ops.torch_tweak_test.online_double.default, lambda x: x + x, pure=True)
+    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=openvino_strategy())(torch.tensor([[1.0, 3.0]]))
+    monkeypatch.setattr(ov_model_converter, "convert_model", _conversion_fails)
+    strategy = openvino_strategy()
+
+    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+def test_a_module_whose_decomposition_became_pure_publishes_an_ir_that_a_later_module_restores_without_converting(
+    decompositions, monkeypatch
+):
+    def doubling_op(x):
+        return x + x
+
+    op = torch.ops.torch_tweak_test.online_double.default
+    register_decomposition(op, doubling_op)
+    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=openvino_strategy())(torch.tensor([[1.0, 3.0]]))
+    register_decomposition(op, doubling_op, pure=True)
+    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=openvino_strategy())(torch.tensor([[1.0, 3.0]]))
+    monkeypatch.setattr(ov_model_converter, "convert_model", _conversion_fails)
+    strategy = openvino_strategy()
+
+    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
 
 
 class RestoreFailsBackend(BuildFailsBackend):

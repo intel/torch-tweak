@@ -5,6 +5,17 @@ SPDX-License-Identifier: Apache-2.0
 
 # Changelog
 
+## Unreleased
+
+**Features**:
+- feat(openvino): `register_decomposition(op, decomposition, pure=True)` declares that the result of the
+  decomposition depends only on its arguments and its code. `OpenVINOBackend` with `reuse_ir` then compiles
+  an IR that it changed instead of converting the module again, so `OnlineTunedModule` restores such a
+  selection after `reset()` or in a later process without `torch.export` and OVC. Every registered
+  decomposition must be pure, and a wrapper made by `functools.wraps` cannot be. The description of such a
+  backend names its decompositions `pure_decomposed`, so it tunes once more instead of restoring a selection
+  published without `pure=True`
+
 ## 0.5.1
 
 **Features**:

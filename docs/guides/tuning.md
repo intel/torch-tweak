@@ -252,7 +252,7 @@ The selected backend is then published once to `<cache dir>/<name>/<model key>/<
 The model key covers every weight value, `repr(module)`, and the library and hardware versions.
 The digest covers the shapes, the device type, the strategy description and the descriptions of its candidate backends.
 A later process with the same model key and digest builds that backend without tuning.
-OpenVINO compiles the IR published there instead of converting the module again, unless a decomposition from `register_decomposition` changed that IR.
+OpenVINO compiles the IR published there instead of converting the module again, unless a decomposition from `register_decomposition` changed that IR and not every registered decomposition is `pure=True`.
 
 ## Dry Run Mode
 

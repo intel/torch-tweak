@@ -18,7 +18,11 @@ import torch.nn as nn
 import torch.utils._pytree as pytree
 
 from torch_tweak.torch.backend.backend import Backend, BackendConfig, BackendState
-from torch_tweak.torch.backend.openvino.decompositions import fingerprint, registered_decompositions
+from torch_tweak.torch.backend.openvino.decompositions import (
+    fingerprint,
+    registered_decompositions,
+    reusable_ir_marker,
+)
 from torch_tweak.torch.backend.openvino.ov_model_converter import (
     OV_MODEL_BIN_NAME,
     OV_MODEL_DECOMPOSED_NAME,
@@ -122,7 +126,8 @@ class OpenVINOBackendConfig(BackendConfig):
             The compiled model does not see later changes to the module's weights. Build it again after them.
         reuse_ir: Compile the IR already in the build directory instead of converting the module.
             The IR holds the weights, so the caller keys that directory by the weights and the shapes.
-            An IR that a decomposition from ``register_decomposition`` changed is converted again.
+            An IR that a decomposition from ``register_decomposition`` changed is reused only when every
+            decomposition of the backend is registered with ``pure=True``; otherwise it is converted again.
     """
 
     use_dynamo: bool = True
@@ -154,6 +159,7 @@ class OpenVINOBackend(Backend):
         super().__init__()
         self._config = config or OpenVINOBackendConfig()
         self._decompositions = registered_decompositions() if self._config.use_dynamo else {}
+        self._reusable_ir_marker = reusable_ir_marker(self._decompositions)
         self._ov_model_dir: Path | None = None
         self._ov_model_xml: Path | None = None
         self._graph_spec: GraphSpec | None = None
@@ -180,7 +186,10 @@ class OpenVINOBackend(Backend):
         return f"{self.__class__.__name__}({','.join(field for field in fields if field)})"
 
     def _decomposition_fields(self) -> list[str]:
-        return sorted(f"decomposed={op}@{fingerprint(fn)}" for op, fn in self._decompositions.items())
+        # A published IR of a backend whose decompositions are not all pure has an empty marker, so a backend that
+        # reuses IRs needs its own key.
+        name = "decomposed" if self._reusable_ir_marker is None else "pure_decomposed"
+        return sorted(f"{name}={op}@{fingerprint(fn)}" for op, fn in self._decompositions.items())
 
     @property
     def output_tolerance(self) -> float:
@@ -202,18 +211,20 @@ class OpenVINOBackend(Backend):
         secure_mkdir(model_dir)
         self._ov_model_dir = model_dir
         model_xml = model_dir / OV_MODEL_XML_NAME
-        # `fingerprint` misses changes outside the code of a decomposition, so a decomposed IR is never reused.
         if (
             self._config.reuse_ir
             and model_xml.exists()
             and (model_dir / OV_MODEL_BIN_NAME).exists()
-            and not (model_dir / OV_MODEL_DECOMPOSED_NAME).exists()
+            and self._ir_reusable(model_dir)
         ):
             logger.info("Reusing OpenVINO IR: %s", model_xml)
             self._ov_model_xml = model_xml
         else:
             converter = OpenVINOModelConverter(
-                output_dir=model_dir, use_dynamo=self._config.use_dynamo, decompositions=self._decompositions
+                output_dir=model_dir,
+                use_dynamo=self._config.use_dynamo,
+                decompositions=self._decompositions,
+                reusable_marker=self._reusable_ir_marker,
             )
             self._ov_model_xml = converter.convert(module=module, sample=data[0], graph_spec=graph_spec)
         if self._config.offload_module:
@@ -222,6 +233,16 @@ class OpenVINOBackend(Backend):
         self._activate()
         logger.info("OpenVINO backend build finished, model: %s", self._ov_model_xml)
         return self
+
+    def _ir_reusable(self, model_dir: Path) -> bool:
+        """Whether no decomposition changed the IR in ``model_dir`` or the pure decompositions of this backend did."""
+        try:
+            marker = (model_dir / OV_MODEL_DECOMPOSED_NAME).read_bytes()
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        return self._reusable_ir_marker is not None and marker == self._reusable_ir_marker.encode()
 
     def _compile_model(self):
         if self._ov_model_xml is None:
