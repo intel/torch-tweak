@@ -5,6 +5,10 @@
 """Tests for the tunable module."""
 
 import inspect
+import os
+import subprocess  # nosec B404
+import sys
+import threading
 from collections import OrderedDict
 from copy import deepcopy
 from unittest.mock import Mock, call
@@ -119,6 +123,108 @@ def test_forward_hooks(module):
     module(3)
     assert hooks_history == ["pre_hook", "forward_hook"]
     assert module.state == ModuleState.PASSTHROUGH
+
+
+class _FirstCallWaits(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def forward(self, x):
+        self.entered.set()
+        self.release.wait(timeout=10)
+        return x
+
+
+def test_a_call_from_another_thread_waits_for_the_running_call_and_runs_the_hooks():
+    inner = _FirstCallWaits()
+    module = TunableModule(inner, TEST_MODULE_NAME, strategy=DummyTuneStrategy())
+    module.enable_passthrough()
+    module.register_forward_hook(lambda mod, inp, out: out * 2)
+    results = {}
+    first = threading.Thread(target=lambda: results.update(first=module(torch.ones(1))))
+    second = threading.Thread(target=lambda: results.update(second=module(torch.ones(1))))
+
+    first.start()
+    inner.entered.wait(timeout=10)
+    second.start()
+    second.join(timeout=0.5)
+    inner.release.set()
+    first.join(timeout=10)
+    second.join(timeout=10)
+
+    assert torch.equal(results["first"], torch.full((1,), 2.0))
+    assert torch.equal(results["second"], torch.full((1,), 2.0))
+
+
+def test_a_call_waits_for_a_direct_call_of_forward_in_another_thread_and_runs_the_hooks():
+    inner = _FirstCallWaits()
+    module = TunableModule(inner, TEST_MODULE_NAME, strategy=DummyTuneStrategy())
+    module.enable_passthrough()
+    module.register_forward_hook(lambda mod, inp, out: out * 2)
+    results = {}
+    first = threading.Thread(target=lambda: results.update(first=module.forward(torch.ones(1))))
+    second = threading.Thread(target=lambda: results.update(second=module(torch.ones(1))))
+
+    first.start()
+    inner.entered.wait(timeout=10)
+    second.start()
+    second.join(timeout=0.5)
+    inner.release.set()
+    first.join(timeout=10)
+    second.join(timeout=10)
+
+    assert torch.equal(results["first"], torch.ones(1))
+    assert torch.equal(results["second"], torch.full((1,), 2.0))
+
+
+CALL_IN_A_CHILD_FORKED_DURING_A_CALL = """
+import os
+import signal
+import threading
+
+import torch
+
+from torch_tweak.torch.module.tunable_module import TunableModule
+from torch_tweak.torch.tune_strategy.tune_strategy import DummyTuneStrategy
+
+entered = threading.Event()
+release = threading.Event()
+
+
+class HoldInOtherThreads(torch.nn.Module):
+    def forward(self, x):
+        if threading.current_thread() is not threading.main_thread():
+            entered.set()
+            release.wait(timeout=10)
+        return x
+
+
+module = TunableModule(HoldInOtherThreads(), "hold", strategy=DummyTuneStrategy())
+module.enable_passthrough()
+module.register_forward_hook(lambda mod, inp, out: out * 2)
+caller = threading.Thread(target=module, args=(torch.ones(1),))
+caller.start()
+entered.wait(timeout=10)
+child = os.fork()
+if child == 0:
+    signal.alarm(10)
+    os._exit(0 if torch.equal(module(torch.ones(1)), torch.full((1,), 2.0)) else 1)
+release.set()
+caller.join()
+_, status = os.waitpid(child, 0)
+print(os.waitstatus_to_exitcode(status))
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_a_child_forked_while_another_thread_calls_the_module_runs_the_hooks():
+    result = subprocess.run(  # nosec B603
+        [sys.executable, "-c", CALL_IN_A_CHILD_FORKED_DURING_A_CALL], capture_output=True, text=True, check=True
+    )
+
+    assert result.stdout.strip().splitlines()[-1] == "0"
 
 
 def test_tune_dry_run(module, torch_device):

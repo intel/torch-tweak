@@ -5,6 +5,9 @@
 """Torch Tweak tunable module."""
 
 import gc
+import os
+import threading
+import weakref
 from collections import OrderedDict
 from enum import Enum
 from logging import getLogger
@@ -32,6 +35,23 @@ from torch_tweak.utils.permissions import secure_mkdir
 from torch_tweak.utils.system_monitor import SystemMonitor
 
 logger = getLogger(__name__)
+
+_LIVE_MODULES: "weakref.WeakValueDictionary[int, TunableModule]" = weakref.WeakValueDictionary()
+
+
+def _reset_calls_in_child() -> None:
+    """Gives each live module a new call lock in a forked child, where another thread may have held it at the fork."""
+    modules = list(_LIVE_MODULES.values())
+    for module in modules:
+        module._self_call_lock = threading.RLock()
+    for module in modules:
+        if module._self_calling:
+            # Restores what the thread in `_forward` restores when it returns.
+            module._self_calling = False
+            module._proxy_forward()
+
+
+os.register_at_fork(after_in_child=_reset_calls_in_child)
 
 
 class ModuleState(Enum):
@@ -61,6 +81,8 @@ class TunableModule(wrapt.CallableObjectProxy):
     You can go from tuned to passthrough/recording only if the force flag is True - then the module will be reset.
 
     This wrapper can be used in place of a torch module, and will behave identically to the original module.
+    Calls through this wrapper run one thread at a time.
+    A method of the wrapped module that calls the module itself, such as `generate`, does not pass this wrapper.
 
     Example:
         >>> model = torch.nn.Linear(10, 10)
@@ -93,6 +115,9 @@ class TunableModule(wrapt.CallableObjectProxy):
         self._original_forward_pre_hooks = module._forward_pre_hooks
         self._original_forward_hooks = module._forward_hooks
         self._self_proxy_forward = wrapt.decorator(self._forward)(module.forward)
+        self._self_call_lock = threading.RLock()
+        self._self_calling = False
+        _LIVE_MODULES[id(self)] = self
         module.forward = self._self_proxy_forward
         self._setup_strategies(strategy, strategies)
 
@@ -104,6 +129,13 @@ class TunableModule(wrapt.CallableObjectProxy):
         self._system_monitor = SystemMonitor()
 
         MODULE_REGISTRY.register(self._self_name, self)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        """Calls the wrapped module, one thread at a time."""
+        # `_forward` replaces the forward and hooks of the wrapped module while it runs,
+        # so a call from another thread meanwhile would skip the hooks and the backend.
+        with self._self_call_lock:
+            return self.__wrapped__(*args, **kwargs)
 
     def __getitem__(self, key: Any) -> Any:
         """Delegate __getitem__ calls to the wrapped module.
@@ -399,13 +431,17 @@ class TunableModule(wrapt.CallableObjectProxy):
         Note:
             Method signature contains wrapped, instance - this is required by wrapt.decorator.
         """
-        if self._self_state == ModuleState.INIT:
-            self.enable_recording()
-        try:
-            self._restore_original_forward()
-            result = self._self_wrapper(*args, **kwargs)
-        finally:
-            self._proxy_forward()
+        # A direct call of `forward` does not pass `__call__`.
+        with self._self_call_lock:
+            if self._self_state == ModuleState.INIT:
+                self.enable_recording()
+            try:
+                self._self_calling = True
+                self._restore_original_forward()
+                result = self._self_wrapper(*args, **kwargs)
+            finally:
+                self._proxy_forward()
+                self._self_calling = False
 
         return result
 
