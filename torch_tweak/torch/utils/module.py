@@ -47,7 +47,7 @@ FINGERPRINT_THREADS = 4
 
 
 def _values_digest(tensor: torch.Tensor) -> bytes:
-    values = tensor.detach().reshape(-1).contiguous().cpu()
+    values = tensor.detach().resolve_conj().resolve_neg().reshape(-1).contiguous().cpu()
     return hashlib.sha256(values.view(torch.uint8).numpy()).digest()
 
 
@@ -75,6 +75,16 @@ def weights_fingerprint(module: nn.Module) -> str:
             digest.update(f"{name}:{tuple(tensor.shape)}:{tensor.dtype};".encode())
             digest.update(values_digest)
     return digest.hexdigest()[:16]
+
+
+def tensor_digests(tensors: list[torch.Tensor]) -> list[str]:
+    """Hashes the shape, dtype, and every value of each tensor, as `weights_fingerprint` does, in one thread pool."""
+    with ThreadPoolExecutor(max_workers=FINGERPRINT_THREADS) as pool:
+        digests = pool.map(_values_digest, tensors)
+        return [
+            f"{tuple(tensor.shape)}:{tensor.dtype}:{digest.hex()}"
+            for tensor, digest in zip(tensors, digests, strict=True)
+        ]
 
 
 def count_parameters(module: nn.Module) -> int:

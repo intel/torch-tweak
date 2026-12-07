@@ -2,11 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for OnlineTunedModule."""
 
+import enum
 import errno
 import gc
+import hashlib
+import logging
 import os
 import threading
 import weakref
+from collections import OrderedDict, defaultdict, deque, namedtuple
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -199,6 +204,791 @@ def test_a_later_module_with_another_architecture_tunes_again():
     OnlineTunedModule(second, "net", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
 
     assert strategy.tune_calls == 1
+
+
+class Scaled(torch.nn.Module):
+    """Reads settings that `state_dict()` and `repr()` leave out."""
+
+    def __init__(self, scale=2.0, offset=0.0, shift=0.0, powers=(1,), training=False):
+        super().__init__()
+        self.linear = doubling()
+        self.scale = scale
+        self.powers = powers
+        self.shift = torch.tensor(shift)
+        self.register_buffer("offset", torch.tensor(offset), persistent=False)
+        self.train(training)
+
+    def forward(self, x):
+        y = self.linear(x) * self.scale + self.offset + self.shift
+        return sum(y**power for power in self.powers)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"scale": 3.0},
+        {"offset": 1.0},
+        {"shift": 1.0},
+        {"powers": (1, 2)},
+        {"training": True},
+    ],
+    ids=["plain-attribute", "non-persistent-buffer", "tensor-attribute", "tuple-attribute", "training-mode"],
+)
+def test_a_later_module_with_another_setting_tunes_again(other):
+    OnlineTunedModule(Scaled(), "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(Scaled(**other), "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+def test_a_later_module_with_a_none_buffer_tunes_apart_from_one_without_it():
+    OnlineTunedModule(Scaled(), "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    later = Scaled()
+    later.register_buffer("optional", None)
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(later, "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+def test_a_module_with_a_list_that_contains_itself_is_tuned_and_not_published(tmp_path):
+    module = Scaled()
+    module.cycle = []
+    module.cycle.append(module.cycle)
+    online = OnlineTunedModule(module, "scaled", strategy=sleep_strategy())
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert (len(online.backends), list((tmp_path / "scaled").glob("*/*/selected_backend.txt"))) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "scales",
+    [
+        lambda tensor: {tensor: 2.0},
+        lambda tensor: {(tensor,): 2.0},
+        lambda tensor: {"helper": object(), tensor: 2.0},
+        lambda tensor: {frozenset({"meta"}): 0, "active": {(tensor,): 2.0}},
+        lambda tensor: {object(): {tensor: 2.0}},
+        lambda tensor: {frozenset({tensor}): 2.0},
+    ],
+    ids=[
+        "tensor",
+        "tuple-of-a-tensor",
+        "tensor-after-an-object",
+        "tensor-in-a-value-after-a-frozenset-key",
+        "tensor-in-the-value-of-an-object-key",
+        "frozenset-of-a-tensor",
+    ],
+)
+def test_a_module_with_a_dict_keyed_by_a_tensor_is_tuned_and_not_published(tmp_path, scales):
+    module = Scaled()
+    module.scales = scales(torch.ones(1))
+    online = OnlineTunedModule(module, "scaled", strategy=sleep_strategy())
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert (len(online.backends), list((tmp_path / "scaled").glob("*/*/selected_backend.txt"))) == (1, [])
+
+
+def test_modules_whose_plain_dicts_differ_in_the_name_of_a_config_entry_publish_apart(tmp_path):
+    small, large = Scaled(), Scaled()
+    small.settings, large.settings = {"_name_or_path": "small"}, {"_name_or_path": "large"}
+    OnlineTunedModule(small, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+
+    OnlineTunedModule(large, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+
+    assert len(list((tmp_path / "scaled").glob("*/*/selected_backend.txt"))) == 2
+
+
+class _HashableDict(dict):
+    def __hash__(self):
+        return id(self)
+
+
+def _dict_that_holds_itself():
+    held = _HashableDict()
+    held["self"] = held
+    return held
+
+
+@pytest.mark.parametrize(
+    "gains",
+    [
+        lambda: {_Config(stage="proxy"): 1.0, _Config(stage="proxy"): 3.0},
+        lambda: {_Config(stage="proxy"): 1.0, _Config(stage="proxy"): 3.0, "helper": object()},
+        lambda: {float("nan"): 1.0},
+        lambda: {np.float32("nan"): 1.0},
+        lambda: {np.timedelta64("NaT", "s"): 1.0},
+        lambda: {_Config(gains=(np.float32("nan"),)): 1.0},
+        lambda: {frozenset({np.float32("nan")}): 1.0},
+        lambda: {_dict_that_holds_itself(): 1.0},
+    ],
+    ids=[
+        "objects",
+        "objects-next-to-an-object",
+        "nan",
+        "numpy-nan",
+        "nat",
+        "numpy-nan-in-an-object",
+        "numpy-nan-in-a-frozenset",
+        "dict-that-holds-itself",
+    ],
+)
+def test_a_module_with_a_dict_whose_keys_match_by_identity_is_tuned_and_not_published(tmp_path, gains):
+    module = Scaled()
+    module.gains = gains()
+    online = OnlineTunedModule(module, "scaled", strategy=sleep_strategy())
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert (len(online.backends), list((tmp_path / "scaled").glob("*/*/selected_backend.txt"))) == (1, [])
+
+
+def test_a_later_module_with_a_numpy_scalar_instead_of_a_float_tunes_again_under_legacy_printing():
+    first, later = Scaled(), Scaled()
+    first.scale, later.scale = 0.5, np.float32(0.5)
+    strategy = sleep_strategy()
+
+    with np.printoptions(legacy="1.25"):
+        OnlineTunedModule(first, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+        OnlineTunedModule(later, "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+_ALIGNED = np.dtype([("gain", "u1"), ("label", "u4")], align=True)
+
+
+def _record(dtype, fields, padding):
+    record = np.zeros(1, dtype=dtype)
+    record.view(np.uint8)[1:4] = padding
+    fields(record)["gain"], fields(record)["label"] = 2, 7
+    return record
+
+
+@pytest.mark.parametrize(
+    ("dtype", "fields"),
+    [(_ALIGNED, lambda record: record), (np.dtype([("record", _ALIGNED)]), lambda record: record["record"])],
+    ids=["structured", "nested"],
+)
+def test_a_later_module_with_a_structured_array_that_differs_only_in_padding_restores_the_selection(dtype, fields):
+    first, later = Scaled(), Scaled()
+    first.record, later.record = _record(dtype, fields, 1), _record(dtype, fields, 2)
+    OnlineTunedModule(first, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(later, "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+def _longdouble(padding):
+    value = np.array([0.5], dtype=np.longdouble)
+    value.view(np.uint8)[-4:] = padding
+    return value
+
+
+@pytest.mark.skipif(np.finfo(np.longdouble).nmant != 63, reason="longdouble is not the 80-bit format with unused bytes")
+@pytest.mark.parametrize(
+    "value",
+    [lambda array: array, lambda array: array[0], lambda array: array.view([("gain", np.longdouble)])],
+    ids=["array", "number", "structured-field"],
+)
+def test_a_later_module_with_a_longdouble_that_differs_only_in_unused_bytes_restores_the_selection(value):
+    first, later = Scaled(), Scaled()
+    first.gain, later.gain = value(_longdouble(1)), value(_longdouble(2))
+    OnlineTunedModule(first, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(later, "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+def test_a_module_with_a_defaultdict_is_tuned_and_not_published(tmp_path):
+    module = Scaled()
+    module.settings = defaultdict(float, present=0.0)
+    online = OnlineTunedModule(module, "scaled", strategy=sleep_strategy())
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert (len(online.backends), list((tmp_path / "scaled").glob("*/*/selected_backend.txt"))) == (1, [])
+
+
+def _nested(value, depth):
+    for _ in range(depth):
+        value = (value,)
+    return value
+
+
+def test_a_later_module_that_shares_its_blocks_in_another_order_tunes_again():
+    first, second = Scaled(scale=2.0), Scaled(scale=3.0)
+    OnlineTunedModule(torch.nn.Sequential(first, second, first, second), "blocks", strategy=sleep_strategy())(
+        torch.tensor([[1.0, 3.0]])
+    )
+    first, second = Scaled(scale=2.0), Scaled(scale=3.0)
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(torch.nn.Sequential(first, second, second, first), "blocks", strategy=strategy)(
+        torch.tensor([[1.0, 3.0]])
+    )
+
+    assert strategy.tune_calls == 1
+
+
+class Counting(Scaled):
+    """Counts its calls in `forward`."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def forward(self, x):
+        self.calls += 1
+        return super().forward(x)
+
+
+def test_a_later_module_that_counts_its_calls_restores_the_selection():
+    OnlineTunedModule(Counting(), "counting", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy()
+    later = OnlineTunedModule(Counting(), "counting", strategy=strategy)
+
+    later(torch.tensor([[5.0, 7.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+class Windowed(torch.nn.Module):
+    """Converts its window to the dtype of the input on the first call."""
+
+    def __init__(self, value):
+        super().__init__()
+        self.window = torch.full((2,), value, dtype=torch.float64)
+
+    def forward(self, x):
+        self.window = self.window.to(x.dtype)
+        return x * self.window
+
+
+class Calibrating(torch.nn.Module):
+    """Sets its scale from the first input."""
+
+    def __init__(self):
+        super().__init__()
+        self.scale = None
+
+    def forward(self, x):
+        if self.scale is None:
+            self.scale = x.abs().max().item()
+        return x / self.scale
+
+
+def test_a_later_module_that_calibrates_on_another_first_input_tunes_again():
+    OnlineTunedModule(Calibrating(), "calibrating", strategy=sleep_strategy(), device=torch.device("cpu"))(
+        torch.tensor([[1.0, 1.0]])
+    )
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(Calibrating(), "calibrating", strategy=strategy, device=torch.device("cpu"))(
+        torch.tensor([[2.0, 2.0]])
+    )
+
+    assert strategy.tune_calls == 1
+
+
+class CalibratingEachShape(torch.nn.Module):
+    """Sets a scale for each shape from the first input of that shape."""
+
+    def __init__(self):
+        super().__init__()
+        self.scales = {}
+
+    def forward(self, x):
+        scale = self.scales.setdefault(str(tuple(x.shape)), x.abs().max().item())
+        return x / scale
+
+
+def test_a_later_module_that_calibrates_a_later_shape_on_another_input_tunes_that_shape_again():
+    first = OnlineTunedModule(
+        CalibratingEachShape(), "calibrating", strategy=sleep_strategy(), device=torch.device("cpu")
+    )
+    first(torch.ones(1, 2))
+    first(torch.full((2, 2), 2.0))
+    strategy = sleep_strategy()
+    later = OnlineTunedModule(CalibratingEachShape(), "calibrating", strategy=strategy, device=torch.device("cpu"))
+    later(torch.ones(1, 2))
+
+    later(torch.full((2, 2), 8.0))
+
+    assert strategy.tune_calls == 1
+
+
+def test_a_later_module_with_another_value_of_a_setting_that_forward_converts_tunes_again():
+    OnlineTunedModule(Windowed(1.0), "windowed", strategy=sleep_strategy(), device=torch.device("cpu"))(
+        torch.tensor([[1.0, 3.0]])
+    )
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(Windowed(2.0), "windowed", strategy=strategy, device=torch.device("cpu"))(
+        torch.tensor([[1.0, 3.0]])
+    )
+
+    assert strategy.tune_calls == 1
+
+
+def test_a_later_module_compiled_with_torch_compile_restores_the_selection():
+    OnlineTunedModule(torch.compile(Scaled()), "compiled", strategy=sleep_strategy(), device=torch.device("cpu"))(
+        torch.tensor([[1.0, 3.0]])
+    )
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(torch.compile(Scaled()), "compiled", strategy=strategy, device=torch.device("cpu"))(
+        torch.tensor([[1.0, 3.0]])
+    )
+
+    assert strategy.tune_calls == 0
+
+
+def test_call_after_reset_restores_the_selection_of_torch_inductor():
+    strategy = sleep_strategy(backends=[TorchInductorBackend()])
+    online = OnlineTunedModule(Scaled(), "scaled", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    online.reset()
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+def test_a_later_module_that_assigns_its_settings_in_another_order_restores_the_selection():
+    first = Scaled()
+    first.a, first.b = 1, 2
+    OnlineTunedModule(first, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    later = Scaled()
+    later.b, later.a = 2, 1
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(later, "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+def test_a_later_module_whose_settings_class_is_from_the_main_script_of_a_spawned_process_restores_the_selection():
+    first, later = Scaled(), Scaled()
+    first.settings, later.settings = _settings_from("__main__"), _settings_from("__mp_main__")
+    OnlineTunedModule(first, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(later, "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+def test_a_later_module_with_a_deeply_nested_setting_restores_the_selection():
+    first = Scaled()
+    first.deep = _nested(1, 20)
+    OnlineTunedModule(first, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    later = Scaled()
+    later.deep = _nested(1, 20)
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(later, "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+class _Mode(enum.Enum):
+    SUM = "sum"
+    MEAN = "mean"
+
+
+class _Feature(enum.IntFlag):
+    BASE = 1
+
+
+class _Scales(dict):
+    pass
+
+
+def _settings_from(module):
+    return type("_Settings", (), {"__module__": module})()
+
+
+class _Tagged(list):
+    pass
+
+
+def _tensor_and_settings_that_hold_each_other(scale):
+    tag, settings = torch.tensor([1.0]), SimpleNamespace(scale=scale)
+    tag.settings, settings.tensor = settings, tag
+    return {"tag": tag, "settings": settings}
+
+
+def _tagged_with_an_object(scale):
+    tagged = _Tagged([0.0])
+    tagged.unrelated, tagged.scale = object(), scale
+    return tagged
+
+
+def _tagged_with_a_generation_config(**entries):
+    tagged = _Tagged([object()])
+    tagged.generation = GenerationConfig(**entries)
+    return tagged
+
+
+class _SortedKeys(dict):
+    def keys(self):
+        return sorted(super().keys())
+
+
+class _FrozenDict(dict):
+    """Stands for the diffusers `FrozenDict` that holds the config of a model."""
+
+
+class _Config:
+    """Stands for a transformers config, which keeps its entries in `vars()`."""
+
+    def __init__(self, **entries):
+        self.__dict__.update(entries)
+
+
+def _array_text(array):
+    return f"ndarray({array.dtype},{array.shape},{hashlib.sha256(array.tobytes()).hexdigest()})"
+
+
+_Point = namedtuple("_Point", ["x", "y"])
+
+
+class _Table(np.ndarray):
+    pass
+
+
+class _Path(type(Path())):
+    pass
+
+
+class _Gain(torch.Tensor):
+    pass
+
+
+class _Bias(torch.Tensor):
+    pass
+
+
+def _with_tags(tensor):
+    tensor.tags = {"a"}
+    return tensor
+
+
+def _holding_itself(tensor):
+    tensor.itself = tensor
+    return tensor
+
+
+def _with_scale(value, scale):
+    value.scale = scale
+    return value
+
+
+class _Namespace(SimpleNamespace):
+    pass
+
+
+class _OtherConfig(_Config):
+    pass
+
+
+def _table(values, **attributes):
+    table = np.array(values).view(_Table)
+    table.__dict__.update(attributes)
+    return table
+
+
+class PreTrainedConfig(_Config):
+    """Stands for the base class of the transformers configs."""
+
+
+class _TransformersConfig(PreTrainedConfig):
+    pass
+
+
+class GenerationConfig(_Config):
+    """Stands for the generation config of transformers."""
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ({"deep": _nested(1, 20)}, {"deep": _nested(2, 20)}),
+        ({"items": [1]}, {"items": [2]}),
+        ({"gain": 1 + 1j}, {"gain": 1 - 1j}),
+        ({"calibration": np.float32(1)}, {"calibration": np.float32(2)}),
+        ({"config": {"scale": 1.0}}, {"config": {"scale": 2.0}}),
+        ({"mode": _Mode.SUM}, {"mode": _Mode.MEAN}),
+        ({"weights": Path("/models/a")}, {"weights": Path("/models/b")}),
+        (
+            {"_internal_dict": _FrozenDict(center_input_sample=False, assets=Path("/models/unet"))},
+            {"_internal_dict": _FrozenDict(center_input_sample=True, assets=Path("/models/unet"))},
+        ),
+        (
+            {"config": _Config(dtype=torch.float32, output_attentions=False)},
+            {"config": _Config(dtype=torch.float32, output_attentions=True)},
+        ),
+        ({"config": _Config(backbone=_Config(depth=1))}, {"config": _Config(backbone=_Config(depth=2))}),
+        ({"table": np.arange(3)}, {"table": np.arange(1, 4)}),
+        ({"tables": {"scale": np.array([1.0])}}, {"tables": {"scale": np.array([3.0])}}),
+        ({"table": _array_text(np.arange(3))}, {"table": np.arange(3)}),
+        (
+            {"_internal_dict": _FrozenDict(center_input_sample=False, table=np.arange(3))},
+            {"_internal_dict": _FrozenDict(center_input_sample=True, table=np.arange(3))},
+        ),
+        ({"config": _TransformersConfig(sizes=[1])}, {"config": _TransformersConfig(sizes=(1,))}),
+        ({"scales": [torch.tensor(1.0)]}, {"scales": [torch.tensor(2.0)]}),
+        ({"scales": {"default": torch.tensor(1.0)}}, {"scales": {"default": torch.tensor(2.0)}}),
+        ({"scales": OrderedDict(default=1.0)}, {"scales": OrderedDict(default=2.0)}),
+        ({"table": np.arange(3).view(_Table)}, {"table": np.arange(1, 4).view(_Table)}),
+        ({"grids": {_Point(2, 3): 1.0}}, {"grids": {_Point(2, 3): 2.0}}),
+        ({"table": _table([1, 2], array="a")}, {"table": _table([3, 4], array="a")}),
+        ({"config": _Config(**{"class": "a"})}, {"config": _OtherConfig(**{"class": "a"})}),
+        ({"config": SimpleNamespace(scale=1.0)}, {"config": SimpleNamespace(scale=2.0)}),
+        ({"config": _Namespace(scale=1.0)}, {"config": _Namespace(scale=2.0)}),
+        ({"table": _with_scale(torch.tensor([1.0]), 1.0)}, {"table": _with_scale(torch.tensor([1.0]), 2.0)}),
+        ({"tables": [_with_scale(torch.tensor([1.0]), 1.0)]}, {"tables": [_with_scale(torch.tensor([1.0]), 2.0)]}),
+        ({"weights": _with_scale(_Path("/models/a"), 1.0)}, {"weights": _with_scale(_Path("/models/a"), 2.0)}),
+        ({"table": torch.tensor([1.0]).as_subclass(_Gain)}, {"table": torch.tensor([1.0]).as_subclass(_Bias)}),
+        ({"table": _with_tags(torch.tensor([1.0]))}, {"table": _with_tags(torch.tensor([2.0]))}),
+        ({"tables": [_with_tags(torch.tensor([1.0]))]}, {"tables": [_with_tags(torch.tensor([2.0]))]}),
+        ({"tables": [_holding_itself(torch.tensor([1.0]))]}, {"tables": [_holding_itself(torch.tensor([2.0]))]}),
+        ({"weights": _with_tags(_Path("/models/a"))}, {"weights": _with_tags(_Path("/models/b"))}),
+        ({"point": namedtuple("Point", "scale offset")(1, 3)}, {"point": namedtuple("Point", "offset scale")(1, 3)}),
+        ({"scales": {"class": "OrderedDict", "items": {"default": 1.0}}}, {"scales": OrderedDict(default=1.0)}),
+        ({"feature": _Feature(2)}, {"feature": _Feature(4)}),
+        ({"gains": _SortedKeys(b=3.0, a=1.0)}, {"gains": _SortedKeys(a=3.0, b=1.0)}),
+        ({"settings": _settings_from("provider_a")}, {"settings": _settings_from("provider_b")}),
+        ({"tags": _tagged_with_an_object(scale=1.0)}, {"tags": _tagged_with_an_object(scale=3.0)}),
+        (_tensor_and_settings_that_hold_each_other(1.0), _tensor_and_settings_that_hold_each_other(3.0)),
+        (
+            {"scales": _with_scale(_Scales(weight=1.0), object())},
+            {"scales": _with_scale(_Scales(weight=9.0), object())},
+        ),
+        ({"scales": _with_scale(_Scales(default=1.0), 1.0)}, {"scales": _with_scale(_Scales(default=1.0), 2.0)}),
+        ({"gain": np.longdouble("nan")}, {"gain": -np.longdouble("nan")}),
+    ],
+    ids=[
+        "deep-tuple",
+        "list",
+        "complex",
+        "numpy-scalar",
+        "dict",
+        "enum",
+        "path",
+        "diffusers-config",
+        "config-object",
+        "nested-config-object",
+        "numpy-array",
+        "numpy-array-in-a-dict",
+        "string-like-an-array",
+        "diffusers-config-with-an-array",
+        "transformers-config-tuple",
+        "list-of-tensors",
+        "dict-of-a-tensor",
+        "dict-subclass",
+        "numpy-array-subclass",
+        "dict-with-a-named-tuple-key",
+        "numpy-array-subclass-with-an-array-attribute",
+        "config-object-with-a-class-attribute",
+        "simple-namespace",
+        "simple-namespace-subclass",
+        "tensor-attribute-with-an-attribute",
+        "tensor-with-an-attribute-in-a-list",
+        "path-subclass-with-an-attribute",
+        "tensor-subclass",
+        "tensor-attribute-with-a-set",
+        "tensor-with-a-set-in-a-list",
+        "tensor-that-holds-itself-in-a-list",
+        "path-subclass-with-a-set",
+        "named-tuple-with-other-field-names",
+        "dict-like-the-view-of-a-dict-subclass",
+        "flag-without-a-name",
+        "dict-subclass-that-sorts-its-keys",
+        "class-of-the-same-name-from-another-module",
+        "list-subclass-with-an-object-attribute",
+        "settings-held-by-a-tensor-that-they-hold",
+        "dict-subclass-with-an-attribute-without-a-fingerprint",
+        "dict-subclass-with-an-attribute",
+        "longdouble-nan-of-another-sign",
+    ],
+)
+def test_a_later_module_with_other_attribute_values_tunes_again(first, second):
+    def scaled(attributes):
+        module = Scaled()
+        for name, value in attributes.items():
+            setattr(module, name, value)
+        return module
+
+    OnlineTunedModule(scaled(first), "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(scaled(second), "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+class _ListWithAddress(list):
+    __repr__ = object.__repr__
+
+
+def _dict_of_an_object():
+    return {"helper": object()}
+
+
+def _logger():
+    return logging.getLogger("tests.scaled")
+
+
+class _Pair(tuple):
+    _fields = ("first",)
+
+
+def _tuple_with_other_fields():
+    return _Pair((1.0, 2.0))
+
+
+def _dict_with_a_named_tuple_key():
+    return {_Point(2, 3): 1.0}
+
+
+def _mode_with_an_object():
+    class _ObjectMode(enum.Enum):
+        BASE = object()
+
+    return _ObjectMode.BASE
+
+
+def _config_with_the_text_of_the_marker():
+    return _TransformersConfig(note="attributes without a fingerprint")
+
+
+def _dict_with_a_key_like_an_enum():
+    return {_Mode.SUM: 2, f"enum({_Mode.__module__}.{_Mode.__qualname__}.SUM)": 3}
+
+
+def _tree():
+    root = _Config(children=[])
+    root.children.append(_Config(parent=root))
+    return root
+
+
+@pytest.mark.parametrize(
+    "helper",
+    [
+        object,
+        _ListWithAddress,
+        _dict_of_an_object,
+        _logger,
+        _tree,
+        _dict_with_a_named_tuple_key,
+        _tuple_with_other_fields,
+        _mode_with_an_object,
+        _config_with_the_text_of_the_marker,
+        _dict_with_a_key_like_an_enum,
+    ],
+    ids=[
+        "object",
+        "list-subclass",
+        "dict-of-an-object",
+        "logger",
+        "object-that-contains-itself",
+        "dict-with-a-named-tuple-key",
+        "tuple-whose-fields-do-not-match-its-items",
+        "enum-with-an-object-value",
+        "transformers-config-with-the-text-of-the-marker",
+        "dict-with-a-string-key-like-an-enum-key",
+    ],
+)
+def test_a_later_module_with_the_same_settings_and_another_object_attribute_restores_the_selection(helper):
+    first = Scaled()
+    first.helper = helper()
+    OnlineTunedModule(first, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    later = Scaled()
+    later.helper = helper()
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(later, "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+class _History(deque):
+    pass
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        torch.relu,
+        _History([1.0]),
+        np.array([1.0, "a"], dtype=object).view(_Table),
+        _table([1.0], tags={"a"}),
+        {_with_tags(_Path("/models/a")): 1.0},
+        defaultdict(float, scale=1.0),
+    ],
+    ids=[
+        "callable",
+        "subclass-of-a-built-in-type-with-its-own-state",
+        "numpy-array-subclass-of-objects",
+        "numpy-array-subclass-with-a-set",
+        "dict-with-a-path-key-with-a-set",
+        "defaultdict",
+    ],
+)
+@pytest.mark.parametrize(
+    "config",
+    [
+        _TransformersConfig,
+        GenerationConfig,
+        lambda **entries: SimpleNamespace(generation=GenerationConfig(**entries)),
+        _tagged_with_a_generation_config,
+    ],
+    ids=["config", "generation-config", "generation-config-in-a-namespace", "generation-config-of-a-list-subclass"],
+)
+def test_a_module_with_a_transformers_config_that_holds_a_value_without_a_fingerprint_is_tuned_and_not_published(
+    tmp_path, entry, config
+):
+    module = Scaled()
+    module.config = config(entry=entry)
+    online = OnlineTunedModule(module, "scaled", strategy=sleep_strategy())
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert (len(online.backends), list((tmp_path / "scaled").glob("*/*/selected_backend.txt"))) == (1, [])
+
+
+def test_a_later_module_with_a_config_from_another_directory_restores_the_selection():
+    first = Scaled()
+    first.name_or_path = "hub/unet"
+    first._internal_dict = _FrozenDict(
+        _name_or_path="hub/unet", _use_default_values=["a", "b"], block_out_channels=(320, 640)
+    )
+    first.config = _TransformersConfig(_name_or_path="hub/unet", hidden_size=8)
+    first.generation_config = GenerationConfig(_original_object_hash=1, max_length=8)
+    OnlineTunedModule(first, "scaled", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    later = Scaled()
+    later.name_or_path = "/models/unet"
+    later._internal_dict = _FrozenDict(
+        _name_or_path="/models/unet", _use_default_values=["b", "a"], block_out_channels=[320, 640]
+    )
+    later.config = _TransformersConfig(_name_or_path="/models/unet", hidden_size=8)
+    later.generation_config = GenerationConfig(_original_object_hash=2, max_length=8)
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(later, "scaled", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
 
 
 def test_a_later_module_in_another_environment_tunes_again(monkeypatch):
