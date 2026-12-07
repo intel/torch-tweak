@@ -30,6 +30,7 @@ from torch_tweak.torch.backend.backend import Backend, BackendConfig, BackendSta
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.utils.compile import shared_process_compile
+from torch_tweak.torch.utils.device import get_device
 from torch_tweak.torch.utils.module import offload
 from torch_tweak.utils.trace import annotate
 
@@ -310,6 +311,11 @@ class TorchAOBackend(Backend):
         """Deactivates backend and frees the quantized copy of the weights without a garbage collection."""
         _release_tensors(self._quant_module)
         self._quant_module = None
+
+    def _move_from(self, tuning_device: torch.device):
+        """Compiles on the first call instead of with the samples of the checkpoint, when they are on another device."""
+        if tuning_device != get_device(self._device):
+            self._data = []
 
     def _deploy(self):
         """Deploys the backend."""
