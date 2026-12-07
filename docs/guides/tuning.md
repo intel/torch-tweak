@@ -118,7 +118,11 @@ tt.tune(
 #### Tuning Parameters
 
 - **func**: The wrapped callable (model or pipeline)
-- **dataset**: Dataset for tuning. It can be a list of samples, `torch.utils.data.Dataset`, `DataLoaderFactory`,  `Tensor` or sequence of tensors, dictionaries, strings
+- **dataset**: Dataset for tuning. It can be a list of samples, `torch.utils.data.Dataset`, `DataLoaderFactory`,  `Tensor` or sequence of tensors, dictionaries, strings.
+  A sample of a call with keyword arguments is a pair `(args, kwargs)`, where `args` is a tuple or list.
+  All samples of a batch have the same number of positional arguments and the same keywords.
+  A sample holds one row without the batch axis, and the default collator adds that axis.
+  For `(args, kwargs)` samples that already carry it, pass `DataLoaderFactory(dataset, collate_fn=lambda batch: batch[0])` and `batch_sizes=[1]`
 - **batch_sizes**: List of batch sizes to tune against. If not specified, values [1, 2] will be used
 - **max_num_batches_per_batch_size**: Maximum number of batches per batch size. If None, all batches will be used
 - **device**: Device to use for tuning. Defaults to "auto", which you can override with `TORCH_TWEAK_DEVICE`.

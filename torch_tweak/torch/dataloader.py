@@ -409,9 +409,10 @@ def default_data_collator(batch: list) -> tuple | list | dict:
     first = batch[0]
 
     # checking for Sample (args, kwargs)
-    if isinstance(first, (list, tuple)):
-        if len(first) == 2 and isinstance(first[1], Mapping):
-            return _list_data_collator([[tensor] for tensor in first[0]]), _map_data_collator([first[1]])
+    if isinstance(first, (list, tuple)) and len(first) == 2 and isinstance(first[1], Mapping):
+        _check_args_kwargs_samples(batch)
+        sample_args, sample_kwargs = zip(*batch, strict=True)
+        return _list_data_collator(sample_args), _map_data_collator(sample_kwargs)
 
     if isinstance(first, torch.Tensor):
         return _list_data_collator([[tensor] for tensor in batch])
@@ -423,6 +424,23 @@ def default_data_collator(batch: list) -> tuple | list | dict:
         return _map_data_collator(batch)
     else:
         raise ValueError(f"Unsupported batch type: {type(first)}")
+
+
+def _check_args_kwargs_samples(batch: list) -> None:
+    """Raises ValueError unless every sample of ``batch`` is ``(args, kwargs)`` with the layout of the first one.
+
+    ``args`` is a tuple or list, ``kwargs`` a mapping.
+    """
+    first_args, first_kwargs = batch[0]
+    for index, sample in enumerate(batch):
+        args, kwargs = sample if isinstance(sample, (list, tuple)) and len(sample) == 2 else (None, None)
+        if not isinstance(args, (list, tuple)) or not isinstance(kwargs, Mapping):
+            raise ValueError(f"Sample {index} of the batch is not (args, kwargs) with args a tuple or list")
+        if len(args) != len(first_args) or set(kwargs) != set(first_kwargs):
+            raise ValueError(
+                f"Sample {index} of the batch has {len(args)} positional arguments and keywords {sorted(kwargs)}, "
+                f"sample 0 has {len(first_args)} and {sorted(first_kwargs)}"
+            )
 
 
 def _list_data_collator(features: list[list]) -> list:
