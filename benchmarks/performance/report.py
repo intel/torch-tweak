@@ -124,7 +124,7 @@ def selected_counts(modules: list[dict[str, Any]]) -> dict[str, int]:
 def describe_counts(counts: dict[str, int]) -> str:
     if len(counts) == 1 and next(iter(counts.values())) == 1:
         return next(iter(counts))
-    return ", ".join(f"{label} {count}" for label, count in counts.items())
+    return ", ".join(f"{label} \u00d7{count}" for label, count in counts.items())
 
 
 def geomean(values: list[float]) -> float:

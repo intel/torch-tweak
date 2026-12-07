@@ -33,7 +33,8 @@ Every number below can be reproduced with the commands in [Reproduce](#reproduce
 ![Speedup of the selected backends on the Arc B580](benchmarks/performance/results/0.5.1/figures/speedup-arc-b580.svg)
 
 *Figure 1. Speedup of the backends that `tweak` selected over the same model in eager PyTorch, one chart per GPU.
-Each bar names the backends that run the selected cut, with the number of modules each runs, and the cut depth when it is deeper than the whole model.
+Each bar names the backends that run the selected cut and the cut depth when it is deeper than the whole model.
+`Eager ×6` means that eager PyTorch runs six modules of the cut; a backend without a count runs the whole cut.
 End-to-end latency of one batch, median of 10 runs.
 The cases that failed are left out; the table lists them.*
 
@@ -42,7 +43,7 @@ The cases that failed are left out; the table lists them.*
 |---|---|---|---|---|---|
 | [resnet50-b1](#resnet50-b1) | Image classification | 224x224 | 1 | **4.63x**, depth 0: OpenVINO | **4.37x**, depth 0: OpenVINO |
 | [resnet50-b32](#resnet50-b32) | Image classification | 224x224 | 32 | **3.09x**, depth 0: OpenVINO | **3.43x**, depth 0: OpenVINO |
-| [vit-base-b1](#vit-base-b1) | Image classification | 224x224 | 1 | **1.66x**, depth 1: Eager 6, XPU graph 2, Inductor 1 | **1.64x**, depth 0: XPU graph |
+| [vit-base-b1](#vit-base-b1) | Image classification | 224x224 | 1 | **1.66x**, depth 1: Eager ×6, XPU graph ×2, Inductor ×1 | **1.64x**, depth 0: XPU graph |
 | [vit-base-b32](#vit-base-b32) | Image classification | 224x224 | 32 | **1.00x**, left in eager | **1.00x**, left in eager |
 | [convnext-tiny-b32](#convnext-tiny-b32) | Image classification | 224x224 | 32 | **1.21x**, depth 0: Inductor | **1.20x**, depth 0: OpenVINO |
 | [efficientnet-b0-b32](#efficientnet-b0-b32) | Image classification | 224x224 | 32 | **2.77x**, depth 0: OpenVINO | **3.28x**, depth 0: OpenVINO |
@@ -52,21 +53,21 @@ The cases that failed are left out; the table lists them.*
 | [depth-anything-518](#depth-anything-518) | Depth estimation | 518x518 | 1 | **1.37x**, depth 0: XPU graph | **1.29x**, depth 0: XPU graph |
 | [depth-anything-784](#depth-anything-784) | Depth estimation | 784x784 | 1 | **1.03x**, depth 0: Inductor | **1.09x**, depth 0: Inductor |
 | [bert-base-s128](#bert-base-s128) | Text encoder | 128 tokens | 8 | **1.26x**, depth 0: XPU graph | **1.24x**, depth 0: XPU graph |
-| [bert-base-s512](#bert-base-s512) | Text encoder | 512 tokens | 8 | **1.08x**, depth 1: OpenVINO 1, Inductor 1, Eager 1 | **1.11x**, depth 1: OpenVINO 1, Inductor 1, XPU graph 1 |
+| [bert-base-s512](#bert-base-s512) | Text encoder | 512 tokens | 8 | **1.08x**, depth 1: OpenVINO ×1, Inductor ×1, Eager ×1 | **1.11x**, depth 1: OpenVINO ×1, Inductor ×1, XPU graph ×1 |
 | [distilbert-s128](#distilbert-s128) | Text encoder | 128 tokens | 32 | **1.08x**, depth 0: Inductor | **1.09x**, depth 0: Inductor |
-| [e5-large-s512](#e5-large-s512) | Text embedding | 512 tokens | 8 | **1.06x**, depth 1: Inductor 2, Eager 1 | **1.06x**, depth 1: Inductor 2, XPU graph 1 |
+| [e5-large-s512](#e5-large-s512) | Text embedding | 512 tokens | 8 | **1.06x**, depth 1: Inductor ×2, Eager ×1 | **1.06x**, depth 1: Inductor ×2, XPU graph ×1 |
 | [esm2-150m-s256](#esm2-150m-s256) | Protein language model | 256 residues | 8 | failed | failed |
 | [esm2-150m-s1024](#esm2-150m-s1024) | Protein language model | 1024 residues | 2 | failed | failed |
 | [wav2vec2-5s](#wav2vec2-5s) | Speech recognition | 5 s audio | 1 | **1.07x**, depth 0: XPU graph | **1.27x**, depth 0: Inductor |
-| [wav2vec2-20s](#wav2vec2-20s) | Speech recognition | 20 s audio | 1 | **1.15x**, depth 2: Eager 2, Inductor 1, OpenVINO 1, XPU graph 1 | failed |
+| [wav2vec2-20s](#wav2vec2-20s) | Speech recognition | 20 s audio | 1 | **1.15x**, depth 2: Eager ×2, Inductor ×1, OpenVINO ×1, XPU graph ×1 | failed |
 | [whisper-small-encoder](#whisper-small-encoder) | Speech encoder | 30 s log-mel | 4 | **1.30x**, depth 0: OpenVINO | **1.29x**, depth 0: OpenVINO |
-| [sd15-512](#sd15-512) | Text to image | 512x512, 20 steps | 1 | **1.22x**, depth 0: OpenVINO 2, XPU graph 2, Inductor 1 | **1.27x**, depth 0: OpenVINO 2, XPU graph 2, Inductor 1 (`max_depth=2`) |
-| [sd15-768](#sd15-768) | Text to image | 768x768, 20 steps | 1 | **1.13x**, depth 0: OpenVINO 2, XPU graph 2, Inductor 1 | **1.12x**, depth 0: OpenVINO 2, XPU graph 2, Inductor 1 (`max_depth=2`) |
-| [sdxl-1024](#sdxl-1024) | Text to image | 1024x1024, 20 steps | 1 | **1.08x**, depth 0: untuned 2, XPU graph 2, OpenVINO 1 | failed |
+| [sd15-512](#sd15-512) | Text to image | 512x512, 20 steps | 1 | **1.22x**, depth 0: OpenVINO ×2, XPU graph ×2, Inductor ×1 | **1.27x**, depth 0: OpenVINO ×2, XPU graph ×2, Inductor ×1 (`max_depth=2`) |
+| [sd15-768](#sd15-768) | Text to image | 768x768, 20 steps | 1 | **1.13x**, depth 0: OpenVINO ×2, XPU graph ×2, Inductor ×1 | **1.12x**, depth 0: OpenVINO ×2, XPU graph ×2, Inductor ×1 (`max_depth=2`) |
+| [sdxl-1024](#sdxl-1024) | Text to image | 1024x1024, 20 steps | 1 | **1.08x**, depth 0: untuned ×2, XPU graph ×2, OpenVINO ×1 | failed |
 | **Geometric mean** |  |  |  | **1.48x** over 21 cases | **1.63x** over 19 cases |
 <!-- END summary -->
 
-Each cell gives the speedup, the cut depth that `tweak` selected, and the backends that run the modules of that cut.
+Each cell gives the speedup, the cut depth that `tweak` selected, and the backends that run the modules of that cut, with the number of modules of each.
 "Left in eager" means no depth beat eager PyTorch by more than 3%.
 The geometric means cover different case sets, because each GPU failed on different cases.
 Over the 19 cases that ran on both GPUs, the means are 1.52x on the B70 and 1.63x on the B580.

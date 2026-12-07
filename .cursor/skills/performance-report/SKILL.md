@@ -133,6 +133,8 @@ The full message of a backend error is in its build log under `~/.cache/torch_tw
 
 `report.py` draws one speedup figure per GPU, `speedup-<gpu>.svg`, and leaves out the cases that failed on that GPU.
 Each bar carries the speedup and the backends of the selected cut, and the depth when the cut is deeper than 0.
+A backend that runs several modules of the cut carries their count, `Eager ×6`; a cut of one module shows the backend alone.
+The Summary table uses the same notation.
 Link one figure per GPU in the Summary of `PERFORMANCE.md`.
 
 `report.py` overwrites only the text between `<!-- BEGIN name -->` and `<!-- END name -->`.
