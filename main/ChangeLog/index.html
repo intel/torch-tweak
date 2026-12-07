@@ -2208,10 +2208,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#unreleased" class="md-nav__link">
+  <a href="#051" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Unreleased
+        0.5.1
       
     </span>
   </a>
@@ -2462,10 +2462,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#unreleased" class="md-nav__link">
+  <a href="#051" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Unreleased
+        0.5.1
       
     </span>
   </a>
@@ -2531,10 +2531,16 @@ SPDX-License-Identifier: Apache-2.0
 -->
 
 <h1 id="changelog">Changelog</h1>
-<h2 id="unreleased">Unreleased</h2>
+<h2 id="051">0.5.1</h2>
 <p><strong>Features</strong>:
 - feat: <code>register_decomposition</code> replaces a custom operator that OVC cannot convert
   with operators that it converts, so <code>OpenVINOBackend</code> builds modules that call it</p>
+<p><strong>Fixes</strong>:
+- fix(module): <code>OnlineTunedModule</code> keeps the host's <code>torch.compile</code> state and no longer runs
+  <code>gc.collect()</code> while it tunes, switches shapes or resets. Before, inside a host such as ComfyUI
+  it broke the host's model unloading and recompiled every other compiled model in the process (#140)
+- fix(openvino): <code>OpenVINOBackend</code> exports a forward that takes <code>*args</code>,
+  e.g. <code>forward(x, *args, mask=None)</code>. <code>torch.export</code> rejected its <code>dynamic_shapes</code> (#132)</p>
 <h2 id="050">0.5.0</h2>
 <p><strong>Breaking changes</strong>:
 - feat: a module without a strategy is tuned with <code>tt.default_strategy(device)</code>.
