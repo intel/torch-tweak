@@ -124,8 +124,16 @@ The full message of a backend error is in its build log under `~/.cache/torch_tw
 4. Write the prose outside the generated blocks: the abstract, the observations, the build commit, and the limitations.
    Every claim cites a number in the tables.
    Keep the sentence "Performance varies by use, configuration and other factors."
+   Credit the speedup to the backends, not to Torch Tweak.
+   Torch Tweak measures the backends and selects one; the code of the backend makes the model faster.
+   Write "the backends that `tweak` selects run the model 1.5x faster", not "`tweak` makes the model 1.5x faster".
+   Name the backend next to a speedup quoted in the prose.
 5. Open the Markdown preview and the SVG files.
    Check that every figure renders and that no table is cut.
+
+`report.py` draws one speedup figure per GPU, `speedup-<gpu>.svg`, and leaves out the cases that failed on that GPU.
+Each bar carries the speedup and the backends of the selected cut, and the depth when the cut is deeper than 0.
+Link one figure per GPU in the Summary of `PERFORMANCE.md`.
 
 `report.py` overwrites only the text between `<!-- BEGIN name -->` and `<!-- END name -->`.
 A new release replaces the report.

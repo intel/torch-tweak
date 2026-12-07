@@ -159,29 +159,40 @@ def _save(fig: Any, output: Path, **kwargs: Any) -> None:
     output.write_text("\n".join(line.rstrip() for line in lines) + "\n", encoding="utf-8")
 
 
-def figure_speedup(runs: dict[str, list[Run]], output: Path) -> None:
-    names = case_names(runs)
-    gpus = list(runs)
-    height = 0.8 / len(gpus)
-    fig, ax = plt.subplots(figsize=(7.5, 0.32 * len(names) + 1.2))
-    for index, gpu in enumerate(gpus):
-        cases = [find(runs, gpu, name) for name in names]
-        values = [run.speedup if run else None for run in cases]
-        positions = [row + index * height for row in range(len(names))]
-        bars = ax.barh(
-            positions, [v or 0 for v in values], height=height, color=COLORS[index], label=gpu, edgecolor="none"
+def speedup_figure_name(gpu: str) -> str:
+    """'Arc Pro B70' -> 'speedup-arc-pro-b70.svg'."""
+    return f"speedup-{gpu.lower().replace(' ', '-')}.svg"
+
+
+def selection(run: Run) -> str:
+    """The backends that run the selected cut, preceded by its depth when the cut is deeper than the whole model."""
+    depth = run.result["best_depth"]
+    if depth is None:
+        return "left in eager"
+    backends = describe_counts(selected_counts(run.cut_modules(depth)))
+    return backends if depth == 0 else f"depth {depth}: {backends}"
+
+
+def figure_speedup(runs: list[Run], gpu: str, color: str, output: Path) -> None:
+    """One bar per case that `tweak` finished on `gpu`, labeled with the speedup and the selected backends."""
+    tuned = [run for run in runs if run.result]
+    fig, ax = plt.subplots(figsize=(7.5, 0.28 * len(tuned) + 1.0))
+    bars = ax.barh(range(len(tuned)), [run.speedup for run in tuned], height=0.7, color=color, edgecolor="none")
+    for bar, run in zip(bars, tuned, strict=True):
+        ax.text(
+            bar.get_width() + 0.05,
+            bar.get_y() + bar.get_height() / 2,
+            f"{run.speedup:.2f}x  {selection(run)}",
+            va="center",
+            fontsize=7,
         )
-        for bar, value, run in zip(bars, values, cases, strict=True):
-            text = f"{value:.2f}x" if value else ("failed" if run else "not run")
-            ax.text(bar.get_width() + 0.05, bar.get_y() + bar.get_height() / 2, text, va="center", fontsize=7)
     ax.axvline(1.0, color="black", linewidth=0.8, linestyle="--")
-    ax.set_yticks([row + height * (len(gpus) - 1) / 2 for row in range(len(names))], names)
+    ax.set_yticks(range(len(tuned)), [run.case["name"] for run in tuned])
     ax.invert_yaxis()
-    ax.set_xlabel("Speedup of tweak over eager PyTorch (higher is better, dashed line = 1x)")
-    ax.legend(loc="lower right", frameon=False)
-    ax.set_xlim(0, max(run.speedup or 1 for gpu_runs in runs.values() for run in gpu_runs) * 1.15)
-    fig.tight_layout()
-    _save(fig, output)
+    ax.set_title(gpu, fontsize=9)
+    ax.set_xlabel("Speedup of the selected backends over eager PyTorch (higher is better, dashed line = 1x)")
+    ax.set_xlim(0, max(run.speedup for run in tuned) * 1.15)
+    _save(fig, output, bbox_inches="tight")
 
 
 def _heatmap(
@@ -514,7 +525,8 @@ def main() -> None:
     runs = load(args.results)
     figures = args.results / "figures"
     figures.mkdir(exist_ok=True)
-    figure_speedup(runs, figures / "speedup.svg")
+    for index, (gpu, gpu_runs) in enumerate(runs.items()):
+        figure_speedup(gpu_runs, gpu, COLORS[index], figures / speedup_figure_name(gpu))
     figure_backends(runs, figures / "backends.svg")
     figure_depths(runs, figures / "depths.svg")
 

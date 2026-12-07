@@ -9,14 +9,16 @@ Torch Tweak 0.5.1 on 23 cases, on two Intel GPUs: the Arc Pro B70 and the Arc B5
 The cases cover 15 models across image classification, segmentation, depth estimation, text and protein encoders, speech, and text-to-image generation.
 Each runs at one or two input sizes.
 
-One call to `tweak` makes these models 1.48x faster on the Arc Pro B70 and 1.63x faster on the Arc B580, as a geometric mean over the cases it could tune.
-Small convolutional networks gain the most: ResNet-50 at batch size 1 runs 4.6x faster on the B70 and MobileNetV3 8.5x faster on the B580.
+The speedups come from the backends: XPU graph capture, Torch Inductor, and OpenVINO.
+Torch Tweak measures them on each model, with one call to `tweak`, and keeps the fastest one whose output matches eager PyTorch.
+The backends it selects run these models 1.48x faster than eager PyTorch on the Arc Pro B70 and 1.63x faster on the Arc B580, as a geometric mean over the cases it could tune.
+Small convolutional networks gain the most: ResNet-50 at batch size 1 runs 4.6x faster in OpenVINO on the B70, and MobileNetV3 8.5x faster in OpenVINO on the B580.
 Large transformers at large batch sizes gain little: ViT-Base at batch size 32 stays in eager PyTorch, because no backend beats it.
 
 No backend wins everywhere.
 On the whole model, XPU graph capture is fastest in 8 cases on the B70, Torch Inductor and OpenVINO in 4 each, and eager PyTorch in 2.
 The same model can pick a different backend on the other GPU.
-`tweak` measures them all and keeps the fastest, so a backend that is 6x slower than eager on one model costs tuning time, not speed.
+A backend that is 6x slower than eager on one model therefore costs tuning time, not speed.
 
 Torch Tweak 0.5.1 cannot tune 2 cases on the B70 and 4 on the B580.
 [Where backends fail](#where-backends-fail) lists every failure.
@@ -26,10 +28,14 @@ Every number below can be reproduced with the commands in [Reproduce](#reproduce
 
 ## Summary
 
-![Speedup of tweak over eager PyTorch](benchmarks/performance/results/0.5.1/figures/speedup.svg)
+![Speedup of the selected backends on the Arc Pro B70](benchmarks/performance/results/0.5.1/figures/speedup-arc-pro-b70.svg)
 
-*Figure 1. Speedup of the model returned by `tweak` over the same model in eager PyTorch.
-End-to-end latency of one batch, median of 10 runs.*
+![Speedup of the selected backends on the Arc B580](benchmarks/performance/results/0.5.1/figures/speedup-arc-b580.svg)
+
+*Figure 1. Speedup of the backends that `tweak` selected over the same model in eager PyTorch, one chart per GPU.
+Each bar names the backends that run the selected cut, with the number of modules each runs, and the cut depth when it is deeper than the whole model.
+End-to-end latency of one batch, median of 10 runs.
+The cases that failed are left out; the table lists them.*
 
 <!-- BEGIN summary -->
 | Case | Task | Input | Batch | Arc Pro B70 | Arc B580 |

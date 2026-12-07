@@ -36,8 +36,8 @@ The toolkit tunes PyTorch models and pipelines through one Python API. Five back
 The guides under [`docs/learn/`](docs/learn/overview.md) are the maintained documentation.
 This page is the landing summary. The same file is the PyPI long description.
 
-**Performance**: on 23 vision, text, speech, and image generation cases, Torch Tweak 0.5.1 makes models
-1.48x faster on an Intel Arc Pro B70 and 1.63x faster on an Intel Arc B580, up to 8.5x.
+**Performance**: on 23 vision, text, speech, and image generation cases, the backends that Torch Tweak 0.5.1 selects
+run models 1.48x faster than eager PyTorch on an Intel Arc Pro B70 and 1.63x faster on an Intel Arc B580, up to 8.5x.
 The means are geometric, over the cases it tunes.
 See [PERFORMANCE.md](PERFORMANCE.md) for every model, every backend, and the commands to reproduce.
 
