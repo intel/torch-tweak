@@ -19,6 +19,7 @@ from torch_tweak.torch.checkpoint.storage import Storage
 from torch_tweak.torch.checkpoint.torch_checkpoint import TorchCheckpoint
 from torch_tweak.torch.config import AUTO_DEVICE, DEFAULT_DEVICE, torch_tweak_cache_dir
 from torch_tweak.torch.dataloader import DataLoaderFactory, DatasetLike, samples_generator
+from torch_tweak.torch.module.private_dir import release_process_dirs
 from torch_tweak.torch.module.tensor_spec import InfoLevel
 from torch_tweak.torch.module.tunable_module import ModuleState, TunableModule
 from torch_tweak.torch.module_registry import MODULE_REGISTRY
@@ -248,5 +249,8 @@ def remove_cache_dir():
     """Remove the cache directory."""
     cache_dir = torch_tweak_cache_dir()
     if cache_dir.exists():
+        if cache_dir.is_symlink():
+            raise OSError(f"Cannot remove the cache directory {cache_dir}: it is a symbolic link")
+        release_process_dirs(cache_dir)
         shutil.rmtree(cache_dir)
         logger.info("🧹 Cleared cache directory: %s", cache_dir)

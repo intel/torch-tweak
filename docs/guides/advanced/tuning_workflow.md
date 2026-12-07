@@ -382,7 +382,7 @@ Next, you can see the Highest Throughput Strategy builds backends one by one:
 ```text
 2026-02-04 13:32:38,343 - INFO -   num samples: 1
 2026-02-04 13:32:38,343 - INFO -   device: xpu:0
-2026-02-04 13:32:38,343 - INFO -   cache_dir: /home/pbazan/.cache/torch_tweak/example-resnet50/0
+2026-02-04 13:32:38,343 - INFO -   cache_dir: /home/pbazan/.cache/torch_tweak/tunable-modules/private-u7d2m0qe/example-resnet50-h1v8n4sd/0
 2026-02-04 13:32:38,343 - INFO -   strategy:
 2026-02-04 13:32:38,343 - INFO -     name: Highest Throughput Strategy
 2026-02-04 13:32:38,343 - INFO -     description: evaluate all backends, return backend with highest throughput

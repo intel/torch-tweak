@@ -5,6 +5,7 @@
 """Torch Tweak tunable module."""
 
 import gc
+import os
 from collections import OrderedDict
 from enum import Enum
 from logging import getLogger
@@ -19,6 +20,7 @@ from torch_tweak.torch.config import config as global_config
 from torch_tweak.torch.config import torch_tweak_cache_dir
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.passthrough_module import PassthroughModule
+from torch_tweak.torch.module.private_dir import create_module_dir
 from torch_tweak.torch.module.recording_module import RecordingModule
 from torch_tweak.torch.module.sample_metadata import SampleMetadata
 from torch_tweak.torch.module.tuned_module import TunedModule
@@ -32,6 +34,8 @@ from torch_tweak.utils.permissions import secure_mkdir
 from torch_tweak.utils.system_monitor import SystemMonitor
 
 logger = getLogger(__name__)
+
+TUNABLE_MODULES_DIR = "tunable-modules"
 
 
 class ModuleState(Enum):
@@ -100,6 +104,8 @@ class TunableModule(wrapt.CallableObjectProxy):
         self._self_state = ModuleState.INIT
         self._self_wrapper = None
         self._self_prev_recording = None
+        self._self_module_dir: Path | None = None
+        self._self_module_dir_pid: int | None = None
 
         self._system_monitor = SystemMonitor()
 
@@ -350,8 +356,22 @@ class TunableModule(wrapt.CallableObjectProxy):
                 recording.cleanup()
 
     def _create_graph_cache_dir(self, graph_spec: GraphSpec) -> Path:
-        """Create a cache directory for the graph."""
-        cache_dir = torch_tweak_cache_dir() / self._self_name / graph_spec.name
+        """Create a cache directory for the graph.
+
+        A backend reads its files from it again on activate and on save, so the directory belongs to this module and
+        lives as long as it does.
+        """
+        root = Path(os.path.realpath(torch_tweak_cache_dir() / TUNABLE_MODULES_DIR))
+        module_dir = self._self_module_dir
+        if (
+            module_dir is None
+            or module_dir.parent.parent != root
+            or not module_dir.is_dir()
+            or self._self_module_dir_pid != os.getpid()
+        ):
+            module_dir = self._self_module_dir = create_module_dir(root, self._self_name, self)
+            self._self_module_dir_pid = os.getpid()
+        cache_dir = module_dir / graph_spec.name
         secure_mkdir(cache_dir)
         return cache_dir
 

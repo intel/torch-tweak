@@ -5,7 +5,9 @@
 """Test for tune function."""
 
 import logging
+import os
 from collections import Counter
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -16,6 +18,7 @@ from tests.toy_backends import SleepBackend
 from tests.utilities.helpers import requires_xpu
 from torch_tweak.torch import tuning
 from torch_tweak.torch.dataloader import DataLoaderFactory
+from torch_tweak.torch.module.private_dir import PRIVATE_DIR_LOCK, create_module_dir
 from torch_tweak.torch.module.tunable_module import ModuleState, TunableModule
 from torch_tweak.torch.module_registry import MODULE_REGISTRY
 from torch_tweak.torch.tune_strategy import OneBackendStrategy
@@ -297,3 +300,29 @@ def test_failed_reactivation_lets_the_next_module_tune(torch_device):
     assert failing.state == ModuleState.PASSTHROUGH
     assert later.state == ModuleState.TUNED
     torch.testing.assert_close(later(sample), eager, rtol=1e-4, atol=1e-5)
+
+
+def test_clearing_a_cache_directory_that_is_a_symlink_keeps_the_modules_it_holds(tmp_path, monkeypatch):
+    target = tmp_path / "cache"
+    (tmp_path / "link").symlink_to(target, target_is_directory=True)
+    monkeypatch.setenv("TORCH_TWEAK_CACHE_DIR", str(tmp_path / "link"))
+    owner = Mock()
+    module_dir = create_module_dir(target / "tunable-modules", "linear", owner)
+
+    with pytest.raises(OSError, match="symbolic link"):
+        tuning.remove_cache_dir()
+
+    assert module_dir.is_dir()
+    assert (module_dir.parent / PRIVATE_DIR_LOCK).is_file()
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="needs /proc/self/fd")
+def test_clearing_the_cache_directory_closes_the_lock_of_this_process(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_CACHE_DIR", str(tmp_path / "cache"))
+    open_before = len(os.listdir("/proc/self/fd"))
+    owner = Mock()
+    create_module_dir(tmp_path / "cache" / "tunable-modules", "linear", owner)
+
+    tuning.remove_cache_dir()
+
+    assert len(os.listdir("/proc/self/fd")) == open_before
