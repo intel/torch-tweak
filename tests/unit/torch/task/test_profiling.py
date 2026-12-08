@@ -11,6 +11,7 @@ import pytest
 from tests.toy_models.torch_models import ToyTorchModel
 from torch_tweak.torch import TunableModule
 from torch_tweak.torch.backend import TorchEagerBackend
+from torch_tweak.torch.dataloader import DataLoaderFactory
 from torch_tweak.torch.task.profiling.config import ProfilingConfig
 from torch_tweak.torch.task.profiling.events import ProfilingResultEvent
 from torch_tweak.torch.task.profiling.measuring_stop_strategy import (
@@ -294,6 +295,39 @@ def test_the_warmup_input_is_freed_before_the_measurement():
     profile(lambda x: warmup_inputs.append(weakref.ref(x)), ToyTorchModel().samples(), profile_config)
 
     assert freed_at_measurement == [True]
+
+
+def test_warmup_waits_for_the_device_before_the_next_copy(mocker):
+    order = []
+    mocker.patch(
+        "torch_tweak.torch.task.profiling.profiling.synchronize",
+        side_effect=lambda: order.append("sync"),
+    )
+
+    class RecordingSample:
+        def __deepcopy__(self, _memo):
+            order.append("copy")
+            return RecordingSample()
+
+    class OneMeasurement(MeasuringStrategy):
+        def do_measurement(self, batch_size, _model, _sample, **_kwargs):
+            order.append("measure")
+            return [new_event(batch_size, 5_000_000)]
+
+    profile_config = ProfilingConfig(
+        batch_sizes=[1],
+        measuring_strategy=OneMeasurement(),
+        measurement_stop_strategy=NumStepsMeasuringStopStrategy(num_steps=1),
+        warmup_iterations=2,
+    )
+
+    profile(
+        lambda *_args, **_kwargs: order.append("model"),
+        DataLoaderFactory([RecordingSample()], collate_fn=lambda batch: batch),
+        profile_config,
+    )
+
+    assert order == ["copy", "model", "sync", "copy", "model", "sync", "copy", "measure"]
 
 
 def test_profiling_without_warmup_measures_the_first_call():

@@ -216,8 +216,11 @@ Use the relations a reader needs:
 
 ## Breaking changes
 
-A change that breaks a caller says so in the description and in `ChangeLog.md` with `(breaking)`.
+A change that breaks a caller says so in the description.
 Say what breaks, who is affected, and how to migrate.
+The release writes the changelog line.
+This pull request does not edit `ChangeLog.md` unless the user asked for an entry.
+That entry is one or two lines.
 
 ```
 `inspect` renames `min_depth` to `depth`.

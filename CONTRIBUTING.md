@@ -260,7 +260,8 @@ Use your real name and an email address that matches your Git configuration.
 2. Keep pull requests focused on a single change. Split unrelated changes into
    separate pull requests.
 3. Make sure tests, linters and the license check pass locally.
-4. For new features, update documentation in `docs/`, `ChangeLog.md`, and `README.md`.
+4. For new features, update documentation in `docs/` and `README.md` when the behavior a user sees changes.
+   Leave `ChangeLog.md` for the release. `RELEASE_STEPS.md` says how that section is written.
 5. Open a pull request against `main` with a clear description of the change
    and links to related issues (for example, `Closes #123`), if applicable.
 

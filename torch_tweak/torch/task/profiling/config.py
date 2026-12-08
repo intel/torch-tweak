@@ -34,7 +34,8 @@ class ProfilingConfig:
         measuring_strategy: Strategy to measure the model. Default is ModelExecutionTimeMeasuringStrategy().
         measurement_stop_strategy: Strategy to stop collecting measurements. Default is NumStepsMeasuringStopStrategy(num_steps=10).
         profiling_stop_strategy: Strategy to stop profiling. Default is ThroughputSaturatedProfilingStopStrategy(throughput_cutoff_threshold=0.05).
-        warmup_iterations: Untimed calls before the measurements of every batch size. Default is 5.
+        warmup_iterations: Untimed calls of the model before the measurements of every batch size.
+            The measuring strategy does not see them. Default is 5.
     """
 
     batch_sizes: list[int] | Generator[int, None, None]

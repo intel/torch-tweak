@@ -5,13 +5,6 @@ SPDX-License-Identifier: Apache-2.0
 
 # Changelog
 
-## Unreleased
-
-**Fixes**:
-- fix(task): profiling runs `ProfilingConfig.warmup_iterations` untimed calls, 5 by default,
-  before it measures each batch size. Before, the slow first calls counted toward throughput,
-  and eager on Depth Anything measured up to 15% slower than its steady state
-
 ## 0.5.1
 
 **Features**:

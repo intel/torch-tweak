@@ -23,6 +23,7 @@ from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.task.profiling.config import ProfilingConfig
 from torch_tweak.torch.task.profiling.events import ProfilingResultEvent, get_inference_events
 from torch_tweak.torch.task.profiling.metrics import get_throughput
+from torch_tweak.torch.utils.xpu import synchronize
 
 logger = logging.getLogger(__name__)
 
@@ -152,9 +153,11 @@ def _profile(
 
 
 def _call(model: Callable, sample: tuple[list, dict]) -> None:
-    """Calls `model` with `sample` and keeps no reference to the sample after the call."""
+    """Calls `model` with `sample` and drops the sample after the device finishes."""
     args, kwargs = sample
     model(*args, **kwargs)
+    # The call returns before the device finishes.
+    synchronize()
 
 
 def _run_profiling_batch_size(
