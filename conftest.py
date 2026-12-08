@@ -21,6 +21,15 @@ from torch_tweak.utils.logging import setup_logging
 os.environ.setdefault("EnableLEO", "1")
 
 
+def _available_cpu_count():
+    """The CPUs this process may run on, respecting affinity such as `taskset`."""
+    if hasattr(os, "process_cpu_count"):
+        return os.process_cpu_count() or 1
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
 def pytest_configure():
     """Splits the CPU cores between pytest-xdist workers."""
     worker_count = os.environ.get("PYTEST_XDIST_WORKER_COUNT")
@@ -29,8 +38,7 @@ def pytest_configure():
 
     import torch._inductor.config
 
-    cpu_count = getattr(os, "process_cpu_count", os.cpu_count)() or 1
-    torch.set_num_threads(max(1, cpu_count // int(worker_count)))
+    torch.set_num_threads(max(1, _available_cpu_count() // int(worker_count)))
     torch._inductor.config.compile_threads = 1
 
 
