@@ -5,6 +5,7 @@
 import hashlib
 import itertools
 import json
+import operator
 import os
 import shutil
 import tempfile
@@ -145,8 +146,8 @@ class OnlineTunedModule:
 
     The first call with new shapes runs `module`, then tunes those shapes with `strategy`.
     Later calls with the same shapes run the selected backend.
-    Only the backend of the last call stays active, since an OpenVINO model holds its own copy of the weights.
-    Returning to other shapes activates their backend again, which can recompile it.
+    Only the backends of the last `max_active` shapes stay active, since an OpenVINO model holds its own copy of
+    the weights. Returning to other shapes activates their backend again, which can recompile it.
     Tuning, switching shapes, and `reset` leave the torch.compile state and the garbage collector of the process
     alone, since the process owns other compiled code and may be inside a loop that a collection disturbs.
     A shape whose backend would pass `torch._dynamo.config.accumulated_recompile_limit` compilations of one
@@ -188,6 +189,8 @@ class OnlineTunedModule:
         name: str,
         strategy: TuneStrategy | None = None,
         device: torch.device | None = None,
+        *,
+        max_active: int = 1,
     ):
         """Initializes module.
 
@@ -201,7 +204,13 @@ class OnlineTunedModule:
                 A call that tunes and finds a parameter or buffer moved off `device` raises `ValueError`.
             device: Device to tune and run on. Defaults to the device of the module parameters, or of its
                 buffers when it has no parameters.
+            max_active: How many shapes keep their backend active. Calls that alternate between more shapes than
+                this activate a backend on every switch. Each active OpenVINO backend holds its own copy of the
+                weights. Tuning a new shape deactivates every backend.
         """
+        max_active = operator.index(max_active)
+        if max_active < 1:
+            raise ValueError(f"max_active must be at least 1, got {max_active}")
         self._module = module
         self._name = sanitize_model_name(name)
         self._device = device or get_module_device(module)
@@ -214,7 +223,9 @@ class OnlineTunedModule:
             )
         self._strategy = strategy or borrowed_module_strategy(self._device)
         self._backends: dict[Hashable, Backend] = {}
-        self._active: Backend | None = None
+        self._max_active = max_active
+        # Least recently called shape first.
+        self._active: dict[Hashable, Backend] = {}
         self._failed: set[Hashable] = set()
         self._warned_unkeyed: set[tuple[type, str]] = set()
         self._model_key: str | None = None
@@ -236,16 +247,20 @@ class OnlineTunedModule:
 
         The next call with any shape restores a published selection for the current weights or tunes again.
         The next call that tunes or restores a shape creates a new private directory.
-        An error from deactivating the active backend or from removing the directory is logged and not raised,
+        An error from deactivating an active backend or from removing the directory is logged and not raised,
         so a caller can reset while it handles another exception. The tuned shapes are dropped either way.
         """
         try:
             with keep_process_state():
-                self._deactivate_active()
+                for backend in self._active.values():
+                    try:
+                        backend.deactivate()
+                    except Exception:
+                        logger.warning("Deactivating a backend failed for %s", self._name, exc_info=True)
         except Exception:
-            logger.warning("Deactivating the backend failed for %s", self._name, exc_info=True)
+            logger.warning("Deactivating the backends failed for %s", self._name, exc_info=True)
         finally:
-            self._active = None
+            self._active.clear()
             self._backends.clear()
             self._failed.clear()
             self._model_key = None
@@ -271,15 +286,17 @@ class OnlineTunedModule:
                 self._warned_unkeyed.add(error_kind)
             return self._module(*args, **kwargs)
         if backend is not None:
-            if backend is not self._active:
-                self._deactivate_active()
+            if key in self._active:
+                self._active[key] = self._active.pop(key)
+            else:
+                self._deactivate_active(keep=self._max_active - 1)
                 try:
                     backend.activate()
                 except Exception:
                     del self._backends[key]
                     self._mark_failed(key, "Activating the backend")
                     return self._module(*args, **kwargs)
-                self._active = backend
+                self._active[key] = backend
             return backend.infer(*args, **kwargs)
         if key in self._failed:
             return self._module(*args, **kwargs)
@@ -300,7 +317,7 @@ class OnlineTunedModule:
         except NoCorrectBackendError:
             self._mark_failed(key, "Every backend")
         else:
-            self._active = self._backends[key] = backend
+            self._active[key] = self._backends[key] = backend
         return output
 
     def _mark_failed(self, key: Hashable, step: str) -> None:
@@ -309,10 +326,12 @@ class OnlineTunedModule:
         )
         self._failed.add(key)
 
-    def _deactivate_active(self) -> None:
-        if self._active is not None:
-            self._active.deactivate()
-            self._active = None
+    def _deactivate_active(self, keep: int = 0) -> None:
+        """Deactivates the least recently called backends until `keep` stay active."""
+        while len(self._active) > keep:
+            oldest = next(iter(self._active))
+            self._active[oldest].deactivate()
+            del self._active[oldest]
 
     def _create_private_dir(self) -> None:
         parent = torch_tweak_cache_dir() / self._name

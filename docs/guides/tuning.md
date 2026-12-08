@@ -241,6 +241,9 @@ with torch.no_grad():
 
 Only the backend of the last call stays active.
 Returning to other shapes activates their backend again, which can recompile it.
+A framework that calls a few shapes in turn, such as the tiles of a tiled upscale, passes `max_active`.
+`OnlineTunedModule(model, name="mlp", max_active=4)` keeps the backends of the last four shapes active.
+Each active OpenVINO backend holds its own copy of the weights on the device.
 Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
 The backends run under `torch.no_grad`, so use `OnlineTunedModule` for inference.
 The module stays on its device and keeps its `forward`.

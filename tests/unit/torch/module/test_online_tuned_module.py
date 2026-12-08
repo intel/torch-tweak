@@ -117,6 +117,66 @@ def test_calling_tuned_shapes_again_activates_their_backend():
     assert [backend.is_active for backend in online.backends.values()] == [True, False]
 
 
+def test_max_active_keeps_the_backends_of_the_last_calls_active():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), max_active=2)
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    online(torch.tensor([[4.0, 5.0]]))
+
+    assert [backend.is_active for backend in online.backends.values()] == [True, True]
+
+
+def test_max_active_deactivates_the_least_recently_called_backend():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), max_active=2)
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0], [9.0, 11.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    online(torch.tensor([[4.0, 5.0]]))
+
+    assert [backend.is_active for backend in online.backends.values()] == [True, True, False]
+
+
+def test_max_active_keeps_a_recalled_backend_active_over_a_later_activated_one():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), max_active=2)
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0], [9.0, 11.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0], [9.0, 11.0]]))
+
+    online(torch.tensor([[4.0, 5.0]]))
+
+    assert [backend.is_active for backend in online.backends.values()] == [True, False, True]
+
+
+def test_max_active_below_one_is_rejected():
+    with pytest.raises(ValueError, match="max_active must be at least 1, got 0"):
+        OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), max_active=0)
+
+
+def test_max_active_that_is_not_an_integer_is_rejected():
+    with pytest.raises(TypeError):
+        OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), max_active=float("nan"))
+
+
+class OnlyIndex:
+    def __index__(self):
+        return 2
+
+
+def test_max_active_that_only_converts_to_an_integer_bounds_the_active_backends():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), max_active=OnlyIndex())
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    result = online(torch.tensor([[1.0, 3.0]]))
+
+    assert torch.equal(result, torch.tensor([[2.0, 6.0]]))
+
+
 def test_reactivated_backend_returns_the_module_output():
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
     online(torch.tensor([[1.0, 3.0]]))
@@ -786,6 +846,36 @@ def test_call_after_reset_with_a_failed_deactivation_restores_the_selection():
     online(torch.tensor([[1.0, 3.0]]))
 
     assert [type(backend) for backend in online.backends.values()] == [DeactivationFailsBackend]
+
+
+def test_backend_that_failed_to_deactivate_is_deactivated_on_the_next_switch():
+    strategy = sleep_strategy([DeactivationFailsBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy, max_active=1)
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    first, second = online.backends.values()
+    second.fails = True
+    with pytest.raises(RuntimeError, match="deactivation failed"):
+        online(torch.tensor([[4.0, 5.0]]))
+    second.fails = False
+
+    online(torch.tensor([[4.0, 5.0]]))
+
+    assert [first.is_active, second.is_active] == [True, False]
+
+
+def test_reset_deactivates_every_backend_after_one_fails():
+    strategy = sleep_strategy([DeactivationFailsBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy, max_active=2)
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    online(torch.tensor([[4.0, 5.0]]))
+    first, second = online.backends.values()
+    second.fails = True
+
+    online.reset()
+
+    assert [first.is_active, second.is_active] == [False, True]
 
 
 def test_reset_in_an_exception_handler_keeps_the_handled_exception():
