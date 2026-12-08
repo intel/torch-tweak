@@ -629,3 +629,11 @@ def test_out_of_memory_while_copying_a_sample_is_not_reported_as_an_autograd_pro
 
     with pytest.raises(torch.OutOfMemoryError):
         _tweak(model, sample)
+
+
+def test_device_error_while_copying_a_sample_is_not_reported_as_an_autograd_problem(mocker, model, sample):
+    copy_module = mocker.patch("torch_tweak.torch.tweaking.copy")
+    copy_module.deepcopy.side_effect = RuntimeError("UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY")
+
+    with pytest.raises(RuntimeError, match=r"^UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY$"):
+        _tweak(model, sample)

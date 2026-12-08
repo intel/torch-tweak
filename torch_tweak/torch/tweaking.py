@@ -13,6 +13,7 @@ from logging import getLogger
 from typing import Any
 
 import torch
+from torch.utils._pytree import tree_leaves
 
 from torch_tweak.torch.config import DEFAULT_DEVICE
 from torch_tweak.torch.dataloader import DataLoaderFactory, DatasetLike, samples_generator
@@ -387,18 +388,17 @@ def _keyed_samples(
     for batch_size, args, kwargs in samples_generator(dataset, batch_sizes, max_num_batches_per_batch_size):
         samples[batch_size, batch_index[batch_size]] = (args, kwargs)
         batch_index[batch_size] += 1
+        if any(isinstance(x, torch.Tensor) and x.grad_fn is not None for x in tree_leaves((args, kwargs))):
+            # `Tensor.__deepcopy__` rejects a tensor that is not a graph leaf.
+            raise RuntimeError(
+                f"Cannot copy a sample: batch size {batch_size} has a tensor that is part of an autograd graph. "
+                "A sample that is part of an autograd graph needs `x.detach()`."
+            )
     return samples
 
 
 def _copy(sample: tuple[list[Any], dict[str, Any]]) -> tuple[list[Any], dict[str, Any]]:
-    try:
-        return copy.deepcopy(sample)
-    except torch.OutOfMemoryError:
-        raise
-    except RuntimeError as e:
-        raise RuntimeError(
-            f"Cannot copy a sample: {e} A sample that is part of an autograd graph needs `x.detach()`."
-        ) from e
+    return copy.deepcopy(sample)
 
 
 def _measure(
