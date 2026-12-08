@@ -2918,7 +2918,7 @@ NOTE: This file has been modified by Intel Corporation.
 -->
 
 <h1 id="inspect-guide">Inspect Guide</h1>
-<p>The <code>inspect</code> function is a powerful tool for analyzing PyTorch models and pipelines. It helps you understand model structure, identify tuneable modules, and gather execution statistics. It can also be a first step to pick modules before tuning. <code>tweak</code> runs it once and tries every depth for you.</p>
+<p>The <code>inspect</code> function is a powerful tool for analyzing PyTorch models and pipelines. It helps you understand model structure, identify tuneable modules, and gather execution statistics. It can also be a first step to pick modules before tuning. <code>tweak</code> runs it once and tries every depth up to <code>max_depth</code> for you.</p>
 <h2 id="overview">Overview</h2>
 <p>Inspection provides:</p>
 <ul>

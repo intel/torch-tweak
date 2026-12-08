@@ -2564,7 +2564,8 @@ It picks the depth at which a model is cut into tuned modules.
 It tunes the model at every depth from <code>min_depth</code> to <code>max_depth</code> and keeps the fastest one.</p>
 <p>A shallow cut gives a backend one large graph.
 A deep cut tunes many small modules separately, and each wrapped call adds overhead.
-The best depth depends on the model, the backends, and the inputs, so <code>tweak</code> measures it.</p>
+The best depth depends on the model, the backends, and the inputs, so <code>tweak</code> measures it.
+<code>max_depth</code> is 2 by default. Pass a larger <code>max_depth</code> to search deeper.</p>
 <p>When you know the depth, <code>inspect</code>, <code>wrap</code>, and <code>tune</code> tune that one cut.
 Tuning one cut takes less time than <code>tweak</code>, see the <a href="../tuning/">Tuning guide</a>.</p>
 <h2 id="basic-usage">Basic Usage</h2>
@@ -2632,7 +2633,7 @@ When different inputs prefer different depths, run <code>tweak</code> separately
 </tr>
 <tr>
 <td><code>max_depth</code></td>
-<td>5</td>
+<td>2</td>
 <td>Deepest depth to try</td>
 </tr>
 <tr>

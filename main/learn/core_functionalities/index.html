@@ -2557,7 +2557,7 @@ NOTE: This file has been modified by Intel Corporation.
 <h1 id="core-functionalities">Core Functionalities</h1>
 <h2 id="tweak">Tweak</h2>
 <p>The <code>tweak</code> function is the main entry point.
-It inspects the model, cuts it at every depth, tunes each cut, and keeps the fastest one.</p>
+It inspects the model, cuts it at every depth up to <code>max_depth</code>, 2 by default, tunes each cut, and keeps the fastest one.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch_tweak.torch</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">tt</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">result</span> <span class="o">=</span> <span class="n">tt</span><span class="o">.</span><span class="n">tweak</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">dataset</span><span class="p">)</span>
