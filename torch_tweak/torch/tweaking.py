@@ -43,7 +43,7 @@ logger = getLogger(__name__)
 
 LOG_FORMAT = "%(asctime)s - %(levelname)s - %(message)s"
 
-DEFAULT_MAX_DEPTH = 5
+DEFAULT_MAX_DEPTH = 2
 DEFAULT_MEASURE_ITERATIONS = 10
 DEFAULT_TIE_TOLERANCE = 0.03
 TIME_BUDGET_ERROR = "time budget used up"

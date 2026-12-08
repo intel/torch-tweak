@@ -30,11 +30,11 @@ def main() -> None:
     with torch.no_grad():
         expected = model(batch)
 
-    plan = tt.tweak(model, sample, batch_sizes=[8], device=device, max_depth=3, dry_run=True)
+    plan = tt.tweak(model, sample, batch_sizes=[8], device=device, dry_run=True)
     for depth in plan.depths:
         print(f"Depth {depth.depth} wraps {len(depth.module_paths)} modules")
 
-    result = tt.tweak(model, sample, batch_sizes=[8], device=device, max_depth=3, time_budget=600)
+    result = tt.tweak(model, sample, batch_sizes=[8], device=device, time_budget=600)
     print(result)
     if result.best_depth is None:
         print("No depth beats the untuned model by more than the tie tolerance.")
