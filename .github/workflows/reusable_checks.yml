@@ -1,6 +1,6 @@
 name: Checks
 
-# Static checks (pre-commit, licenses, docs build, CodeQL), all on one runner.
+# Static checks (pre-commit, Dockerfiles, licenses, docs build, CodeQL), all on one runner.
 # Also tells the caller whether the GPU tests are needed.
 
 on:
@@ -66,6 +66,36 @@ jobs:
           else
             uv run --no-sync pre-commit run --all-files --show-diff-on-failure
           fi
+
+      - name: Scan Dockerfiles
+        id: trivy-dockerfiles
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .github/docker
+          format: json
+          output: ${{ runner.temp }}/trivy-dockerfiles.json
+          exit-code: "0"
+          version: v0.76.2
+
+      - name: Upload Dockerfile scan report
+        if: ${{ always() && steps.trivy-dockerfiles.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-dockerfiles-report
+          path: ${{ runner.temp }}/trivy-dockerfiles.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Fail on high or critical Dockerfile findings
+        if: ${{ !cancelled() && steps.trivy-dockerfiles.outcome == 'success' }}
+        run: |
+          jq '[.Results[]? | .Target as $target | .Misconfigurations[]?
+               | {target: $target, id: .ID, severity: .Severity}
+               | select(.severity == "HIGH" or .severity == "CRITICAL")]' \
+            "$RUNNER_TEMP/trivy-dockerfiles.json" > "$RUNNER_TEMP/trivy-dockerfiles-blocking.json"
+          jq -r '.[] | [.severity, .id, .target] | @tsv' "$RUNNER_TEMP/trivy-dockerfiles-blocking.json"
+          jq -e 'length == 0' "$RUNNER_TEMP/trivy-dockerfiles-blocking.json" > /dev/null
 
       # Rules are relative to the PR base, so there is nothing to check on push.
       - name: Run license checker
