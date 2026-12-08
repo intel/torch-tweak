@@ -151,6 +151,12 @@ def _profile(
         return ProfilingResult(status=status, error=e, throughput_per_batch_size=throughput_per_batch_size)
 
 
+def _call(model: Callable, sample: tuple[list, dict]) -> None:
+    """Calls `model` with `sample` and keeps no reference to the sample after the call."""
+    args, kwargs = sample
+    model(*args, **kwargs)
+
+
 def _run_profiling_batch_size(
     batch_size: int,
     model: Callable,
@@ -162,6 +168,8 @@ def _run_profiling_batch_size(
     entries = []
     measurement_stop_strategy = deepcopy(profiling_config.measurement_stop_strategy)
     try:
+        for _ in range(profiling_config.warmup_iterations):
+            _call(model, deepcopy(sample))
         while True:
             # make call idempotent (no side effects) since model can be stateful like LLM KV cache
             new_entries = profiling_config.measuring_strategy.do_measurement(
