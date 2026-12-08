@@ -172,6 +172,8 @@ class OnlineTunedModule:
     and transformers, as they are after the first call with those shapes.
     `<shapes>` also covers the device type, the strategy and the descriptions of its candidate backends.
     A later process with the same model builds the published backend for those shapes and skips tuning.
+    When that backend does not match the module output of the first call, as the correctness check of `strategy`
+    decides, the process removes the published directory and tunes the shapes again.
     A new instance also removes the private directories of processes that ended without removing them.
     It tells them apart with `flock`, so processes on different hosts share the cache only on a file system
     whose `flock` locks across hosts.
@@ -307,7 +309,7 @@ class OnlineTunedModule:
             output_spec=SampleMetadata.from_outputs(output, strict=True),
         )
         try:
-            backend = self._restore_or_tune(key, graph_spec, sample)
+            backend = self._restore_or_tune(key, graph_spec, sample, output)
         except NoCorrectBackendError:
             self._mark_failed(key, "Every backend")
         else:
@@ -338,14 +340,16 @@ class OnlineTunedModule:
         self._remove_private_dir = weakref.finalize(self, _remove_private_dir, private_dir, lock)
         self._private_dir = private_dir
 
-    def _restore_or_tune(self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict]) -> Backend:
+    def _restore_or_tune(
+        self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict], output: Any
+    ) -> Backend:
         if self._private_dir is None:
             self._create_private_dir()
         graph_dir = self._private_dir / graph_spec.name
         secure_mkdir(graph_dir)
         published = self._published_dir(key)
         if published is not None:
-            backend = self._restore(published, graph_spec, sample, graph_dir)
+            backend = self._restore(published, graph_spec, sample, output, graph_dir)
             if backend is not None:
                 return backend
         backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
@@ -392,8 +396,13 @@ class OnlineTunedModule:
         return torch_tweak_cache_dir() / self._name / model_key / digest
 
     def _restore(
-        self, published: Path, graph_spec: GraphSpec, sample: tuple[tuple, dict], graph_dir: Path
+        self, published: Path, graph_spec: GraphSpec, sample: tuple[tuple, dict], output: Any, graph_dir: Path
     ) -> Backend | None:
+        """Builds the backend published for these shapes, or returns None to tune them again.
+
+        The restored backend must match `output` of the module, since `<model>` does not cover every attribute
+        that `forward` reads. A published OpenVINO IR keeps the `forward` of the process that converted it.
+        """
         selected = published / SELECTED_BACKEND_FILE
         if not selected.exists():
             return None
@@ -416,6 +425,19 @@ class OnlineTunedModule:
                 shutil.rmtree(published, ignore_errors=True)
             return None
         self._raise_if_moved(backend)
+        try:
+            self._strategy.check_correctness(backend, self._name, graph_spec, [sample], [output])
+        except Exception:
+            logger.warning(
+                "%s restored from %s does not match the module, tuning again",
+                backend.describe(),
+                published,
+                exc_info=True,
+            )
+            backend.deactivate()
+            shutil.rmtree(backend_dir, ignore_errors=True)
+            shutil.rmtree(published, ignore_errors=True)
+            return None
         logger.info("Restored %s from %s", backend.describe(), published)
         return backend
 

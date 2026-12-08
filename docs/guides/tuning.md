@@ -258,6 +258,8 @@ An attribute that holds any other value, such as a callable or an object with a 
 A module with a container that holds itself, a dict with a key that holds a tensor or a NaN, or with distinct keys that differ only by identity, or a collection that keeps state outside its items, such as a `defaultdict`, is tuned and not published.
 The digest covers the shapes, the device type, the strategy description and the descriptions of its candidate backends.
 A later process with the same model key and digest builds that backend without tuning.
+It compares that backend with the module output of the first call, and tunes again when the correctness check fails.
+The model key does not cover a plain attribute that `forward` reads, such as a FreeU factor in a diffusers UNet.
 OpenVINO compiles the IR published there instead of converting the module again.
 
 ## Dry Run Mode

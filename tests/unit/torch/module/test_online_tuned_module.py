@@ -1902,3 +1902,43 @@ def test_restore_that_converts_again_leaves_the_published_ir_alone(tmp_path, mon
     OnlineTunedModule(doubling(), "doubling", strategy=converting_strategy())(torch.tensor([[1.0, 3.0]]))
 
     assert published_ir.read_bytes() == b"published"
+
+
+class Scaling(torch.nn.Module):
+    """Doubles, then multiplies by `factor`, a plain attribute that neither the weights nor `repr` show."""
+
+    def __init__(self, factor):
+        super().__init__()
+        self.linear = doubling()
+        self.factor = factor
+
+    def forward(self, x):
+        return self.linear(x) * self.factor
+
+
+def ir_reusing_strategy() -> CountingStrategy:
+    strategy = CountingStrategy(backends=[OpenVINOBackend(OpenVINOBackendConfig(offload_module=False, reuse_ir=True))])
+    strategy.enable_find_max_batch_size(False)
+    return strategy
+
+
+def test_restored_ir_of_another_forward_is_not_served():
+    OnlineTunedModule(Scaling(1.0), "scaling", strategy=ir_reusing_strategy())(torch.tensor([[1.0, 3.0]]))
+    later = OnlineTunedModule(Scaling(3.0), "scaling", strategy=ir_reusing_strategy())
+    later(torch.tensor([[1.0, 3.0]]))
+
+    actual = later(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[24.0, 30.0]]))
+
+
+def test_published_ir_of_another_forward_is_replaced():
+    OnlineTunedModule(Scaling(1.0), "scaling", strategy=ir_reusing_strategy())(torch.tensor([[1.0, 3.0]]))
+    OnlineTunedModule(Scaling(3.0), "scaling", strategy=ir_reusing_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = ir_reusing_strategy()
+    later = OnlineTunedModule(Scaling(3.0), "scaling", strategy=strategy)
+    later(torch.tensor([[1.0, 3.0]]))
+
+    actual = later(torch.tensor([[4.0, 5.0]]))
+
+    assert (strategy.tune_calls, actual.tolist()) == (0, [[24.0, 30.0]])
