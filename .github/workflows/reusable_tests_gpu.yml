@@ -102,7 +102,7 @@ jobs:
         working-directory: torch-tweak
         run: |
           # Uses [tool.pytest.ini_options] testpaths and --doctest-modules from pyproject.toml.
-          uv run coverage run -m pytest -v -m "not functional and not nightly"
+          uv run coverage run -m pytest -v -n auto -m "not functional and not nightly"
 
       - name: Run functional tests
         env:

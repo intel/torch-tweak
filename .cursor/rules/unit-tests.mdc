@@ -276,6 +276,6 @@ A page of arrange in a unit test means the production object asks for too much. 
 Do not cover that with a base class or a god fixture.
 
 ```bash
-uv run pytest -m "not functional and not nightly"
+uv run pytest -n auto -m "not functional and not nightly"
 uv run pytest -m functional
 ```
