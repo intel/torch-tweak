@@ -62,6 +62,46 @@ class NoisyWrongInGraph(nn.Module):
         return y
 
 
+class AlternatingOffset(nn.Module):
+    """Adds `noise` to `offset` on alternate eager calls, and `in_graph` in the recorded graph.
+
+    `parity` picks the eager calls that get `noise`, the odd ones by default.
+    """
+
+    def __init__(self, offset, noise, in_graph, parity=1, dtype=torch.float32):
+        super().__init__()
+        self.parity = parity
+        self.register_buffer("offset", torch.tensor(offset, dtype=dtype))
+        self.register_buffer("noise", torch.tensor(noise, dtype=dtype))
+        self.register_buffer("in_graph", torch.tensor(in_graph, dtype=dtype))
+        self.calls = 0
+
+    def forward(self, x):
+        if torch.xpu.is_current_stream_capturing():
+            return x + self.in_graph
+        self.calls += 1
+        if self.calls % 2 == self.parity:
+            return x + self.offset + self.noise
+        return x + self.offset
+
+
+class NoiseInFloat64(nn.Module):
+    """Adds 0.0008 in float64 on alternate eager calls, and 0.003 in float32 in the recorded graph."""
+
+    def __init__(self, parity):
+        super().__init__()
+        self.parity = parity
+        self.calls = 0
+
+    def forward(self, x):
+        if torch.xpu.is_current_stream_capturing():
+            return x + 0.003
+        self.calls += 1
+        if self.calls % 2 == self.parity:
+            return x.double() + 0.0008
+        return x
+
+
 class TinyConv(nn.Module):
     def __init__(self):
         super().__init__()
@@ -604,6 +644,109 @@ def test_module_that_is_not_deterministic_replays_new_inputs(torch_device, tmp_p
     actual = backend.infer(torch.ones(2, 16, device=torch_device))
 
     torch.testing.assert_close(actual, torch.full((2, 16), 2.0, device=torch_device), rtol=0, atol=1.0)
+
+
+@requires_xpu
+def test_module_with_noise_inside_the_tolerance_replays_new_inputs(torch_device, tmp_path):
+    # Two eager runs pass the float32 tolerance of the replay check, and the replay fails it.
+    module = AlternatingOffset([0.0] * 16, [0.0008] * 16, [0.0025] * 16).to(torch_device).eval()
+    sample = ((torch.zeros(2, 16, device=torch_device),), {})
+    backend = XPUGraphBackend().build(module, static_graph_spec(module, [sample]), [sample], torch_device, tmp_path)
+
+    actual = backend.infer(torch.ones(2, 16, device=torch_device))
+
+    torch.testing.assert_close(actual, torch.full((2, 16), 1.0025, device=torch_device))
+
+
+@requires_xpu
+@pytest.mark.parametrize("parity", [0, 1])
+def test_noise_does_not_hide_a_finite_replay_of_an_infinite_element(parity, torch_device, tmp_path):
+    module = AlternatingOffset([float("inf"), 0.0], [0.0, 0.0008], [5.0, 0.0], parity).to(torch_device).eval()
+    sample = ((torch.zeros(1, 2, device=torch_device),), {})
+    backend = XPUGraphBackend()
+
+    with pytest.raises(RuntimeError, match="differs from eager"):
+        backend.build(module, static_graph_spec(module, [sample]), [sample], torch_device, tmp_path)
+
+
+@requires_xpu
+@pytest.mark.parametrize("parity", [0, 1])
+def test_infinite_noise_does_not_hide_an_error(parity, torch_device, tmp_path):
+    module = AlternatingOffset([0.0, 0.0], [float("inf"), 0.0], [0.0, 100.0], parity).to(torch_device).eval()
+    sample = ((torch.zeros(1, 2, device=torch_device),), {})
+    backend = XPUGraphBackend()
+
+    with pytest.raises(RuntimeError, match="differs from eager"):
+        backend.build(module, static_graph_spec(module, [sample]), [sample], torch_device, tmp_path)
+
+
+@requires_xpu
+@pytest.mark.parametrize("parity", [0, 1])
+def test_infinite_noise_in_some_elements_does_not_hide_an_error_in_the_others(parity, torch_device, tmp_path):
+    noise = [0.5] + [float("inf")] * 15
+    module = AlternatingOffset([1000.0] * 16, noise, [1001.5] * 16, parity).to(torch_device).eval()
+    sample = ((torch.zeros(1, 16, device=torch_device),), {})
+    backend = XPUGraphBackend()
+
+    with pytest.raises(RuntimeError, match="differs from eager"):
+        backend.build(module, static_graph_spec(module, [sample]), [sample], torch_device, tmp_path)
+
+
+@requires_xpu
+@pytest.mark.parametrize("parity", [0, 1])
+def test_noise_whose_mean_overflows_does_not_hide_an_error(parity, torch_device, tmp_path):
+    noise = [1e37] * 40 + [0.0] * 60
+    module = AlternatingOffset([1000.0] * 100, noise, [3e37] * 100, parity).to(torch_device).eval()
+    sample = ((torch.zeros(1, 100, device=torch_device),), {})
+    backend = XPUGraphBackend()
+
+    with pytest.raises(RuntimeError, match="differs from eager"):
+        backend.build(module, static_graph_spec(module, [sample]), [sample], torch_device, tmp_path)
+
+
+@requires_xpu
+@pytest.mark.parametrize("parity", [0, 1])
+def test_noise_that_overflows_does_not_hide_an_error(parity, torch_device, tmp_path):
+    module = AlternatingOffset([0.0, 0.0], [1e37, 0.0], [0.0, 3e38], parity).to(torch_device).eval()
+    sample = ((torch.zeros(1, 2, device=torch_device),), {})
+    backend = XPUGraphBackend()
+
+    with pytest.raises(RuntimeError, match="differs from eager"):
+        backend.build(module, static_graph_spec(module, [sample]), [sample], torch_device, tmp_path)
+
+
+@requires_xpu
+@pytest.mark.parametrize("parity", [0, 1])
+def test_noise_of_another_dtype_does_not_hide_an_error(parity, torch_device, tmp_path):
+    module = NoiseInFloat64(parity).to(torch_device).eval()
+    sample = ((torch.zeros(1, 2, device=torch_device),), {})
+    backend = XPUGraphBackend()
+
+    with pytest.raises(RuntimeError, match="does not match eager|differs from eager"):
+        backend.build(module, static_graph_spec(module, [sample]), [sample], torch_device, tmp_path)
+
+
+@requires_xpu
+@pytest.mark.parametrize("parity", [0, 1])
+def test_noise_in_a_float64_element_does_not_hide_a_flipped_sign(parity, torch_device, tmp_path):
+    offset, noise, in_graph = [1e40, 0.0], [0.0, 0.0008], [-1e40, 0.0]
+    module = AlternatingOffset(offset, noise, in_graph, parity, torch.float64).to(torch_device).eval()
+    sample = ((torch.zeros(1, 2, device=torch_device, dtype=torch.float64),), {})
+    backend = XPUGraphBackend()
+
+    with pytest.raises(RuntimeError, match="differs from eager"):
+        backend.build(module, static_graph_spec(module, [sample]), [sample], torch_device, tmp_path)
+
+
+@requires_xpu
+@pytest.mark.parametrize("parity", [0, 1])
+def test_noise_in_a_large_element_does_not_hide_an_error_in_a_small_one(parity, torch_device, tmp_path):
+    module = AlternatingOffset([10000.0, 0.0], [5.0, 0.0], [10000.0, 13.0], parity).to(torch_device).eval()
+    sample = ((torch.zeros(1, 2, device=torch_device),), {})
+    backend = XPUGraphBackend()
+
+    with pytest.raises(RuntimeError, match="differs from eager"):
+        backend.build(module, static_graph_spec(module, [sample]), [sample], torch_device, tmp_path)
 
 
 @requires_xpu
