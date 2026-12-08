@@ -693,6 +693,27 @@ def test_openvino_backend_returns_an_input_next_to_a_result(tmp_path, torch_devi
     torch.testing.assert_close((passed.cpu(), result.cpu()), (torch.tensor([[3.0, 4.0]]), torch.tensor([[4.0, 5.0]])))
 
 
+class _InputTwiceModel(nn.Module):
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return x, x
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_both_copies_of_an_input_returned_twice(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _InputTwiceModel(),
+        [sample],
+        tmp_path,
+        torch_device,
+    )
+
+    first, second = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close((first.cpu(), second.cpu()), (torch.tensor([[3.0, 4.0]]), torch.tensor([[3.0, 4.0]])))
+
+
 @dataclasses.dataclass
 class _TensorPair:
     a: torch.Tensor
