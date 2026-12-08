@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import copy
-from collections import Counter
+from collections import Counter, UserDict
 
 import pytest
 import torch
@@ -623,6 +623,27 @@ def test_sample_that_is_part_of_an_autograd_graph_is_rejected_with_a_tip(model):
         _tweak(model, sample)
 
 
+def test_autograd_tensor_in_a_user_dict_is_rejected_with_a_tip(model):
+    hidden = nn.Linear(8, 8)(torch.ones(1, 8))
+    dataset = DataLoaderFactory([hidden], collate_fn=lambda batch: UserDict(x=batch[0]))
+
+    with pytest.raises(RuntimeError, match=r"x\.detach\(\)"):
+        _tweak(model, dataset, batch_sizes=[1])
+
+
+class _CopyableTensor(torch.Tensor):
+    def __deepcopy__(self, memo):
+        return self.detach().clone()
+
+
+def test_tensor_subclass_with_its_own_deepcopy_is_tuned(model):
+    sample = nn.Linear(8, 8)(torch.ones(8)).as_subclass(_CopyableTensor)
+
+    result = _tweak(model, sample, max_depth=0)
+
+    assert [depth.error for depth in result.depths] == [None]
+
+
 def test_out_of_memory_while_copying_a_sample_is_not_reported_as_an_autograd_problem(mocker, model, sample):
     copy_module = mocker.patch("torch_tweak.torch.tweaking.copy")
     copy_module.deepcopy.side_effect = torch.OutOfMemoryError("out of memory")
@@ -631,19 +652,9 @@ def test_out_of_memory_while_copying_a_sample_is_not_reported_as_an_autograd_pro
         _tweak(model, sample)
 
 
-def test_device_error_while_copying_a_sample_is_not_reported_as_an_autograd_problem(mocker, model):
-    sample = nn.Linear(8, 8)(torch.ones(8))
+def test_device_error_while_copying_a_sample_is_not_reported_as_an_autograd_problem(mocker, model, sample):
     copy_module = mocker.patch("torch_tweak.torch.tweaking.copy")
     copy_module.deepcopy.side_effect = RuntimeError("UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY")
 
     with pytest.raises(RuntimeError, match=r"^UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY$"):
-        _tweak(model, sample)
-
-
-def test_out_of_memory_while_copying_a_sample_with_autograd_history_keeps_its_type(mocker, model):
-    sample = nn.Linear(8, 8)(torch.ones(8))
-    copy_module = mocker.patch("torch_tweak.torch.tweaking.copy")
-    copy_module.deepcopy.side_effect = torch.OutOfMemoryError("out of memory")
-
-    with pytest.raises(torch.OutOfMemoryError):
         _tweak(model, sample)

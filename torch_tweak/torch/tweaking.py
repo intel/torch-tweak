@@ -393,14 +393,12 @@ def _keyed_samples(
 def _copy(sample: tuple[list[Any], dict[str, Any]]) -> tuple[list[Any], dict[str, Any]]:
     try:
         return copy.deepcopy(sample)
-    except torch.OutOfMemoryError:
-        raise
     except RuntimeError as e:
         # `Tensor.__deepcopy__` raises this error for a tensor with autograd history.
         if "(graph leaves) support the deepcopy protocol" not in str(e):
             raise
         raise RuntimeError(
-            f"Cannot copy a sample: {e} A sample that is part of an autograd graph needs `x.detach()`."
+            "Cannot copy a sample. A sample that is part of an autograd graph needs `x.detach()`."
         ) from e
 
 
