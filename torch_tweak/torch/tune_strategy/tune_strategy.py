@@ -34,6 +34,27 @@ from torch_tweak.utils.permissions import secure_mkdir
 from torch_tweak.utils.system_monitor import SystemMonitor
 from torch_tweak.utils.timer import Timer
 
+# Errors that fail every build of a backend in this process, keyed by the error type name.
+ENVIRONMENT_ERRORS = {
+    "LevelZeroInteropError": "The OpenVINO backend cannot run on XPU in this process.",
+    "TritonMissing": (
+        "The Torch Inductor backend cannot compile in this process. "
+        "Install `triton-xpu`. If a `triton` package is installed too, uninstall both and install `triton-xpu` again."
+    ),
+}
+
+
+def _environment_error(exc: BaseException) -> BaseException | None:
+    """The error in the chain of `exc` that every later build of the backend repeats, if any."""
+    seen: set[int] = set()
+    error: BaseException | None = exc
+    while error is not None and id(error) not in seen:
+        if type(error).__name__ in ENVIRONMENT_ERRORS:
+            return error
+        seen.add(id(error))
+        error = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+    return None
+
 
 class NoCorrectBackendError(RuntimeError):
     """None of the backends of a strategy builds, validates, and activates for the graph.
@@ -57,6 +78,7 @@ class TuneStrategy(ABC):
         self._sink = sink or self._logger.info
         self._enable_correctness_check = True
         self._system_monitor = SystemMonitor()
+        self._reported_environment_errors: set[str] = set()
 
     def tune_dry_run(
         self,
@@ -179,8 +201,10 @@ class TuneStrategy(ABC):
         return self
 
     def clone(self) -> "TuneStrategy":
-        """Clones the tune strategy."""
-        return deepcopy(self)
+        """Clones the tune strategy. The clone warns about environment errors again."""
+        clone = deepcopy(self)
+        clone._reported_environment_errors = set()
+        return clone
 
     def _pre_tune(
         self,
@@ -303,6 +327,13 @@ class TuneStrategy(ABC):
             file.write(traceback.format_exc())
         reason = (str(exc).splitlines() or [""])[0]
         log("❌ backend failed: %s: %s (log file: %s)", type(exc).__name__, reason, log_file, depth=2, sink=self._sink)
+        # The sink often logs at INFO, below the level most frameworks show.
+        error = _environment_error(exc)
+        kind = type(error).__name__
+        if error is not None and kind not in self._reported_environment_errors:
+            self._reported_environment_errors.add(kind)
+            first_line = (str(error).splitlines() or [""])[0]
+            self._logger.warning("%s %s: %s", ENVIRONMENT_ERRORS[kind], kind, first_line)
 
     @property
     def _logger(self) -> logging.Logger:
