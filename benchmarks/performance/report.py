@@ -29,6 +29,7 @@ BACKENDS = {
     "TorchEagerBackend()": "Eager",
 }
 COLORS = ["#0068B5", "#E69F00", "#009E73", "#CC79A7", "#56B4E9"]
+CUT_GAIN_COLOR = "#009E73"
 FAILED_COLOR = "#D9D9D9"
 CASE_ORDER = {case.name: index for index, case in enumerate(CASES)}
 MAX_MODULE_ROWS = 15
@@ -65,6 +66,24 @@ class Run:
         if not self.result:
             return None
         return self.result["baseline_s"] / self.result["tuned_s"]
+
+    @property
+    def single_backend_speedup(self) -> float | None:
+        """Speedup of the fastest single backend on the whole model, or of the selected cut when it is the whole model.
+
+        Depth 0 of a model of one module runs it in the one backend that the strategy selects.
+        Eager PyTorch is one of the backends, so the speedup is at least 1.
+        """
+        if not self.result:
+            return None
+        if not self.result["best_depth"] or self.whole_model() is None:
+            return self.speedup
+        return max(1.0, self.depth_speedups().get(0) or 1.0)
+
+    @property
+    def cut_gain(self) -> float:
+        """The part of the speedup that comes from cutting the model and running its parts in different backends."""
+        return max(0.0, self.speedup - self.single_backend_speedup) if self.result else 0.0
 
     def depth_speedups(self) -> dict[int, float | None]:
         baseline = self.result["baseline_s"]
@@ -173,19 +192,36 @@ def selection(run: Run) -> str:
     return backends if depth == 0 else f"depth {depth}: {backends}"
 
 
+def fmt_total(run: Run, bold: bool = False) -> str:
+    """'1.66x (incl. TT 0.05x)', or '4.63x' when the cut adds nothing to the fastest single backend."""
+    text = f"**{run.speedup:.2f}x**" if bold else f"{run.speedup:.2f}x"
+    return text + (f" (incl. TT {run.cut_gain:.2f}x)" if round(run.cut_gain, 2) > 0 else "")
+
+
 def figure_speedup(runs: list[Run], gpu: str, color: str, output: Path) -> None:
-    """One bar per case that `tweak` finished on `gpu`, labeled with the speedup and the selected backends."""
+    """One bar per case that `tweak` finished on `gpu`, labeled with the speedup and the selected backends.
+
+    The bar ends in `CUT_GAIN_COLOR` for the part of the speedup above the fastest single backend.
+    """
     tuned = [run for run in runs if run.result]
+    rows = range(len(tuned))
     fig, ax = plt.subplots(figsize=(7.5, 0.28 * len(tuned) + 1.0))
-    bars = ax.barh(range(len(tuned)), [run.speedup for run in tuned], height=0.7, color=color, edgecolor="none")
-    for bar, run in zip(bars, tuned, strict=True):
-        ax.text(
-            bar.get_width() + 0.05,
-            bar.get_y() + bar.get_height() / 2,
-            f"{run.speedup:.2f}x  {selection(run)}",
-            va="center",
-            fontsize=7,
+    single = [run.single_backend_speedup for run in tuned]
+    ax.barh(rows, single, height=0.7, color=color, edgecolor="none", label="Fastest single backend on the whole model")
+    gains = [run.cut_gain for run in tuned]
+    if any(round(gain, 2) > 0 for gain in gains):
+        ax.barh(
+            rows,
+            gains,
+            left=single,
+            height=0.7,
+            color=CUT_GAIN_COLOR,
+            edgecolor="none",
+            label="Torch Tweak: cut into parts that run in different backends",
         )
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=2, frameon=False, fontsize=7)
+    for row, run in zip(rows, tuned, strict=True):
+        ax.text(run.speedup + 0.05, row, f"{fmt_total(run)}, {selection(run)}", va="center", fontsize=7)
     ax.axvline(1.0, color="black", linewidth=0.8, linestyle="--")
     ax.set_yticks(range(len(tuned)), [run.case["name"] for run in tuned])
     ax.invert_yaxis()
@@ -301,12 +337,11 @@ def summary_table(runs: dict[str, list[Run]]) -> str:
                 row.append("failed" if run else "not run")
                 continue
             depth = run.result["best_depth"]
+            total = fmt_total(run, bold=True)
             if depth is None:
-                cell = f"**{run.speedup:.2f}x**, left in eager"
+                cell = f"{total}, left in eager"
             else:
-                cell = (
-                    f"**{run.speedup:.2f}x**, depth {depth}: {describe_counts(selected_counts(run.cut_modules(depth)))}"
-                )
+                cell = f"{total}, depth {depth}: {describe_counts(selected_counts(run.cut_modules(depth)))}"
             changed = {k: v for k, v in run.case["tweak_kwargs"].items() if case["tweak_kwargs"].get(k) != v}
             row.append(cell + "".join(f" (`{k}={v}`)" for k, v in changed.items()))
         rows.append(row)

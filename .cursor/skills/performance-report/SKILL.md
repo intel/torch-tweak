@@ -126,6 +126,7 @@ The full message of a backend error is in its build log under `~/.cache/torch_tw
    Keep the sentence "Performance varies by use, configuration and other factors."
    Credit the speedup to the backends, not to Torch Tweak.
    Torch Tweak measures the backends and selects one; the code of the backend makes the model faster.
+   Only the part that a cut adds above the fastest single backend belongs to Torch Tweak.
    Write "the backends that `tweak` selects run the model 1.5x faster", not "`tweak` makes the model 1.5x faster".
    Name the backend next to a speedup quoted in the prose.
 5. Open the Markdown preview and the SVG files.
@@ -135,6 +136,11 @@ The full message of a backend error is in its build log under `~/.cache/torch_tw
 Each bar carries the speedup and the backends of the selected cut, and the depth when the cut is deeper than 0.
 A backend that runs several modules of the cut carries their count, `Eager ×6`; a cut of one module shows the backend alone.
 The Summary table uses the same notation.
+The bar ends in green for the part of the speedup that the cut adds above the fastest single backend on the whole model.
+The fastest single backend is the speedup at depth 0, or 1x when no backend beats eager there.
+The label and the Summary cell give that part as `1.66x (incl. TT 0.05x)`, and omit it when it is zero.
+A pipeline has several modules at depth 0 and no single-backend measurement, so it never shows that part.
+Credit the green part to Torch Tweak in the prose; credit the rest to the backends.
 Link one figure per GPU in the Summary of `PERFORMANCE.md`.
 
 `report.py` overwrites only the text between `<!-- BEGIN name -->` and `<!-- END name -->`.

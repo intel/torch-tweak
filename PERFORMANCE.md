@@ -9,8 +9,10 @@ Torch Tweak 0.5.1 on 23 cases, on two Intel GPUs: the Arc Pro B70 and the Arc B5
 The cases cover 15 models across image classification, segmentation, depth estimation, text and protein encoders, speech, and text-to-image generation.
 Each runs at one or two input sizes.
 
-The speedups come from the backends: XPU graph capture, Torch Inductor, and OpenVINO.
+Most of each speedup comes from the backends: XPU graph capture, Torch Inductor, and OpenVINO.
 Torch Tweak measures them on each model, with one call to `tweak`, and keeps the fastest one whose output matches eager PyTorch.
+In 4 cases on the B70 and 2 on the B580, Torch Tweak adds speed of its own: it cuts the model into parts and runs each part in its fastest backend.
+That adds 0.05x to 0.15x over the fastest single backend on the whole model.
 The backends it selects run these models 1.48x faster than eager PyTorch on the Arc Pro B70 and 1.63x faster on the Arc B580, as a geometric mean over the cases it could tune.
 Small convolutional networks gain the most: ResNet-50 at batch size 1 runs 4.6x faster in OpenVINO on the B70, and MobileNetV3 8.5x faster in OpenVINO on the B580.
 Large transformers at large batch sizes gain little: ViT-Base at batch size 32 stays in eager PyTorch, because no backend beats it.
@@ -34,6 +36,8 @@ Every number below can be reproduced with the commands in [Reproduce](#reproduce
 
 *Figure 1. Speedup of the backends that `tweak` selected over the same model in eager PyTorch, one chart per GPU.
 Each bar names the backends that run the selected cut and the cut depth when it is deeper than the whole model.
+The green end of a bar, and "incl. TT" in its label, is the part of the speedup above the fastest single backend on the whole model.
+It comes from the cut: Torch Tweak runs the parts of the model in different backends.
 `Eager ×6` means that eager PyTorch runs six modules of the cut; a backend without a count runs the whole cut.
 End-to-end latency of one batch, median of 10 runs.
 The cases that failed are left out; the table lists them.*
@@ -43,7 +47,7 @@ The cases that failed are left out; the table lists them.*
 |---|---|---|---|---|---|
 | [resnet50-b1](#resnet50-b1) | Image classification | 224x224 | 1 | **4.63x**, depth 0: OpenVINO | **4.37x**, depth 0: OpenVINO |
 | [resnet50-b32](#resnet50-b32) | Image classification | 224x224 | 32 | **3.09x**, depth 0: OpenVINO | **3.43x**, depth 0: OpenVINO |
-| [vit-base-b1](#vit-base-b1) | Image classification | 224x224 | 1 | **1.66x**, depth 1: Eager ×6, XPU graph ×2, Inductor ×1 | **1.64x**, depth 0: XPU graph |
+| [vit-base-b1](#vit-base-b1) | Image classification | 224x224 | 1 | **1.66x** (incl. TT 0.05x), depth 1: Eager ×6, XPU graph ×2, Inductor ×1 | **1.64x**, depth 0: XPU graph |
 | [vit-base-b32](#vit-base-b32) | Image classification | 224x224 | 32 | **1.00x**, left in eager | **1.00x**, left in eager |
 | [convnext-tiny-b32](#convnext-tiny-b32) | Image classification | 224x224 | 32 | **1.21x**, depth 0: Inductor | **1.20x**, depth 0: OpenVINO |
 | [efficientnet-b0-b32](#efficientnet-b0-b32) | Image classification | 224x224 | 32 | **2.77x**, depth 0: OpenVINO | **3.28x**, depth 0: OpenVINO |
@@ -53,13 +57,13 @@ The cases that failed are left out; the table lists them.*
 | [depth-anything-518](#depth-anything-518) | Depth estimation | 518x518 | 1 | **1.37x**, depth 0: XPU graph | **1.29x**, depth 0: XPU graph |
 | [depth-anything-784](#depth-anything-784) | Depth estimation | 784x784 | 1 | **1.03x**, depth 0: Inductor | **1.09x**, depth 0: Inductor |
 | [bert-base-s128](#bert-base-s128) | Text encoder | 128 tokens | 8 | **1.26x**, depth 0: XPU graph | **1.24x**, depth 0: XPU graph |
-| [bert-base-s512](#bert-base-s512) | Text encoder | 512 tokens | 8 | **1.08x**, depth 1: OpenVINO ×1, Inductor ×1, Eager ×1 | **1.11x**, depth 1: OpenVINO ×1, Inductor ×1, XPU graph ×1 |
+| [bert-base-s512](#bert-base-s512) | Text encoder | 512 tokens | 8 | **1.08x** (incl. TT 0.07x), depth 1: OpenVINO ×1, Inductor ×1, Eager ×1 | **1.11x** (incl. TT 0.11x), depth 1: OpenVINO ×1, Inductor ×1, XPU graph ×1 |
 | [distilbert-s128](#distilbert-s128) | Text encoder | 128 tokens | 32 | **1.08x**, depth 0: Inductor | **1.09x**, depth 0: Inductor |
-| [e5-large-s512](#e5-large-s512) | Text embedding | 512 tokens | 8 | **1.06x**, depth 1: Inductor ×2, Eager ×1 | **1.06x**, depth 1: Inductor ×2, XPU graph ×1 |
+| [e5-large-s512](#e5-large-s512) | Text embedding | 512 tokens | 8 | **1.06x** (incl. TT 0.06x), depth 1: Inductor ×2, Eager ×1 | **1.06x** (incl. TT 0.06x), depth 1: Inductor ×2, XPU graph ×1 |
 | [esm2-150m-s256](#esm2-150m-s256) | Protein language model | 256 residues | 8 | failed | failed |
 | [esm2-150m-s1024](#esm2-150m-s1024) | Protein language model | 1024 residues | 2 | failed | failed |
 | [wav2vec2-5s](#wav2vec2-5s) | Speech recognition | 5 s audio | 1 | **1.07x**, depth 0: XPU graph | **1.27x**, depth 0: Inductor |
-| [wav2vec2-20s](#wav2vec2-20s) | Speech recognition | 20 s audio | 1 | **1.15x**, depth 2: Eager ×2, Inductor ×1, OpenVINO ×1, XPU graph ×1 | failed |
+| [wav2vec2-20s](#wav2vec2-20s) | Speech recognition | 20 s audio | 1 | **1.15x** (incl. TT 0.15x), depth 2: Eager ×2, Inductor ×1, OpenVINO ×1, XPU graph ×1 | failed |
 | [whisper-small-encoder](#whisper-small-encoder) | Speech encoder | 30 s log-mel | 4 | **1.30x**, depth 0: OpenVINO | **1.29x**, depth 0: OpenVINO |
 | [sd15-512](#sd15-512) | Text to image | 512x512, 20 steps | 1 | **1.22x**, depth 0: OpenVINO ×2, XPU graph ×2, Inductor ×1 | **1.27x**, depth 0: OpenVINO ×2, XPU graph ×2, Inductor ×1 (`max_depth=2`) |
 | [sd15-768](#sd15-768) | Text to image | 768x768, 20 steps | 1 | **1.13x**, depth 0: OpenVINO ×2, XPU graph ×2, Inductor ×1 | **1.12x**, depth 0: OpenVINO ×2, XPU graph ×2, Inductor ×1 (`max_depth=2`) |
@@ -68,6 +72,8 @@ The cases that failed are left out; the table lists them.*
 <!-- END summary -->
 
 Each cell gives the speedup, the cut depth that `tweak` selected, and the backends that run the modules of that cut, with the number of modules of each.
+"incl. TT" is the part of the speedup above the fastest single backend on the whole model, which is the speedup measured at depth 0, or 1x when no backend beats eager there.
+A pipeline has several modules already at depth 0, and no measurement runs it in one backend, so its cells show no such part.
 "Left in eager" means no depth beat eager PyTorch by more than 3%.
 The geometric means cover different case sets, because each GPU failed on different cases.
 Over the 19 cases that ran on both GPUs, the means are 1.52x on the B70 and 1.63x on the B580.
@@ -135,6 +141,10 @@ When a backend gives a wrong output on the whole model, a deeper cut tunes the p
 Inductor and OpenVINO both differ from eager beyond the bfloat16 tolerance on the whole E5-Large model, so `tweak` picks depth 1 there.
 When parts of a model favor different backends, a deeper cut gives each part its own.
 BERT at 512 tokens runs its embeddings, encoder, and pooler in three different backends.
+
+In both situations the cut beats the backend that runs the whole model at depth 0, and the green end of the bars in Figure 1 shows by how much.
+wav2vec2 on 20 s of audio on the B70 runs at 1.01x as one module and at 1.15x at depth 2, the largest such gain.
+The gains are 0.05x to 0.15x, close to the variation between runs that [Limitations](#limitations) gives.
 
 ## Where backends fail
 
