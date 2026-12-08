@@ -59,7 +59,7 @@ use frameworks like vLLM or SGLang for best performance. Use Torch Tweak for gen
 ## Usage
 
 `tt.tweak` is the main entry point.
-It cuts the model at every depth, tunes each cut, and keeps the fastest one.
+It cuts the model at every depth up to `max_depth`, 2 by default, tunes each cut, and keeps the fastest one.
 
 ```python
 import torch_tweak.torch as tt

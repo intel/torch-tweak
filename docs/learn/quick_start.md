@@ -26,7 +26,7 @@ Learn about more options in [observability](observability.md).
 
 ## Tweak
 
-`tweak` cuts the model at every depth, tunes each cut, and keeps the fastest one:
+`tweak` cuts the model at every depth up to `max_depth`, 2 by default, tunes each cut, and keeps the fastest one:
 
 ```python
 import torch_tweak.torch as tt

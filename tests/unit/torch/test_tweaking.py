@@ -90,6 +90,14 @@ def test_dry_run_reports_distinct_cuts_without_wrapping(model, sample):
     assert not isinstance(model.layers[0], TunableModule)
 
 
+def test_depths_deeper_than_2_are_not_tried_by_default(sample):
+    model = nn.Sequential(nn.Sequential(nn.Sequential(nn.Sequential(nn.Linear(8, 8))))).eval()
+
+    result = _tweak(model, sample, dry_run=True)
+
+    assert [(r.depth, r.module_paths) for r in result.depths] == [(0, [""]), (1, [".0"]), (2, [".0.0"])]
+
+
 def test_installs_the_fastest_depth(mocker, model, sample):
     _fake_measure(mocker, [10.0, 5.0, 1.0, 3.0])
 
@@ -459,8 +467,9 @@ def test_fastest_per_sample_is_untuned_when_the_untuned_model_is_faster(mocker, 
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
-        ({"min_depth": -1}, "min_depth=-1, max_depth=5"),
-        ({"min_depth": 3, "max_depth": 2}, "min_depth=3, max_depth=2"),
+        ({"min_depth": -1}, "min_depth=-1, max_depth=2"),
+        ({"min_depth": 3}, "min_depth=3, max_depth=2"),
+        ({"min_depth": 2, "max_depth": 1}, "min_depth=2, max_depth=1"),
         ({"measure_iterations": 0}, "measure_iterations must be at least 1, got 0"),
         ({"tie_tolerance": -0.01}, "tie_tolerance must be non-negative, got -0.01"),
         ({"tie_tolerance": float("nan")}, "tie_tolerance must be non-negative, got nan"),

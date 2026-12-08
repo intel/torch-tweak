@@ -12,6 +12,7 @@ It tunes the model at every depth from `min_depth` to `max_depth` and keeps the 
 A shallow cut gives a backend one large graph.
 A deep cut tunes many small modules separately, and each wrapped call adds overhead.
 The best depth depends on the model, the backends, and the inputs, so `tweak` measures it.
+`max_depth` is 2 by default. Pass a larger `max_depth` to search deeper.
 
 When you know the depth, `inspect`, `wrap`, and `tune` tune that one cut.
 Tuning one cut takes less time than `tweak`, see the [Tuning guide](tuning.md).
@@ -82,7 +83,7 @@ When different inputs prefer different depths, run `tweak` separately for each g
 | Parameter | Default | Meaning |
 |---|---|---|
 | `min_depth` | 0 | Shallowest depth to try |
-| `max_depth` | 5 | Deepest depth to try |
+| `max_depth` | 2 | Deepest depth to try |
 | `min_execution_percentage` | None | Modules below this fraction (0 to 1) of inspected time are not wrapped |
 | `measure_iterations` | 10 | Timed runs per sample at every depth |
 | `tie_tolerance` | 0.03 | Relative latency difference treated as a tie |
