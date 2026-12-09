@@ -16,7 +16,7 @@ from torch_tweak.torch.utils.module import (
     format_num_parameters,
     get_module_device,
     offload,
-    tensor_digests,
+    tensor_digest,
     weights_fingerprint,
 )
 
@@ -103,10 +103,10 @@ def test_weights_fingerprint_tells_apart_dtypes_with_the_same_bytes():
     assert zeros != weights_fingerprint(_holding(torch.zeros(2, dtype=torch.int32)))
 
 
-def test_tensor_digests_hash_a_conjugate_view_by_its_values():
+def test_tensor_digest_hashes_a_conjugate_view_by_its_values():
     values = torch.tensor([1 + 2j, 3 - 4j])
 
-    assert tensor_digests([values.conj()]) == tensor_digests([values.conj().resolve_conj()])
+    assert tensor_digest(values.conj()) == tensor_digest(values.conj().resolve_conj())
 
 
 def test_weights_fingerprint_ignores_the_memory_layout():

@@ -77,14 +77,9 @@ def weights_fingerprint(module: nn.Module) -> str:
     return digest.hexdigest()[:16]
 
 
-def tensor_digests(tensors: list[torch.Tensor]) -> list[str]:
-    """Hashes the shape, dtype, and every value of each tensor, as `weights_fingerprint` does, in one thread pool."""
-    with ThreadPoolExecutor(max_workers=FINGERPRINT_THREADS) as pool:
-        digests = pool.map(_values_digest, tensors)
-        return [
-            f"{tuple(tensor.shape)}:{tensor.dtype}:{digest.hex()}"
-            for tensor, digest in zip(tensors, digests, strict=True)
-        ]
+def tensor_digest(tensor: torch.Tensor) -> str:
+    """Hashes the shape, dtype, and every value of `tensor`, as `weights_fingerprint` does."""
+    return f"{tuple(tensor.shape)}:{tensor.dtype}:{_values_digest(tensor).hex()}"
 
 
 def count_parameters(module: nn.Module) -> int:

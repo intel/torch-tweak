@@ -2,23 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tunes every new input shape on its first call, inside the process that serves it."""
 
-import contextvars
 import enum
-import functools
 import hashlib
 import itertools
 import json
-import logging
 import os
 import shutil
 import tempfile
 import weakref
-from collections import OrderedDict
-from collections.abc import Callable, Hashable, Iterable, Iterator
+from collections.abc import Hashable
 from copy import deepcopy
 from logging import getLogger
-from pathlib import Path, PurePath
-from types import SimpleNamespace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -43,7 +38,7 @@ from torch_tweak.torch.tune_strategy.default_backends import default_backends
 from torch_tweak.torch.tune_strategy.tune_strategy import TuneStrategy
 from torch_tweak.torch.utils.compile import RecompileLimitError
 from torch_tweak.torch.utils.memory import keep_process_state
-from torch_tweak.torch.utils.module import get_module_device, tensor_digests, weights_fingerprint
+from torch_tweak.torch.utils.module import get_module_device, tensor_digest, weights_fingerprint
 from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
 logger = getLogger(__name__)
@@ -167,10 +162,11 @@ class OnlineTunedModule:
     Each instance tunes in a private directory under `<cache>/<name>`, since a backend reads its files again
     when it activates. `reset` removes that directory, and so does the end of the instance or of the process.
     The selected backend and its files are then published to `<cache>/<name>/<model>/<shapes>`.
-    `<model>` covers the weights, the settings that `state_dict()` leaves out, `repr(module)` and
-    `tuning_environment()`. The settings are the non-persistent buffers, the tensor attributes, the training mode, the
-    attributes of plain values, arrays, and tensors, of objects that hold only those, and the configs of diffusers
-    and transformers, as they are after the first call with those shapes.
+    `<model>` covers the weights, the settings, `repr(module)` and `tuning_environment()`.
+    The settings are the buffers that `state_dict()` leaves out, the training mode, the
+    attributes that hold a number, a string, an enum, a dtype, a tensor, a NumPy array, or a list, tuple, or dict of
+    those, and the configs of diffusers and transformers, as they are after the first call with those shapes.
+    Any other value, such as a callable, counts as one placeholder.
     `<shapes>` also covers the device type, the strategy and the descriptions of its candidate backends.
     A later process with the same model builds the published backend for those shapes and skips tuning.
     When that backend does not match the module output of the first call, as the correctness check of `strategy`
@@ -368,8 +364,7 @@ class OnlineTunedModule:
 
         None when `key` has no stable name: a non-tensor value other than a primitive has no `repr` that names it
         across processes.
-        None also when the weights or the settings cannot be fingerprinted, such as a sparse buffer, a list that
-        contains itself, or a dict with a key that holds a tensor, until `reset`.
+        None also when the weights or the settings cannot be fingerprinted, such as a sparse buffer, until `reset`.
         """
         _, _, other_data = key
         if any(type(value) not in CHECKPOINTABLE_VALUE_TYPES for _, _, value in other_data):
@@ -473,12 +468,13 @@ _LEFT_OUT_ATTRIBUTES = frozenset(vars(nn.Module())) - {"training"} | {
     "_torchdynamo_wrapper_id",
     "name_or_path",
 }
-# diffusers keeps the config that `forward` reads in the `_internal_dict` attribute, and transformers in a config
-# object. The `_name_or_path` entry of both holds the directory of the weights. The diffusers `_use_default_values`
-# is a list built from a set, whose order differs between processes. The `_original_object_hash` of a transformers
-# `GenerationConfig` hashes a string, which differs between processes.
-_DIFFUSERS_CONFIG = "_internal_dict"
+# The `_name_or_path` entry of a diffusers or transformers config holds the directory of the weights. The diffusers
+# `_use_default_values` is a list built from a set, whose order differs between processes. The
+# `_original_object_hash` of a transformers `GenerationConfig` hashes a string, which differs between processes.
 _LEFT_OUT_CONFIG_ENTRIES = frozenset({"_name_or_path", "_use_default_values", "_original_object_hash"})
+_TRANSFORMERS_CONFIGS = frozenset({"PretrainedConfig", "PreTrainedConfig", "GenerationConfig"})
+_PLAIN_TYPES = (*CHECKPOINTABLE_VALUE_TYPES, complex)
+_NO_TEXT = "?"
 
 
 def _weights_key(module: nn.Module) -> str:
@@ -487,440 +483,57 @@ def _weights_key(module: nn.Module) -> str:
     return hashlib.sha256(described.encode()).hexdigest()[:16]
 
 
-def _settings(module: nn.Module) -> dict[str, str]:
-    """Fingerprints the settings of every submodule that `state_dict()` leaves out, by submodule path and name.
+def _settings(module: nn.Module) -> list[tuple[str, str, str]]:
+    """Describes the attributes and the buffers that `state_dict()` leaves out, by submodule path and name.
 
-    Those are the non-persistent buffers, the buffers set to None, the tensor attributes, and the attributes that
-    `_config_view` describes, such as plain values, NumPy arrays, and the configs of diffusers and transformers.
-    Attributes of other types, such as a callable, are left out, since their `repr` can differ in every process.
-    Raises ValueError for a config of diffusers or transformers that holds such a value, so that the module is not
-    published, since `forward` reads its entries.
+    `forward` reads them: a scale, the training mode, the diffusers config in `_internal_dict`.
     """
-    settings: dict[str, str] = {}
-    tensors: dict[str, torch.Tensor] = {}
-    objects_without_a_fingerprint = _OBJECTS_WITHOUT_A_FINGERPRINT.set({})
-    try:
-        _add_settings(module, settings, tensors)
-    finally:
-        _OBJECTS_WITHOUT_A_FINGERPRINT.reset(objects_without_a_fingerprint)
-    unique = list({id(tensor): tensor for tensor in tensors.values()}.values())
-    digests = dict(zip(map(id, unique), tensor_digests(unique), strict=True))
-    settings.update({name: digests[id(tensor)] for name, tensor in tensors.items()})
-    return settings
-
-
-_OBJECTS_WITHOUT_A_FINGERPRINT: contextvars.ContextVar[dict[int, Any]] = contextvars.ContextVar(
-    "objects_without_a_fingerprint"
-)
-
-
-def _add_settings(module: nn.Module, settings: dict[str, str], tensors: dict[str, torch.Tensor]) -> None:
-    """Adds the settings of every submodule to `settings`, and its plain tensors to `tensors`."""
+    settings = []
     for prefix, submodule in module.named_modules(remove_duplicate=False):
-        for name, buffer in submodule._buffers.items():
-            if buffer is None:
-                settings[json.dumps([prefix, name])] = "None buffer"
-            elif name in submodule._non_persistent_buffers_set:
-                _add_tensor_setting(settings, tensors, prefix, name, buffer)
-        for name, value in vars(submodule).items():
-            if name in _LEFT_OUT_ATTRIBUTES:
-                continue
-            if isinstance(value, torch.Tensor):
-                _add_tensor_setting(settings, tensors, prefix, name, value)
-                continue
-            if (setting := _attribute_setting(name, value)) is not None:
-                settings[json.dumps([prefix, name])] = setting
+        attributes = {name: value for name, value in vars(submodule).items() if name not in _LEFT_OUT_ATTRIBUTES}
+        attributes.update(
+            (name, buffer)
+            for name, buffer in submodule._buffers.items()
+            if buffer is None or name in submodule._non_persistent_buffers_set
+        )
+        settings.extend((prefix, name, _setting_text(value, ())) for name, value in attributes.items())
+    return sorted(settings)
 
 
-def _add_tensor_setting(
-    settings: dict[str, str], tensors: dict[str, torch.Tensor], prefix: str, name: str, tensor: torch.Tensor
-) -> None:
-    """Adds a plain tensor to `tensors`, to be hashed in one thread pool, and another tensor to `settings`."""
-    if _is_plain_tensor(tensor):
-        tensors[json.dumps([prefix, name])] = tensor
-    elif (setting := _attribute_setting(name, tensor)) is not None:
-        settings[json.dumps([prefix, name])] = setting
+def _setting_text(value: Any, enclosing: tuple[int, ...]) -> str:
+    """The text of `value`, the same in every process, or `_NO_TEXT` for a value without one, such as a callable.
 
-
-def _attribute_setting(name: str, value: Any) -> str | None:
-    """The `repr` of the plain view of an attribute, or None when the attribute has none."""
-    if name == _DIFFUSERS_CONFIG and isinstance(value, dict):
-        return repr(_library_config_view(value, tuples_as_lists=True, enclosing=()))
-    try:
-        view = _config_view(value, tuples_as_lists=False)
-    except (_NoFingerprintError, RecursionError):
-        return None
-    return repr(view)
-
-
-def _library_config_view(entries: dict[str, Any], tuples_as_lists: bool, enclosing: tuple[int, ...]) -> Any:
-    """The `_config_view` of the entries of a diffusers or transformers config, without `_LEFT_OUT_CONFIG_ENTRIES`.
-
-    Raises ValueError when an entry has no fingerprint, so that the module is not published, since `forward` reads
-    the entries.
-    """
-    try:
-        view = _config_view(_without_config_metadata(entries), tuples_as_lists, enclosing)
-    except (_NoFingerprintError, RecursionError) as error:
-        raise ValueError("A config holds a value without a fingerprint") from error
-    if any(item is _ATTRIBUTES_WITHOUT_A_FINGERPRINT for item in _view_items(view)):
-        raise ValueError("A config holds a value without a fingerprint")
-    return view
-
-
-_NATIVE_BASES = (SimpleNamespace, np.ndarray, torch.Tensor, OrderedDict, dict, list, tuple, object)
-_STATELESS_SIZES = {
-    native: {
-        (native.__basicsize__, native.__itemsize__),
-        (type("_Empty", (native,), {}).__basicsize__, native.__itemsize__),
-    }
-    for native in _NATIVE_BASES
-}
-
-
-def _keeps_state_in_vars(cls: type) -> bool:
-    """Whether an instance of `cls` keeps all its state in `vars()`, besides the state of a base in `_NATIVE_BASES`.
-
-    An instance whose size differs from that base and from an empty subclass of it keeps state elsewhere, such as in
-    a `__slots__` entry or in a built-in base like `str`, `deque`, or `defaultdict`.
-    """
-    native = next(base for base in _NATIVE_BASES if issubclass(cls, base))
-    return (cls.__basicsize__, cls.__itemsize__) in _STATELESS_SIZES[native]
-
-
-def _is_config_object(value: Any) -> bool:
-    """Whether `value` keeps its state in `vars()`.
-
-    A type, module, enum, collection, array, logger, or callable is no config object.
-    """
-    return (
-        not isinstance(value, (type, nn.Module, enum.Enum, dict, list, tuple, np.ndarray, logging.Logger))
-        and not callable(value)
-        and isinstance(getattr(value, "__dict__", None), dict)
-        and _keeps_state_in_vars(type(value))
-    )
-
-
-def _without_config_metadata(config: dict[str, Any]) -> dict[str, Any]:
-    """The entries of the config of diffusers or transformers without `_LEFT_OUT_CONFIG_ENTRIES`."""
-    return {key: item for key, item in config.items() if key not in _LEFT_OUT_CONFIG_ENTRIES}
-
-
-def _is_transformers_config(value: Any) -> bool:
-    """Whether `value` is a transformers config or generation config, which hold `_LEFT_OUT_CONFIG_ENTRIES`."""
-    return any(cls.__name__ in ("PreTrainedConfig", "GenerationConfig") for cls in type(value).__mro__)
-
-
-class _NoFingerprintError(Exception):
-    """A value whose `repr` can differ between processes."""
-
-
-class _Fingerprint(str):
-    """The fingerprint of an array or a tensor. Its `repr` has no quotes, so no string has the same `repr`."""
-
-    def __repr__(self) -> str:
-        return str(self)
-
-    def __eq__(self, other: object) -> bool:
-        return type(other) is type(self) and str.__eq__(self, other)
-
-    def __ne__(self, other: object) -> bool:
-        return not self == other
-
-    def __hash__(self) -> int:
-        return hash((type(self).__name__, str(self)))
-
-
-class _TensorFingerprint(_Fingerprint):
-    """The fingerprint of a tensor."""
-
-
-class _SelfUnequalFingerprint(_Fingerprint):
-    """The fingerprint of a NumPy number that does not equal itself, such as NaN or NaT."""
-
-
-def _view_items(view: Any) -> Iterator[Any]:
-    """`view` and every key and item in it."""
-    yield view
-    if isinstance(view, dict):
-        for key, item in view.items():
-            yield from _view_items(key)
-            yield from _view_items(item)
-    elif isinstance(view, (list, tuple, set, frozenset)):
-        for item in view:
-            yield from _view_items(item)
-
-
-# The entries of a view that describe a value, such as its class. Their `repr` has no quotes, so they differ from
-# the string keys of a dict attribute.
-_CLASS, _VALUE, _VARS, _ITEMS = map(_Fingerprint, ("class", "value", "vars", "items"))
-
-_PLAIN_TYPES = (*CHECKPOINTABLE_VALUE_TYPES, complex, torch.Size)
-
-
-def _config_view(value: Any, tuples_as_lists: bool, enclosing: tuple[int, ...] = ()) -> Any:
-    """Describes an attribute as plain values, whose `repr` is the same in every process.
-
-    A NumPy array or a tensor becomes its fingerprint, an enum its module, class, and name, and a config object its
-    class and `vars()`, without `_LEFT_OUT_CONFIG_ENTRIES` for a transformers config or generation config.
-    A tuple, list, or dict of a subclass type becomes its class and items, and an array of a subclass type its class,
-    fingerprint, and `vars()`.
-    A tensor, NumPy number, or path with attributes, such as one of a subclass type, also adds its class and `vars()`.
-    With `tuples_as_lists` a tuple becomes a list, since diffusers saves a tuple of its config as a list and loads
-    it back as a list.
-    Raises _NoFingerprintError for any other value, such as a callable, an object that contains itself, or an object
-    that keeps state outside `vars()`.
-    Raises ValueError for a tuple, list, or dict that contains itself or has a key that holds a tensor, so that the
-    module is not published.
+    Only a type listed here has a text, since the `repr` of any other type can hold an address.
+    A dict, list, or tuple of a subclass type counts by its items, and a tuple counts as a list.
+    `enclosing` holds the ids of the collections that contain `value`, so a collection that contains itself ends.
     """
     if type(value) in _PLAIN_TYPES or isinstance(value, torch.dtype):
-        return value
+        return repr(value)
     if isinstance(value, enum.Enum):
-        member = value.name if value.name is not None else repr(value.value)
-        return _Fingerprint(f"enum({_class_name(type(value))}.{member})")
-    if isinstance(value, (np.number, np.bool_, PurePath, torch.Tensor, np.ndarray)):
-        return _native_view(value, tuples_as_lists, enclosing)
-    is_config_object = _is_config_object(value)
-    if not is_config_object and not isinstance(value, (dict, list, tuple)):
-        raise _NoFingerprintError
-    if id(value) in enclosing:
-        if is_config_object:
-            raise _NoFingerprintError
-        raise ValueError(f"A {type(value).__name__} attribute contains itself")
-    enclosing = (*enclosing, id(value))
-    if is_config_object:
-        return _config_object_view(value, tuples_as_lists, enclosing)
-    return _collection_view(value, tuples_as_lists, enclosing)
-
-
-def _hashable(view: Any) -> Any:
-    """`view`, or its `repr` as a `_Fingerprint` when `view` cannot be a dict key, such as the view of a named tuple."""
-    try:
-        hash(view)
-    except TypeError:
-        return _Fingerprint(repr(view))
-    return view
-
-
-def _is_plain_tensor(tensor: torch.Tensor) -> bool:
-    """Whether `tensor` is a `torch.Tensor` or an `nn.Parameter` without attributes."""
-    return type(tensor) in (torch.Tensor, nn.Parameter) and not _tensor_attributes(tensor)
-
-
-def _tensor_attributes(tensor: torch.Tensor) -> dict[str, Any]:
-    """The `vars()` of `tensor` without the entries that `torch.compile` sets, such as `_dynamo_static_input_type`."""
-    return {name: value for name, value in vars(tensor).items() if not name.startswith("_dynamo")}
-
-
-def _native_view(value: Any, tuples_as_lists: bool, enclosing: tuple[int, ...]) -> Any:
-    """The `_config_view` of a NumPy number or array, a path, or a tensor.
-
-    An array, a tensor, or a NumPy number becomes its fingerprint, by its bytes, since the `repr` of a NumPy number
-    depends on `np.set_printoptions`. A value with attributes, or an array or tensor of a subclass type,
-    adds its class and `vars()`.
-    """
-    if id(value) in enclosing:
-        raise _NoFingerprintError
-    nested = (tuples_as_lists, (*enclosing, id(value)))
+        return f"{type(value).__qualname__}.{value.name}"
     if isinstance(value, torch.Tensor):
-        view: Any = _TensorFingerprint(f"tensor({tensor_digests([value])[0]})")
-        if _is_plain_tensor(value):
-            return view
-        attributes = _attributes_view(value, _tensor_attributes(value), *nested)
-        return {_CLASS: _class_name(type(value)), _VALUE: view, _VARS: attributes}
-    if isinstance(value, np.ndarray):
-        if value.dtype.hasobject:
-            raise _NoFingerprintError
-        values = hashlib.sha256(_value_bytes(value)).hexdigest()
-        view = _Fingerprint(f"ndarray({value.dtype},{value.shape},{values})")
-        if type(value) is np.ndarray:
-            return view
-        attributes = _attributes_view(value, getattr(value, "__dict__", {}), *nested)
-        return {_CLASS: _class_name(type(value)), _VALUE: view, _VARS: attributes}
-    if isinstance(value, PurePath):
-        view = value
-    else:
-        fingerprint = _Fingerprint if value == value else _SelfUnequalFingerprint
-        view = fingerprint(f"{value.dtype}({_value_bytes(np.asarray(value)).hex()})")
-    attributes = getattr(value, "__dict__", None)
-    if not attributes:
-        return view
-    return {_CLASS: _class_name(type(value)), _VALUE: view, _VARS: _attributes_view(None, attributes, *nested)}
-
-
-_ATTRIBUTES_WITHOUT_A_FINGERPRINT = _Fingerprint("attributes without a fingerprint")
-
-
-def _class_name(cls: type) -> str:
-    """The module and qualified name of `cls`, since two modules can define classes of the same name."""
-    # A process started with `spawn` runs the main script as `__mp_main__`.
-    module = "__main__" if cls.__module__ == "__mp_main__" else cls.__module__
-    return f"{module}.{cls.__qualname__}"
-
-
-def _value_bytes(array: np.ndarray) -> bytes:
-    """The bytes of the values in `array`.
-
-    A structured array becomes the values of each field, without the padding bytes between its fields.
-    A `longdouble` keeps unused bytes of any content next to its value, so its values become text.
-    """
-    if array.dtype.names is not None:
-        fields = (_value_bytes(array[name]) for name in array.dtype.names)
-        return b"".join(len(field).to_bytes(8, "little") + field for field in fields)
-    if array.dtype.type is np.longdouble:
-        parts = array.ravel()
-    elif array.dtype.type is np.clongdouble:
-        parts = np.concatenate([array.real.ravel(), array.imag.ravel()])
-    else:
-        return np.ascontiguousarray(array).tobytes()
-    return " ".join(
-        ("-" if np.signbit(part) else "+") + np.format_float_scientific(abs(part)) for part in parts
-    ).encode()
-
-
-def _is_unequal_to_itself(value: Any) -> bool:
-    """Whether `value` is a NaN or NaT, or the view of one."""
-    if isinstance(value, _SelfUnequalFingerprint):
-        return True
-    return isinstance(value, (float, complex, np.inexact, np.timedelta64)) and value != value
-
-
-def _attributes_view(value: Any, attributes: dict[str, Any], tuples_as_lists: bool, enclosing: tuple[int, ...]) -> Any:
-    """The `_config_view` of each attribute of a native value or a collection, a marker for one without one.
-
-    The marker keeps the value and its other attributes in the key. It stands for all the attributes when the
-    tensor or array `value` keeps state in `__slots__`. `value` is None for a NumPy number or a path, whose size
-    says nothing about its `__slots__`, and for a collection, whose size `_collection_view` checks.
-    """
-    if value is not None and not _keeps_state_in_vars(type(value)):
-        return _ATTRIBUTES_WITHOUT_A_FINGERPRINT
-    try:
-        views = _views(
-            functools.partial(_config_view, item, tuples_as_lists, enclosing) for item in attributes.values()
-        )
-    except RecursionError:
-        return _ATTRIBUTES_WITHOUT_A_FINGERPRINT
-    return {
-        name: _ATTRIBUTES_WITHOUT_A_FINGERPRINT if view is _MISSING else view
-        for name, view in zip(attributes, views, strict=True)
-    }
-
-
-def _is_field_names(fields: Any, length: int) -> bool:
-    """Whether `fields` is the tuple of field names of a named tuple with `length` items."""
-    return type(fields) is tuple and len(fields) == length and all(type(field) is str for field in fields)
-
-
-def _key_view(key: Any, enclosing: tuple[int, ...]) -> Any:
-    """The hashable `_config_view` of a dict key.
-
-    Raises ValueError for a key that holds a tensor, so that the module is not published, since such a key matches by
-    identity and its value can differ in every process. Raises ValueError also for a key with attributes without a
-    fingerprint, since its hashable view is text, in which a config cannot find the marker, and for a key that holds
-    a NaN or NaT, which also matches by identity, or that contains itself.
-    """
-    try:
-        items = list(_view_items(key))
-    except RecursionError:
-        raise ValueError("A dict attribute has a key that contains itself") from None
-    if any(isinstance(item, torch.Tensor) for item in items):
-        raise ValueError("A dict attribute has a key that holds a tensor")
-    if any(_is_unequal_to_itself(item) for item in items):
-        raise ValueError("A dict attribute has a key that holds a NaN or NaT, which matches by identity")
-    view = _config_view(key, False, enclosing)
-    if any(isinstance(item, _TensorFingerprint) for item in _view_items(view)):
-        raise ValueError("A dict attribute has a key that holds a tensor")
-    if any(item is _ATTRIBUTES_WITHOUT_A_FINGERPRINT for item in _view_items(view)):
-        raise ValueError("A dict attribute has a key with attributes without a fingerprint")
-    if any(_is_unequal_to_itself(item) for item in _view_items(view)):
-        raise ValueError("A dict attribute has a key that holds a NaN or NaT, which matches by identity")
-    return _hashable(view)
-
-
-def _config_object_view(value: Any, tuples_as_lists: bool, enclosing: tuple[int, ...]) -> Any:
-    """The class and `vars()` of a config object.
-
-    Remembers an object without a fingerprint until `_settings` returns, so that an object that many submodules
-    share is walked once. It remembers only an object that is an attribute itself, since an object reached
-    through others can lack a fingerprint only because of a cycle through them.
-    """
-    seen = _OBJECTS_WITHOUT_A_FINGERPRINT.get(None) if enclosing == (id(value),) else None
-    if seen is not None and id(value) in seen:
-        raise _NoFingerprintError
-    try:
-        if _is_transformers_config(value):
-            state = _library_config_view(vars(value), tuples_as_lists, enclosing)
-        else:
-            state = _config_view(vars(value), tuples_as_lists, enclosing)
-    except _NoFingerprintError:
-        if seen is not None:
-            seen[id(value)] = value
-        raise
-    return {_CLASS: _class_name(type(value)), _VARS: state}
-
-
-def _collection_view(value: dict | list | tuple, tuples_as_lists: bool, enclosing: tuple[int, ...]) -> Any:
-    """The `_config_view` of a tuple, list, or dict, with its class when that is a subclass.
-
-    A named tuple adds the names of its fields.
-    Raises ValueError, so that the module is not published, for a dict with a key that holds a tensor or has
-    attributes without a fingerprint, for a dict whose distinct keys have the same view, since `forward` can tell
-    them apart by identity, and for a collection that keeps state outside its items and `vars()`, such as a
-    `defaultdict`.
-    """
-    if not _keeps_state_in_vars(type(value)):
-        raise ValueError(f"A {type(value).__name__} attribute keeps state outside its items and vars()")
+        return tensor_digest(value) if value.layout is torch.strided and not value.is_meta else _NO_TEXT
+    if isinstance(value, (np.ndarray, np.generic)):
+        array = np.asarray(value)
+        # A `longdouble` keeps unused bytes of any content next to its value.
+        if array.dtype.kind not in "biufc" or array.dtype.type in (np.longdouble, np.clongdouble):
+            return _NO_TEXT
+        return f"{array.dtype.str}{array.shape}{hashlib.sha256(np.ascontiguousarray(array).tobytes()).hexdigest()}"
+    if id(value) in enclosing:
+        return _NO_TEXT
+    enclosing = (*enclosing, id(value))
+    if any(cls.__name__ in _TRANSFORMERS_CONFIGS for cls in type(value).__mro__):
+        value = vars(value)
     if isinstance(value, dict):
-        views = _views(
-            call
+        items = (
+            f"{_setting_text(key, enclosing)}:{_setting_text(item, enclosing)}"
             for key, item in value.items()
-            for call in (
-                functools.partial(_key_view, key, enclosing),
-                functools.partial(_config_view, item, tuples_as_lists, enclosing),
-            )
+            if key not in _LEFT_OUT_CONFIG_ENTRIES
         )
-        keys = [key for key in views[::2] if key is not _MISSING]
-        if len(set(keys)) < len(keys):
-            raise ValueError("A dict attribute has distinct keys with the same view")
-    else:
-        views = _views(functools.partial(_config_view, item, tuples_as_lists, enclosing) for item in value)
-    attributes = getattr(value, "__dict__", None)
-    attributes_view = _attributes_view(None, attributes, tuples_as_lists, enclosing) if attributes else None
-    if any(view is _MISSING for view in views):
-        raise _NoFingerprintError
-    if isinstance(value, dict):
-        view: Any = dict(zip(views[::2], views[1::2], strict=True))
-    else:
-        view = views
-        if type(value) is tuple and not tuples_as_lists:
-            view = tuple(view)
-        fields = getattr(type(value), "_fields", None)
-        if isinstance(value, tuple) and _is_field_names(fields, len(value)):
-            view = dict(zip(fields, view, strict=True))
-    if type(value) in (dict, list, tuple):
-        return view
-    subclass_view = {_CLASS: _class_name(type(value)), _ITEMS: view}
-    if attributes:
-        subclass_view[_VARS] = attributes_view
-    return subclass_view
-
-
-_MISSING = object()
-
-
-def _views(calls: Iterable[Callable[[], Any]]) -> list[Any]:
-    """The result of each of `calls`, each a view of a key or an item, or `_MISSING` for one without a fingerprint.
-
-    Runs every call, so a ValueError for a later key or item, such as a dict key that holds a tensor, stops the
-    publish even after a value without a fingerprint.
-    """
-    views = []
-    for call in calls:
-        try:
-            views.append(call())
-        except _NoFingerprintError:
-            views.append(_MISSING)
-    return views
+        return "{" + ",".join(items) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_setting_text(item, enclosing) for item in value) + "]"
+    return _NO_TEXT
 
 
 def _link_or_copy(source: str, target: str) -> None:

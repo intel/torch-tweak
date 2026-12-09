@@ -249,18 +249,19 @@ Call `reset()` after the owner changes the weights in any way: moves them, repla
 Call it also after the owner changes an attribute that `forward` reads, such as a scale or a mode.
 
 Each instance tunes in a private directory under `<cache dir>/<name>/`, which `reset()` and the end of the process remove.
-The selected backend is then published once to `<cache dir>/<name>/<model key>/<digest>/` and never changes there.
+The selected backend is then published once to `<cache dir>/<name>/<model key>/<digest>/`.
 The model key covers every weight value, `repr(module)`, and the library and hardware versions.
-It also covers, in every submodule, the non-persistent buffers, the buffers set to `None`, the tensor attributes, the training mode, and the attributes that hold a number, including a complex or NumPy one, a NumPy array or a tensor, a string, an enum, a path, a dtype, `None`, or a tuple, list, dict, or object whose `vars()` hold only those.
+It also covers, in every submodule, the training mode, the buffers that `state_dict()` leaves out, and the attributes that hold a number, a string, an enum, a dtype, a tensor, a NumPy array, or a list, tuple, or dict of those.
 It also covers the config of a diffusers or transformers model, such as `center_input_sample` or `output_attentions`, without the directory the weights came from.
 It takes them as they are after the first call with each new shape, so a scale that `forward` calibrates on that call counts too.
-An attribute that holds any other value, such as a callable or an object with a callable inside, is not covered: a module that reads a setting from such an object needs another `name`, or a new cache directory, when that setting changes.
-A module with a container that holds itself, a dict with a key that holds a tensor or a NaN, or with distinct keys that differ only by identity, or a collection that keeps state outside its items, such as a `defaultdict`, is tuned and not published.
+Any other value, such as a callable, a path, or a set, counts as one placeholder.
 The digest covers the shapes, the device type, the strategy description and the descriptions of its candidate backends.
 A later process with the same model key and digest builds that backend without tuning.
-It compares that backend with the module output of the first call, and tunes again when the correctness check fails.
-A module that gives another output for the same input is not compared.
-The model key does not cover a plain attribute that `forward` reads, such as a FreeU factor in a diffusers UNet.
+It compares that backend with the module output of the first call with each shape.
+On a mismatch it removes the published backend and tunes again.
+A change in a placeholder value is caught only when it changes that output.
+Give such a module another `name` when that value changes.
+A module that gives another output for the same input is not compared, nor is one whose strategy has the correctness check disabled.
 OpenVINO compiles the IR published there instead of converting the module again.
 
 ## Dry Run Mode
