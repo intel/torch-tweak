@@ -14,7 +14,7 @@ from typing import Any
 import openvino as ov
 import torch
 import torch.nn as nn
-from openvino import PartialShape, serialize
+from openvino import PartialShape, opset16, serialize
 from openvino.frontend.pytorch import fx_decoder
 from openvino.frontend.pytorch import utils as pytorch_frontend_utils
 from openvino.tools.ovc import convert_model
@@ -247,24 +247,40 @@ def _partial_shape_from_tensor_spec(tensor_spec: TensorSpec) -> PartialShape:
     return PartialShape(dims)
 
 
+def _give_each_output_its_own_tensor(ov_model: ov.Model) -> None:
+    """Puts an Identity before every result that reads an input or the same port as an earlier result.
+
+    Names belong to the tensor of a port, so naming such a result would rename the input or the other result.
+    """
+    sources: set[ov.Output] = set()
+    for result in ov_model.get_results():
+        source = result.input_value(0)
+        if source.get_node().get_type_name() == "Parameter" or source in sources:
+            result.input(0).replace_source_output(opset16.identity(source).output(0))
+        sources.add(source)
+
+
 def _apply_graph_spec_io(ov_model: ov.Model, graph_spec: GraphSpec) -> None:
     output_names = graph_spec.output_spec.get_names()
+    _give_each_output_its_own_tensor(ov_model)
 
     name_to_tensor_spec = {ts.name: ts for ts in graph_spec.input_spec.tensor_specs}
     for port in ov_model.inputs:
         tensor_spec = name_to_tensor_spec[port.get_any_name()]
         port.get_node().set_partial_shape(_partial_shape_from_tensor_spec(tensor_spec))
 
-    if len(output_names) != len(ov_model.outputs):
-        logger.warning(
-            "GraphSpec declares %d output(s) but the OpenVINO model has %d; extra names will be ignored.",
-            len(output_names),
-            len(ov_model.outputs),
-        )
+    # Names go to outputs by position. Tracing turns a Python number the module returns into an extra output.
+    if len(ov_model.outputs) != len(output_names):
+        raise RuntimeError(f"OpenVINO model has {len(ov_model.outputs)} outputs, GraphSpec has {len(output_names)}")
+    named: set[str] = set()
     for idx, name in enumerate(output_names):
-        if idx >= len(ov_model.outputs):
-            break
+        # Two outputs share a name when their paths flatten to one. OpenVINO renames the second on read, and the new
+        # name can be the name of another output. The name the frontend gave the port can be one too.
+        if name in named:
+            ov_model.output(idx).get_tensor().set_names(set())
+            continue
         ov_model.output(idx).get_tensor().set_names({name})
+        named.add(name)
 
     ov_model.validate_nodes_and_infer_types()
 
