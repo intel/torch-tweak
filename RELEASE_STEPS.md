@@ -34,8 +34,15 @@ Prepare changes for the release:
   - `git checkout -b rel-v$VERSION`
 - Update the `uv` command:
   - `uv self update`
-- Add a new entry to the `ChangeLog.md`
-  - For major releases mention API compatibility with the previous releases
+- Write this version's section in `ChangeLog.md`.
+  - Feature pull requests do not add it. This release does.
+  - Read the changes since the previous version: the commits after the last release, and the previous section of `ChangeLog.md`.
+  - Keep what a user of the library can see.
+  - Leave out refactors, CI, and documentation that does not change behavior.
+  - Each bullet is one or two lines. Say what is different, then the effect.
+  - Use the headings already in the file when this release has them: **Breaking changes**, **Features**, **Fixes**.
+  - A breaking change says what breaks and how to migrate.
+  - For a major release, say how the API compares with the previous release.
 - Update `fallback_version` in `[tool.hatch.version] raw-options` in all `pyproject.toml` files,
   including top-level and examples, and refresh the `uv.lock` files
   - Run commands like:

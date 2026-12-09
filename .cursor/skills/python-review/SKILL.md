@@ -43,6 +43,8 @@ Run this before you treat your own change as done.
 A simpler form keeps the same results and the same cost on the hot path,
 and it reads more clearly. It is not simpler if it removes a check, a
 narrow `except`, or the `*` that forces a keyword argument.
+It is not simpler if inlining a helper leaves a name bound to an object
+that helper's return released.
 
 ## Review for someone else
 
@@ -101,6 +103,8 @@ After an amendment, repeat this inventory against the complete change.
 ### Necessary
 
 - A helper used once, whose name does not make the call easier to read.
+  Keep it when returning from it drops the only names for an object the caller must not keep.
+  Inlining those names leaves the object alive until the caller returns.
 - A variable used once, whose value is a short, simple expression. Inline it at its one use.
   Keep the variable when its name says what the expression cannot, or when inlining breaks the line.
 - A `found` flag where a `return` or `break` in the loop, plus `else` for the miss, already says the same thing.

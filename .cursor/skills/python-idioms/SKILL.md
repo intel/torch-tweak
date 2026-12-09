@@ -44,6 +44,11 @@ Tell the user which rule you broke and why.
 
 Assignment binds a name to an object. It does not copy that object.
 
+A name stays bound until that function returns, or until the name is bound to something else.
+Code later in the same function still sees the object.
+A helper used at one place is the right scope when that later code must not keep the object.
+Inlining the helper leaves the name in the caller.
+
 A parameter is another name for the object the caller passed.
 If the function appends to a list, writes a dict, or replaces a module
 attribute, the caller sees that change.
