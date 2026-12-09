@@ -272,6 +272,17 @@ required hardware.
 A maintainer will review your pull request and may ask for changes before
 merging it.
 
+### Docker security checks
+
+The reusable Checks workflow scans the Dockerfiles under `.github/docker/`
+for misconfigurations and fails on High or Critical findings.
+
+The GPU image upgrades base packages during each build, omits recommended
+packages, and runs as the unprivileged `runner` user by default. For CI setup
+that installs packages, explicitly use `docker run --user root` or set the
+job container's `options: --user root`. For GPU access as `runner`, pass
+`--device=/dev/dri` and `--group-add` with the host GPU device's group ID.
+
 ## License
 
 By contributing to Torch Tweak, you agree that your contributions will be
