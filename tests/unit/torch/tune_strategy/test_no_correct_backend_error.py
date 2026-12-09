@@ -9,7 +9,7 @@ from collections.abc import Callable
 import pytest
 import torch
 
-from tests.toy_backends import BuildFailsBackend, SleepBackend
+from tests.toy_backends import BuildFailsBackend, SleepBackend, UnavailableBackend
 from tests.toy_models.torch_models import INPUT_SIZE, ToyTorchModel
 from torch_tweak.torch.tune_strategy import (
     FirstWinsStrategy,
@@ -74,6 +74,12 @@ def _one_backend():
 
 STRATEGIES = [_first_wins, _highest_throughput, _one_backend]
 
+STRATEGIES_WITH_AN_UNAVAILABLE_BACKEND = [
+    pytest.param(lambda: FirstWinsStrategy(backends=[UnavailableBackend()]), id="first_wins"),
+    pytest.param(lambda: HighestThroughputStrategy(backends=[UnavailableBackend()]), id="highest_throughput"),
+    pytest.param(lambda: OneBackendStrategy(UnavailableBackend()), id="one_backend"),
+]
+
 STRATEGIES_WITH_FAILED_STATE = [
     pytest.param(lambda keep: FirstWinsStrategy(backends=[_KeepsStateAndFailsBuild(keep)]), id="first_wins"),
     pytest.param(
@@ -110,6 +116,14 @@ def test_raises_no_correct_backend_error_with_the_backend_error_as_cause(make_st
         _tune(make_strategy(), torch_device, tmp_path)
 
     assert "Build failed" in str(raised.value.__cause__)
+
+
+@pytest.mark.parametrize("make_strategy", STRATEGIES_WITH_AN_UNAVAILABLE_BACKEND)
+def test_raises_no_correct_backend_error_with_the_unavailable_backend_as_cause(make_strategy, torch_device, tmp_path):
+    with pytest.raises(NoCorrectBackendError) as raised:
+        _tune(make_strategy(), torch_device, tmp_path)
+
+    assert str(raised.value.__cause__) == "BackendUnavailableError: No Level Zero interop in this process"
 
 
 @pytest.mark.parametrize("make_strategy", STRATEGIES)

@@ -47,7 +47,7 @@ class FirstWinsStrategy(TuneStrategyFindMaxBatchSizeExtension):
     ) -> Backend:
         """Tunes given torch module with provided graph_spec and data."""
         selected_backend = None
-        last_error: Exception | None = None
+        backends, last_error = self._available(self.candidate_backends(device), device)
         log(
             "⏳ Executing strategy `%s` on module `%s` (graph: %s)",
             self.__class__.__name__,
@@ -57,7 +57,7 @@ class FirstWinsStrategy(TuneStrategyFindMaxBatchSizeExtension):
         )
 
         # Run backend by backend until first working backend is found
-        for backend in self.candidate_backends(device):
+        for backend in backends:
             backend_cache_dir = cache_dir / backend.key()
             log_file = self._log_file(backend_cache_dir, "build.log")
 

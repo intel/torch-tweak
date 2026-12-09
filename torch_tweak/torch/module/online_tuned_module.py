@@ -23,7 +23,7 @@ try:
 except ImportError:
     fcntl = None
 
-from torch_tweak.torch.backend.backend import Backend
+from torch_tweak.torch.backend.backend import Backend, BackendUnavailableError
 from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendConfig
 from torch_tweak.torch.checkpoint.checkpoint_header import tuning_environment
 from torch_tweak.torch.config import torch_tweak_cache_dir
@@ -160,7 +160,9 @@ class OnlineTunedModule:
     when it activates. `reset` removes that directory, and so does the end of the instance or of the process.
     The selected backend and its files are then published to `<cache>/<name>/<model>/<shapes>`.
     `<model>` covers the weights, `repr(module)` and `tuning_environment()`.
-    `<shapes>` also covers the device type, the strategy and the descriptions of its candidate backends.
+    `<shapes>` also covers the device type, the strategy and the descriptions of the candidate backends this process
+    can run, so a process that cannot run a candidate, such as OpenVINO on an XPU without Level Zero interop,
+    publishes and restores apart.
     A later process with the same model builds the published backend for those shapes and skips tuning.
     A new instance also removes the private directories of processes that ended without removing them.
     It tells them apart with `flock`, so processes on different hosts share the cache only on a file system
@@ -331,22 +333,27 @@ class OnlineTunedModule:
             self._create_private_dir()
         graph_dir = self._private_dir / graph_spec.name
         secure_mkdir(graph_dir)
-        published = self._published_dir(key)
+        available = self._strategy.available_backends(self._device)
+        published = self._published_dir(key, available)
         if published is not None:
-            backend = self._restore(published, graph_spec, sample, graph_dir)
+            backend = self._restore(published, available, graph_spec, sample, graph_dir)
             if backend is not None:
                 return backend
         backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
         self._raise_if_moved(backend)
-        if published is not None:
+        # `_restore` finds only the keys of `available`, and the tune can select a backend whose check failed for it.
+        if published is not None and backend.key() in {candidate.key() for candidate in available}:
             try:
                 _publish(graph_dir / backend.key(), backend.key(), published)
             except OSError:
                 logger.warning("Publishing %s to %s failed", backend.describe(), published, exc_info=True)
         return backend
 
-    def _published_dir(self, key: Hashable) -> Path | None:
-        """The directory shared by every process for this model, shapes, device type, strategy and candidate backends.
+    def _published_dir(self, key: Hashable, available: list[Backend]) -> Path | None:
+        """The directory shared by every process for this model, shapes, device type, strategy and `available`.
+
+        `available` holds the candidate backends this process can run, so a process that cannot run a candidate
+        publishes and restores under another directory.
 
         None when `key` has no stable name: a non-tensor value other than a primitive has no `repr` that names it
         across processes.
@@ -364,19 +371,24 @@ class OnlineTunedModule:
         if not self._model_key:
             return None
         # A strategy with the default backends does not describe them.
-        candidates = [backend.describe() for backend in self._strategy.candidate_backends(self._device)]
+        candidates = [backend.describe() for backend in available]
         name = repr((self._device.type, self._strategy.describe(), candidates, key))
         digest = hashlib.sha256(name.encode()).hexdigest()[:16]
         return torch_tweak_cache_dir() / self._name / self._model_key / digest
 
     def _restore(
-        self, published: Path, graph_spec: GraphSpec, sample: tuple[tuple, dict], graph_dir: Path
+        self,
+        published: Path,
+        available: list[Backend],
+        graph_spec: GraphSpec,
+        sample: tuple[tuple, dict],
+        graph_dir: Path,
     ) -> Backend | None:
         selected = published / SELECTED_BACKEND_FILE
         if not selected.exists():
             return None
         backend_key = selected.read_text(encoding="utf-8").strip()
-        for candidate in self._strategy.candidate_backends(self._device):
+        for candidate in available:
             if candidate.key() == backend_key:
                 break
         else:
@@ -389,8 +401,9 @@ class OnlineTunedModule:
         except Exception as error:
             logger.warning("Restoring %s from %s failed, tuning again", backend.describe(), published, exc_info=True)
             shutil.rmtree(backend_dir, ignore_errors=True)
-            # The limit counts the compilations of this process, so the published files still serve other processes.
-            if not isinstance(error, RecompileLimitError):
+            # The limit counts the compilations of this process, and availability is a property of this process,
+            # so the published files still serve other processes.
+            if not isinstance(error, RecompileLimitError | BackendUnavailableError):
                 shutil.rmtree(published, ignore_errors=True)
             return None
         self._raise_if_moved(backend)

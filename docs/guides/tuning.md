@@ -250,7 +250,8 @@ Call `reset()` after the owner changes the weights in any way: moves them, repla
 Each instance tunes in a private directory under `<cache dir>/<name>/`, which `reset()` and the end of the process remove.
 The selected backend is then published once to `<cache dir>/<name>/<model key>/<digest>/` and never changes there.
 The model key covers every weight value, `repr(module)`, and the library and hardware versions.
-The digest covers the shapes, the device type, the strategy description and the descriptions of its candidate backends.
+The digest covers the shapes, the device type, the strategy description and the descriptions of the candidate backends this process can run.
+A process that cannot run a candidate, such as OpenVINO on XPU without LEO, publishes and restores under another digest.
 A later process with the same model key and digest builds that backend without tuning.
 OpenVINO compiles the IR published there instead of converting the module again.
 

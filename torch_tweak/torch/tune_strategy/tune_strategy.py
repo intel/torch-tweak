@@ -16,7 +16,7 @@ from typing import Any
 import torch
 import torch.nn as nn
 
-from torch_tweak.torch.backend.backend import Backend, DummyBackend
+from torch_tweak.torch.backend.backend import Backend, BackendUnavailableError, DummyBackend
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.module.sample_metadata import SampleMetadata
@@ -33,6 +33,9 @@ from torch_tweak.utils.logging import log
 from torch_tweak.utils.permissions import secure_mkdir
 from torch_tweak.utils.system_monitor import SystemMonitor
 from torch_tweak.utils.timer import Timer
+
+# (backend class name, message) of every unavailable backend this process has warned about.
+_warned_unavailable: set[tuple[str, str]] = set()
 
 
 class NoCorrectBackendError(RuntimeError):
@@ -230,6 +233,34 @@ class TuneStrategy(ABC):
     def candidate_backends(self, device: torch.device) -> list[Backend]:
         """The unbuilt backends this strategy chooses from on `device`. Empty when they are unknown before tuning."""
         return []
+
+    def available_backends(self, device: torch.device) -> list[Backend]:
+        """The candidate backends whose `check_available` does not reject `device`."""
+        return self._available(self.candidate_backends(device), device)[0]
+
+    def _available(self, backends: list[Backend], device: torch.device) -> tuple[list[Backend], Exception | None]:
+        """Drops the backends that cannot run on `device`, and returns the summarized error of the last one dropped.
+
+        Each unavailable backend is logged once per process. Any other error from the check keeps the backend, and
+        its build reports that error.
+        """
+        available: list[Backend] = []
+        last_error: Exception | None = None
+        for backend in backends:
+            try:
+                backend.check_available(device)
+            except BackendUnavailableError as error:
+                last_error = self._summarize_failure(error)
+                reason = str(error)
+                warning = (backend.__class__.__name__, reason)
+                if warning not in _warned_unavailable:
+                    _warned_unavailable.add(warning)
+                    self._logger.warning("%s cannot run on %s and is skipped: %s", backend.describe(), device, reason)
+                continue
+            except Exception:
+                pass
+            available.append(backend)
+        return available, last_error
 
     @staticmethod
     def _count_layers(module: nn.Module) -> int:

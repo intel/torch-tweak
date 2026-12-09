@@ -2103,6 +2103,10 @@ def test_openvino_xpu_rejects_an_input_on_the_cpu(tmp_path):
 _CL_CONTEXT_REFERENCE_COUNT = 0x1080
 
 
+def _accept_every_device(device):
+    pass
+
+
 @requires_leo
 def test_openvino_xpu_deactivate_drops_every_reference_to_the_opencl_context(tmp_path, monkeypatch):
     opencl = ctypes.CDLL("libOpenCL.so.1")
@@ -2125,6 +2129,8 @@ def test_openvino_xpu_deactivate_drops_every_reference_to_the_opencl_context(tmp
         return context
 
     monkeypatch.setattr(xpu_remote, "_opencl_context", retained_opencl_context)
+    # The interop check creates and releases contexts of its own, so `contexts` holds only the inference one.
+    monkeypatch.setattr(openvino_backend, "assert_level_zero_interop", _accept_every_device)
     sample = torch.zeros(2, 3, device="xpu")
     backend = backend_build(OpenVINOBackend(), _DoubleModel(), [((sample,), {})], tmp_path, torch.device("xpu"))
 
@@ -2165,6 +2171,30 @@ def test_openvino_xpu_backend_without_leo_is_rejected(tmp_path, monkeypatch):
         backend_build(OpenVINOBackend(), nn.ReLU(), [((x,), {})], tmp_path, torch.device("xpu"))
 
     assert str(error.value) == LEVEL_ZERO_INTEROP_MISSING
+
+
+@requires_xpu
+def test_openvino_xpu_backend_without_leo_converts_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(xpu_remote, "_opencl_gpus", lambda: [])
+    x = torch.tensor([[1.0, 2.0, 3.0]], device="xpu")
+
+    with pytest.raises(LevelZeroInteropError):
+        backend_build(OpenVINOBackend(), nn.ReLU(), [((x,), {})], tmp_path, torch.device("xpu"))
+
+    assert list(tmp_path.rglob("*")) == []
+
+
+@requires_xpu
+def test_openvino_xpu_backend_without_leo_leaves_the_module_on_the_xpu(tmp_path, monkeypatch):
+    monkeypatch.setattr(xpu_remote, "_opencl_gpus", lambda: [])
+    module = nn.Linear(3, 1).to("xpu")
+    weight_address = module.weight.data_ptr()
+    x = torch.tensor([[1.0, 2.0, 3.0]], device="xpu")
+
+    with pytest.raises(LevelZeroInteropError):
+        backend_build(OpenVINOBackend(), module, [((x,), {})], tmp_path, torch.device("xpu"))
+
+    assert (module.weight.device.type, module.weight.data_ptr()) == ("xpu", weight_address)
 
 
 def test_ov_element_type_rejects_a_dtype_openvino_cannot_bind():
