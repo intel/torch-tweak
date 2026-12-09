@@ -117,6 +117,7 @@ After an amendment, repeat this inventory against the complete change.
 - A `_name` read from outside the class or module that owns it.
 - A class hierarchy standing in for one function. A decorator with a single call site.
 - Threads, `asyncio`, a cache, or `slots` on a path that is not hot.
+- A rule for a case that no real model or caller has. A cheap check or a line under Limits covers it.
 
 ### Duplicated
 
@@ -135,6 +136,12 @@ A strategy that stores no fields is a function.
 
 Fewer names and less nesting, with the same behavior and the same cost.
 Prefer that edit over a new abstraction.
+
+Compare the size of the fix with the size of the bug.
+A fix several times longer than the code it protects points to the wrong design.
+Prefer a cheap check of the result over a classifier that must foresee every input.
+A check off the hot path, such as one comparison per new input shape, costs the user nothing.
+A design that is correct only when it is complete grows with every review round.
 
 ### Leave these alone
 
