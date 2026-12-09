@@ -1077,6 +1077,58 @@ def _doubling(x):
     return x + x
 
 
+def test_openvino_backend_created_before_a_decomposition_is_registered_again_reuses_its_ir(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
+    first = OpenVINOBackend(config)
+    second = OpenVINOBackend(config)
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x, pure=True)
+    backend_build(first, _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+
+    backend = backend_build(second, _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
+
+
+def test_openvino_backend_with_reuse_ir_converts_after_a_pure_decomposition_gains_an_unhashed_default(
+    decompositions, tmp_path, torch_device
+):
+    def decomposition(x, scale=(1,)):
+        return x * scale[0]
+
+    register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    first = OpenVINOBackend(config)
+    second = OpenVINOBackend(config)
+    decomposition.__defaults__ = ([2],)
+    backend_build(first, _Opaque(), [sample], tmp_path, torch_device)
+    decomposition.__defaults__ = ([3],)
+
+    backend = backend_build(second, _Opaque(), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[3.0, 6.0]]))
+
+
+def test_openvino_backend_keeps_its_key_when_a_pure_decomposition_gains_an_unhashed_default_before_the_build(
+    decompositions, tmp_path, torch_device
+):
+    def decomposition(x, scale=(2,)):
+        return x * scale[0]
+
+    register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+    backend = OpenVINOBackend(OpenVINOBackendConfig(reuse_ir=True))
+    decomposition.__defaults__ = ([2],)
+    key = backend.key()
+
+    built = backend_build(backend, _OpaqueScaled(1.0), [_opaque_sample(torch_device)], tmp_path, torch_device)
+
+    assert built.key() == key
+
+
 def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_a_pure_decomposition_changed(
     decompositions, tmp_path, torch_device
 ):
@@ -1123,6 +1175,30 @@ def test_reusable_ir_marker_holds_the_full_digest_of_each_decomposition(decompos
     marker = decompositions_module.reusable_ir_marker(decompositions_module.registered_decompositions())
 
     assert re.fullmatch(r"torch_tweak_test\.opaque_double\.default@[0-9a-f]{64}", marker)
+
+
+def test_reusable_ir_marker_does_not_depend_on_the_order_of_the_decompositions(decompositions):
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
+    register_decomposition(_OPAQUE_TRIPLE, lambda x: x + x + x, pure=True)
+    registered = decompositions_module.registered_decompositions()
+
+    marker = decompositions_module.reusable_ir_marker(dict(reversed(registered.items())))
+
+    assert marker == decompositions_module.reusable_ir_marker(registered)
+
+
+def test_openvino_backend_with_reuse_ir_converts_when_another_decomposition_is_not_pure(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
+    register_decomposition(_OPAQUE_TRIPLE, lambda x: x + x + x)
+    backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+
+    backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[6.0, 12.0]]))
 
 
 def test_openvino_backend_with_reuse_ir_converts_an_ir_that_a_decomposition_not_registered_as_pure_changed(
@@ -1224,6 +1300,34 @@ def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_no_decomposition_cha
     torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
 
 
+def test_openvino_backend_without_decompositions_converts_an_ir_that_a_decomposition_changed(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    undecomposed = OpenVINOBackend(config)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+
+    backend = backend_build(undecomposed, _scaling(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[3.0, 6.0]]))
+
+
+def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_no_decomposition_changed_after_a_pure_one_changes(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x, pure=True)
+    backend_build(OpenVINOBackend(config), _scaling(2.0), [sample], tmp_path, torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x * 3, pure=True)
+
+    backend = backend_build(OpenVINOBackend(config), _scaling(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
+
+
 def test_openvino_backend_without_dynamo_ignores_the_registered_decompositions(decompositions):
     config = OpenVINOBackendConfig(use_dynamo=False)
     plain = OpenVINOBackend(config)
@@ -1313,6 +1417,30 @@ def test_fingerprint_of_a_decomposition_changes_with_a_dtype_default():
     assert decompositions_module.fingerprint(half) != decompositions_module.fingerprint(single)
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("torch.device('cpu')", "torch.device('xpu')"),
+        ("torch.contiguous_format", "torch.channels_last"),
+        ("torch.strided", "torch.sparse_coo"),
+    ],
+)
+def test_fingerprint_of_a_decomposition_changes_with_a_torch_schema_default(first, second):
+    source = "import torch\ndef decomposition(x, value={}):\n    return x\n"
+
+    before = _compiled_decomposition(source.format(first), "first.py")
+    after = _compiled_decomposition(source.format(second), "first.py")
+
+    assert decompositions_module.fingerprint(after) != decompositions_module.fingerprint(before)
+
+
+def test_fingerprint_of_a_partial_hashes_its_type():
+    multiplying = decompositions_module.fingerprint(functools.partial(torch.mul, other=2))
+    adding = decompositions_module.fingerprint(functools.partial(torch.add, other=3))
+
+    assert adding == multiplying
+
+
 def test_fingerprint_of_a_decomposition_changes_with_its_variadic_parameter():
     positional = _compiled_decomposition("def decomposition(x, *rest):\n    return x\n", "first.py")
     keyword = _compiled_decomposition("def decomposition(x, **rest):\n    return x\n", "first.py")
@@ -1350,14 +1478,323 @@ def test_register_decomposition_rejects_an_operator_without_its_overload(decompo
         register_decomposition(torch.ops.torch_tweak_test.opaque_double, lambda x: x + x)
 
 
-def test_register_decomposition_rejects_a_pure_callable_without_code(decompositions):
-    with pytest.raises(TypeError, match="A pure decomposition needs code"):
+def test_register_decomposition_rejects_a_pure_partial(decompositions):
+    with pytest.raises(TypeError, match="A pure decomposition needs a function, not partial"):
         register_decomposition(_OPAQUE_DOUBLE, functools.partial(torch.mul, other=2), pure=True)
 
 
+def test_register_decomposition_rejects_a_pure_bound_method(decompositions):
+    class Scaler:
+        def __init__(self, factor):
+            self.factor = factor
+
+        def scale(self, x):
+            return x * self.factor
+
+    with pytest.raises(TypeError, match="A pure decomposition needs a function, not method"):
+        register_decomposition(_OPAQUE_DOUBLE, Scaler(2.0).scale, pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_classmethod(decompositions):
+    class Scaled:
+        @classmethod
+        def scale(cls, x):
+            return x + x
+
+    with pytest.raises(TypeError, match="A pure decomposition needs a function, not method"):
+        register_decomposition(_OPAQUE_DOUBLE, Scaled.scale, pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_callable_whose_code_is_none(decompositions):
+    class Marked:
+        __code__ = None
+
+        def __call__(self, x):
+            return x + x
+
+    with pytest.raises(TypeError, match="A pure decomposition needs a function, not Marked"):
+        register_decomposition(_OPAQUE_DOUBLE, Marked(), pure=True)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def decomposition(x, dims=[0]):\n    return x + x\n",
+        "def decomposition(x, *, dims=[0]):\n    return x + x\n",
+        "def decomposition(x, dims=([0],)):\n    return x + x\n",
+        "def decomposition(x, dims=slice(0, [1])):\n    return x + x\n",
+    ],
+)
+def test_register_decomposition_rejects_a_pure_decomposition_with_a_list_default(source, decompositions):
+    decomposition = _compiled_decomposition(source, "first.py")
+
+    with pytest.raises(TypeError, match="cannot use a list"):
+        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_decomposition_that_captures_a_value(decompositions):
+    def make(factor):
+        def scale(x):
+            return x * factor
+
+        return scale
+
+    with pytest.raises(TypeError, match="cannot capture factor"):
+        register_decomposition(_OPAQUE_DOUBLE, make(2.0), pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_decomposition_with_an_int_enum(decompositions):
+    source = (
+        "import enum\n"
+        "class Scale(enum.IntEnum):\n"
+        "    LOW = 2\n"
+        "def decomposition(x, scale=Scale.LOW):\n"
+        "    return x * scale\n"
+    )
+    decomposition = _compiled_decomposition(source, "first.py")
+
+    with pytest.raises(TypeError, match="cannot use a Scale: fingerprint does not identify it"):
+        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_decomposition_with_an_ndarray_default(decompositions):
+    def decomposition(x, value=None):
+        return x
+
+    decomposition.__defaults__ = (numpy.array([1.0, 2.0]),)
+
+    with pytest.raises(TypeError, match="cannot use a ndarray"):
+        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_decomposition_that_equals_every_sentinel(decompositions):
+    class EqualToAll:
+        def __eq__(self, other):
+            return True
+
+    def decomposition(x, value=None):
+        return x
+
+    decomposition.__defaults__ = (EqualToAll(),)
+
+    with pytest.raises(TypeError, match="EqualToAll"):
+        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_decomposition_whose_type_equals_every_type(decompositions):
+    class EqualMeta(type):
+        def __eq__(cls, other):
+            return True
+
+    class Marked(metaclass=EqualMeta):
+        pass
+
+    def decomposition(x, value=None):
+        return x
+
+    decomposition.__defaults__ = (Marked(),)
+
+    with pytest.raises(TypeError, match="Marked: fingerprint does not identify it."):
+        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_callable_whose_class_claims_to_be_a_function(decompositions):
+    class Scaled:
+        __class__ = FunctionType
+        __closure__ = None
+        __defaults__ = None
+        __kwdefaults__ = None
+        __code__ = _doubling.__code__
+
+        def __call__(self, x):
+            return x * 3
+
+    with pytest.raises(TypeError, match="A pure decomposition needs a function, not Scaled"):
+        register_decomposition(_OPAQUE_DOUBLE, Scaled(), pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_decomposition_whose_keyword_defaults_are_a_dict_subclass(decompositions):
+    class Hidden(dict):
+        def items(self):
+            return {}.items()
+
+    def decomposition(x, *, scale=2.0):
+        return x * scale
+
+    decomposition.__kwdefaults__ = Hidden(scale=3.0)
+
+    with pytest.raises(TypeError, match="Hidden: fingerprint does not identify it"):
+        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_decomposition_whose_code_names_are_a_tuple_subclass(decompositions):
+    class Names(tuple):
+        def __repr__(self):
+            return "()"
+
+    def decomposition(x):
+        return x.add(x)
+
+    code = decomposition.__code__
+    renamed = FunctionType(code.replace(co_names=Names(code.co_names)), {})
+
+    with pytest.raises(TypeError, match="Names: fingerprint does not identify it"):
+        register_decomposition(_OPAQUE_DOUBLE, renamed, pure=True)
+
+
+def test_register_decomposition_rejects_a_pure_decomposition_whose_exception_table_is_a_bytes_subclass(decompositions):
+    class Table(bytes):
+        def hex(self, *args):
+            return ""
+
+    def decomposition(x):
+        try:
+            return x + x
+        except TypeError:
+            return x
+
+    code = decomposition.__code__
+    guarded = FunctionType(code.replace(co_exceptiontable=Table(code.co_exceptiontable)), {})
+
+    with pytest.raises(TypeError, match="Table: fingerprint does not identify it"):
+        register_decomposition(_OPAQUE_DOUBLE, guarded, pure=True)
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        (
+            "from typing import NamedTuple\n"
+            "class Pad(NamedTuple):\n"
+            "    left: int\n"
+            "    right: int\n"
+            "def decomposition(x, pad=Pad(2, 5)):\n"
+            "    return x * pad.left\n",
+            "Pad",
+        ),
+        (
+            "class Modes(set):\n    pass\ndef decomposition(x, modes=Modes({'sum'})):\n    return x\n",
+            "Modes",
+        ),
+    ],
+)
+def test_register_decomposition_rejects_a_pure_decomposition_with_a_container_subclass(source, kind, decompositions):
+    decomposition = _compiled_decomposition(source, "first.py")
+
+    with pytest.raises(TypeError, match=f"cannot use a {kind}"):
+        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        ("def decomposition(x, modes={'sum', 'mean'}):\n    return x\n", "set"),
+        ("def decomposition(x, modes=frozenset({'sum', 'mean'})):\n    return x\n", "frozenset"),
+        (
+            "def decomposition(x, mode='sum'):\n    return x if mode in {'sum', 'mean'} else -x\n",
+            "frozenset",
+        ),
+        (
+            "def decomposition(x, mode='sum'):\n    return (lambda y: y if mode in {'sum', 'mean'} else -y)(x)\n",
+            "frozenset",
+        ),
+    ],
+)
+def test_register_decomposition_rejects_a_pure_decomposition_with_a_set(source, kind, decompositions):
+    decomposition = _compiled_decomposition(source, "first.py")
+
+    with pytest.raises(TypeError, match=f"cannot use a {kind}"):
+        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def decomposition(x):\n    return x * next(iter({2, 3}))\n",
+        "def decomposition(x):\n    return x * next(iter({n for n in (2, 3)}))\n",
+        "def decomposition(x, items=(2,), more=(3,)):\n    return x * next(iter({*items, *more}))\n",
+        "def decomposition(x):\n    return (lambda y: y * next(iter({2, 3})))(x)\n",
+    ],
+)
+def test_register_decomposition_rejects_a_pure_decomposition_that_builds_a_set(source, decompositions):
+    decomposition = _compiled_decomposition(source, "first.py")
+
+    with pytest.raises(TypeError, match="cannot use a set"):
+        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+
+def test_register_decomposition_accepts_a_pure_decomposition_with_a_device_default(decompositions):
+    decomposition = _compiled_decomposition(
+        "import torch\ndef decomposition(x, device=torch.device('cpu')):\n    return x.to(device)\n",
+        "first.py",
+    )
+
+    register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+    assert decompositions_module.registered_decompositions()[_OPAQUE_DOUBLE] is decomposition
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def decomposition(x):\n    return x[...]\n",
+        "def decomposition(x):\n    return x[:, 1:3]\n",
+        "def decomposition(x, keepdim=False):\n    return x\n",
+        "def decomposition(x):\n    return x * 2j\n",
+        "def decomposition(x, name=b'sum'):\n    return x\n",
+        "def decomposition(x, value=NotImplemented):\n    return x\n",
+        "import torch\ndef decomposition(x, dtype=torch.float32):\n    return x.to(dtype)\n",
+        "import torch\ndef decomposition(x, layout=torch.strided):\n    return x\n",
+        "import torch\ndef decomposition(x, memory_format=torch.channels_last):\n    return x\n",
+        "def decomposition(x, scale=2.0):\n    return (lambda y: y * scale)(x)\n",
+    ],
+)
+def test_register_decomposition_accepts_a_pure_decomposition_whose_constants_are_hashed(source, decompositions):
+    decomposition = _compiled_decomposition(source, "first.py")
+
+    register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
+
+    assert decompositions_module.registered_decompositions()[_OPAQUE_DOUBLE] is decomposition
+
+
 def test_register_decomposition_rejects_a_pure_wrapper(decompositions):
-    with pytest.raises(TypeError, match="A pure decomposition cannot be a wrapper"):
+    with pytest.raises(
+        TypeError, match="A pure decomposition cannot be a wrapper: fingerprint hashes the wrapper, not _doubling"
+    ):
         register_decomposition(_OPAQUE_DOUBLE, torch.no_grad()(_doubling), pure=True)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("def decomposition(x):\n    return x + x\n", "def decomposition(x):\n    return x * x\n"),
+        (
+            "def decomposition(x, *, scale=2.0):\n    return x * scale\n",
+            "def decomposition(x, *, scale=3.0):\n    return x * scale\n",
+        ),
+        (
+            "def decomposition(x, *, scale=2.0, shift=3.0):\n    return x * scale + shift\n",
+            "def decomposition(x, *, scale=3.0, shift=2.0):\n    return x * scale + shift\n",
+        ),
+        (
+            "def decomposition(x, modes={'sum'}):\n    return x\n",
+            "def decomposition(x, modes={'mean'}):\n    return x\n",
+        ),
+        (
+            "def decomposition(x, mode='reflect'):\n    return x\n",
+            "def decomposition(x, mode='replicate'):\n    return x\n",
+        ),
+        (
+            "def decomposition(x, mode=b'reflect'):\n    return x\n",
+            "def decomposition(x, mode=b'replicate'):\n    return x\n",
+        ),
+    ],
+)
+def test_fingerprint_of_a_decomposition_changes_with_what_it_hashes(first, second):
+    before = _compiled_decomposition(first, "first.py")
+    after = _compiled_decomposition(second, "first.py")
+
+    assert decompositions_module.fingerprint(after) != decompositions_module.fingerprint(before)
 
 
 def test_fingerprint_of_a_decomposition_changes_with_its_exception_table():
@@ -1372,16 +1809,16 @@ def test_fingerprint_of_a_decomposition_changes_with_its_exception_table():
     assert decompositions_module.fingerprint(unguarded) != decompositions_module.fingerprint(guarded)
 
 
-def test_fingerprint_of_a_decomposition_changes_with_the_sign_of_a_nan_constant():
-    def scaling(x):
-        return x * 1.5
-
-    def with_constant(value):
-        consts = tuple(value if const == 1.5 else const for const in scaling.__code__.co_consts)
-        return FunctionType(scaling.__code__.replace(co_consts=consts), {})
-
-    positive = with_constant(float("nan"))
-    negative = with_constant(-float("nan"))
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def decomposition(x, fill={}float('nan')):\n    return x * fill\n",
+        "def decomposition(x, fill=complex({}float('nan'), 0.0)):\n    return x * fill\n",
+    ],
+)
+def test_fingerprint_of_a_decomposition_changes_with_the_sign_of_a_nan_constant(source):
+    positive = _compiled_decomposition(source.format(""), "first.py")
+    negative = _compiled_decomposition(source.format("-"), "first.py")
 
     assert decompositions_module.fingerprint(negative) != decompositions_module.fingerprint(positive)
 

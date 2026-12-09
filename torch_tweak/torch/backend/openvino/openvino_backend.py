@@ -160,6 +160,8 @@ class OpenVINOBackend(Backend):
         self._config = config or OpenVINOBackendConfig()
         self._decompositions = registered_decompositions() if self._config.use_dynamo else {}
         self._reusable_ir_marker = reusable_ir_marker(self._decompositions)
+        # _build replaces the marker when a held function gains a value fingerprint does not identify.
+        self._pure_decomposed = self._reusable_ir_marker is not None
         self._ov_model_dir: Path | None = None
         self._ov_model_xml: Path | None = None
         self._graph_spec: GraphSpec | None = None
@@ -187,8 +189,8 @@ class OpenVINOBackend(Backend):
 
     def _decomposition_fields(self) -> list[str]:
         # A published IR of a backend whose decompositions are not all pure has an empty marker, so a backend that
-        # reuses IRs needs its own key.
-        name = "decomposed" if self._reusable_ir_marker is None else "pure_decomposed"
+        # reuses IRs needs its own key. The name stays the one from __init__.
+        name = "pure_decomposed" if self._pure_decomposed else "decomposed"
         return sorted(f"{name}={op}@{fingerprint(fn)}" for op, fn in self._decompositions.items())
 
     @property
@@ -201,6 +203,9 @@ class OpenVINOBackend(Backend):
 
     def _build(self, module: nn.Module, graph_spec: GraphSpec, data: list[Sample], cache_dir: Path) -> Backend:
         logger.info("Starting OpenVINO backend build")
+        # A function this backend holds can gain a value fingerprint does not identify after it is created.
+        if self._pure_decomposed:
+            self._reusable_ir_marker = reusable_ir_marker(self._decompositions, registry=False)
         self._graph_spec = graph_spec
         self._config.save_to_file(cache_dir)
 

@@ -105,14 +105,26 @@ A decomposition whose result depends only on its arguments and its code can be r
 register_decomposition(torch.ops.mylib.layer_norm.default, layer_norm, pure=True)
 ```
 
-It captures no value that changes, and the globals it reads and the functions it calls do not change.
+It captures no value, and the globals it reads and the functions it calls do not change.
 `reuse_ir` then compiles an IR that it changed, in any process, as it does for an IR that no decomposition changed.
 `OnlineTunedModule` builds OpenVINO with `reuse_ir`, so a restored selection compiles the published IR instead of converting the module again.
 The description of such a backend names its decompositions `pure_decomposed`, so it publishes its own selections and does not restore one published without `pure=True`.
 Every registered decomposition must be pure.
 One that is not, for any operator, makes each backend convert every module that a decomposition changes.
-A callable without its own code cannot be pure, because its hash does not cover the code it runs.
-`functools.partial` and a function wrapped by `functools.wraps`, such as one decorated with `torch.no_grad()`, are rejected.
+When the backend builds, it checks the functions it holds again.
+A value the hash does not identify, added to one of them, turns reuse off.
+A decomposition registered after the backend was created does not change that backend.
+`pure=True` needs a function.
+A bound method, a classmethod, `functools.partial`, and a function that captures a value are rejected, because the hash misses the bound value.
+A function wrapped by `functools.wraps`, such as one decorated with `torch.no_grad()`, is rejected too.
+A subclass of a hashed type, such as `enum.IntEnum` or a `NamedTuple`, is rejected, because the hash does not identify the subclass.
+The hash includes None, numbers, strings, bytes, slices, `torch.dtype`, `torch.device`, `torch.layout`, and `torch.memory_format`, and tuples of those.
+A `set` or `frozenset` is rejected, because its iteration order is not in the hash.
+A set literal of constants in the function body compiles to a `frozenset`, so `mode in {"sum", "mean"}` is rejected.
+A set built at runtime, such as `{2, 3}` or `{*items, *more}`, is rejected too.
+Write a tuple there.
+A default or constant outside that list, such as a list or a tensor, hashes only its type.
+`pure=True` rejects a function that contains one.
 The conversion with `use_dynamo=False` keeps the operator.
 
 ## Next Steps

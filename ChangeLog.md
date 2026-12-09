@@ -12,7 +12,15 @@ SPDX-License-Identifier: Apache-2.0
   decomposition depends only on its arguments and its code. `OpenVINOBackend` with `reuse_ir` then compiles
   an IR that it changed instead of converting the module again, so `OnlineTunedModule` restores such a
   selection after `reset()` or in a later process without `torch.export` and OVC. Every registered
-  decomposition must be pure, and a wrapper made by `functools.wraps` cannot be. The description of such a
+  decomposition must be pure. `pure=True` rejects a bound method, a classmethod, a `functools.partial`, a function
+  that captures a value, a wrapper made by `functools.wraps`, a subclass of a hashed type such as `enum.IntEnum`
+  or a `NamedTuple`, a `set` or `frozenset` (including a set literal or a set built in the function body),
+  an object that only claims to be a function, a keyword-default mapping that is not a `dict`, code whose names
+  or exception table are not the exact built-in types, and a default or constant whose digest keeps only the type,
+  such as a list or a tensor.
+  A backend checks the functions it holds again when it builds. A value added to one of them turns reuse off.
+  A decomposition registered after the backend was created does not change that backend.
+  The digest includes `torch.device`, `torch.layout`, and `torch.memory_format`. The description of such a
   backend names its decompositions `pure_decomposed`, so it tunes once more instead of restoring a selection
   published without `pure=True`
 
