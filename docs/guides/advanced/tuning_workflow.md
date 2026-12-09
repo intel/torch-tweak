@@ -230,7 +230,8 @@ Each backend is a small state machine that enforces safe usage:
 - `ACTIVE` → `INACTIVE`: `deactivate()` releases resources and empties the XPU cache.
   It also resets torch.compile state for the whole process and collects garbage, except inside
   `torch_tweak.torch.utils.memory.keep_process_state()`.
-  `OnlineTunedModule` tunes and switches shapes inside it, since it shares the process with other compiled code.
+  `OnlineTunedModule` tunes, switches shapes, and runs `tune_pending` inside it, since it shares the process with
+  other compiled code.
 - `INACTIVE` → `ACTIVE`: `activate()` restores the backend for inference.
 - `CHECKPOINT_LOADED` → `ACTIVE` or `DEPLOYED`: A backend created from a checkpoint can be activated for tinkering or
   deployed for final use.

@@ -278,6 +278,46 @@ A later process with the same model key and digest builds that backend without t
 A call inside `untuned()` does not build it. The next call outside the block does.
 OpenVINO compiles the IR published there instead of converting the module again.
 
+### Tuning When the Process Is Idle
+
+Tuning one shape can take minutes, and a server cannot hold a request that long.
+With `tune_on_call=False`, the first call with new shapes runs the model, keeps one copy of its inputs, and returns.
+`tune_pending()` restores or tunes the kept shapes later, on the calling thread:
+
+```python
+module = tt.OnlineTunedModule(model, name="mlp-idle", tune_on_call=False)
+with torch.no_grad():
+    module(torch.randn(4, 32, device="xpu"))  # runs the model, keeps shape [4, 32]
+    module(torch.randn(4, 32, device="xpu"))  # runs the model
+module.tune_pending()  # tunes shape [4, 32]
+with torch.no_grad():
+    module(torch.randn(4, 32, device="xpu"))  # runs the selected backend
+```
+
+Call `tune_pending()` when no request is waiting, for example after the request queue stayed empty for a few seconds.
+Nothing interrupts a shape once it started, so a request that arrives meanwhile waits for it.
+`max_shapes=1` tunes one shape and returns, so the server can look at its queue again.
+`max_seconds` starts no new shape after that time. A started shape still finishes.
+Neither limit counts the activations at the end, described below.
+`pending_shapes` tells whether there is anything to tune.
+`tune_pending()` must not run while another thread calls the module.
+
+A call with a new shape in this mode does not tune, restore a published selection, fingerprint the weights, or deactivate a backend.
+`tune_pending()` does all of that, so a shape published by another process also waits for it.
+It works under the inference, grad, and autocast modes and on the stream of the first call of each shape, so the backend matches the calls that follow.
+Only the stream of the module's device is recorded. An input on another device is read on the current stream of that device.
+Other context of the call, such as a framework's own forward context, is the caller's to set around `tune_pending()`, and it must suit every shape of the module.
+Each shape deactivates every backend before it tunes, as on the first call.
+At the end, also after an error, the backends that were active before `tune_pending()` and those it tuned activate again as far as `max_active_shapes` and `max_active_weight_copies` allow.
+The limits keep the shapes it tuned before those that were active, and the most recent first within each group.
+An activation that fails there is logged and ends the activations. Each remaining shape activates on its next call.
+An interrupt such as Ctrl+C skips these activations, and each backend activates on the next call of its shape.
+`max_pending_shapes` (default 16) bounds the kept shapes, each one copy of its inputs on their device.
+Further new shapes run the model and are not kept until a kept shape is tuned. This is logged once.
+A shape whose inputs cannot be copied, or that no backend runs, runs the model from then on.
+Any other error reaches the caller of `tune_pending()`, and its shape goes to the back of the queue.
+Calls inside `untuned()` keep nothing, and `reset()` drops the kept shapes.
+
 ## Dry Run Mode
 
 You can run tuning in dry-run mode. It records samples of data, detects batch and dynamic axes, and detects graphs of execution but does not call the actual backend to tune. This allows debugging if everything is working as expected.
