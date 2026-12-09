@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 import pytest
 import torch
 
-from tests.toy_backends import BuildFailsBackend
+from tests.toy_backends import BuildFailsBackend, SleepBackend
+from torch_tweak.torch.backend import backend as backend_module
 from torch_tweak.torch.backend.backend import BackendConfig, samples_for_checkpoint
 from torch_tweak.utils.hashing import hash_string
 
@@ -377,3 +378,18 @@ def test_failed_build_logs_the_traceback_as_text_without_frames(caplog, tmp_path
     (record,) = caplog.records
     assert record.exc_info is None
     assert "RuntimeError: Build failed" in record.getMessage()
+
+
+def failing_memory_release(device):
+    raise RuntimeError("device error")
+
+
+def test_backend_is_inactive_when_returning_its_memory_fails(monkeypatch, tmp_path):
+    backend = SleepBackend()
+    backend.build(torch.nn.Identity(), None, [((torch.ones(1),), {})], torch.device("cpu"), tmp_path)
+    monkeypatch.setattr(backend_module, "free_device_memory", failing_memory_release)
+
+    with pytest.raises(RuntimeError, match="device error"):
+        backend.deactivate()
+
+    assert backend.is_active is False

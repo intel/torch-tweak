@@ -254,8 +254,15 @@ It does not copy the inputs and does not tune.
 A call with shapes that are already tuned runs their backend.
 Blocks nest, and a block covers one `OnlineTunedModule`.
 
-Only the backend of the last call stays active.
-Returning to other shapes activates their backend again, which can recompile it.
+The backends of up to `max_active_shapes` shapes (default 4) stay active, and the least recently used shape is deactivated first.
+Alternating between active shapes does not activate their backends again.
+Each active XPU graph keeps its own memory pool. Lower `max_active_shapes` when the rest of the pipeline runs out of device memory, or when the log shows "Activating the backend failed", which drops that shape until `reset()`.
+Backends that hold their own copy of the weights, such as OpenVINO, are also limited by `max_active_weight_copies` (default 1).
+With that default, two shapes that both selected such a backend compile it again on every switch. Raise the limit when the device has room for more copies of the weights.
+A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not decide which backend wins.
+A backend that fails to activate also deactivates the others.
+A deactivated shape activates its backend again on its next call, which can record or compile it again.
+`forward` must not replace a parameter or buffer, since an active graph of another shape keeps reading the replaced one.
 Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
 The backends run under `torch.no_grad`, so use `OnlineTunedModule` for inference.
 The module stays on its device and keeps its `forward`.
