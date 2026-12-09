@@ -1,0 +1,193 @@
+name: Prepare release
+
+# Automatically prepare a release PR for the specified version.
+# It should follow the same steps as RELEASE_STEPS.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without v (e.g. 0.1.0 or 0.1.0rc1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-prepare
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Validate release request
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "${REF}" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow from main."
+            exit 1
+          fi
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$ ]]; then
+            echo "::error::Version must match X.Y.Z or X.Y.ZrcN, without a v prefix."
+            exit 1
+          fi
+
+      - name: Checkout Torch Tweak repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Reject an existing release tag
+        run: |
+          if git show-ref --verify --quiet "refs/tags/v${VERSION}"; then
+            echo "::error::Tag v${VERSION} already exists."
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Update release metadata and draft changelog
+        run: |
+          python - <<'PY'
+          import datetime
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          version = os.environ["VERSION"]
+          # Include all RC changes again when preparing the final release.
+          previous_tag = subprocess.check_output(
+              ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*rc*"],
+              text=True,
+          ).strip()
+          history = subprocess.check_output(
+              ["git", "log", "--reverse", "--format=%s%x1f%b%x1e", f"{previous_tag}..HEAD"],
+              text=True,
+          )
+          sections = {"Breaking changes": [], "Features": [], "Fixes": []}
+          for commit in history.split("\x1e"):
+              if not commit.strip():
+                  continue
+              subject, body = commit.strip("\n").split("\x1f", 1)
+              match = re.fullmatch(r"(\w+)(?:\(([^)]+)\))?(!)?: (.+)", subject)
+              if not match:
+                  continue
+              kind, scope, breaking, _ = match.groups()
+              if scope in {"ci", "docs", "tests", "build"}:
+                  continue
+              if breaking or re.search(r"^BREAKING[ -]CHANGE:", body, re.MULTILINE):
+                  section = "Breaking changes"
+              elif kind in {"feat", "perf"}:
+                  section = "Features"
+              elif kind in {"fix", "security"}:
+                  section = "Fixes"
+              else:
+                  continue
+              sections[section].append(f"- {subject}\n")
+
+          changelog = Path("ChangeLog.md")
+          text = changelog.read_text(encoding="utf-8")
+          if re.search(rf"^## {re.escape(version)}$", text, re.MULTILINE):
+              raise SystemExit(f"ChangeLog.md already contains version {version}")
+          heading = re.search(r"^## ", text, re.MULTILINE)
+          if heading is None:
+              raise SystemExit("Cannot find the previous release in ChangeLog.md")
+          entry = f"## {version}\n\n<!-- Draft: curate these entries before merging; see RELEASE_STEPS.md. -->\n\n"
+          for section, bullets in sections.items():
+              if bullets:
+                  entry += f"**{section}**:\n" + "".join(bullets) + "\n"
+
+
+          def replace_once(path, pattern, replacement):
+              original = path.read_text(encoding="utf-8")
+              updated, count = re.subn(pattern, replacement, original, flags=re.MULTILINE)
+              if count != 1:
+                  raise SystemExit(f"Expected one match for {pattern!r} in {path}, got {count}")
+              path.write_text(updated, encoding="utf-8")
+
+
+          for project in [Path("pyproject.toml"), *sorted(Path("examples").glob("*/pyproject.toml"))]:
+              replace_once(project, r'fallback_version = "[^"]*"', f'fallback_version = "{version}"')
+          replace_once(Path("CITATION.cff"), r'^version: .*$', f'version: "{version}"')
+          today = datetime.datetime.now(datetime.UTC).date().isoformat()
+          replace_once(Path("CITATION.cff"), r'^date-released: .*$', f"date-released: {today}")
+          changelog.write_text(text[: heading.start()] + entry + text[heading.start() :], encoding="utf-8")
+          PY
+
+      - name: Regenerate all lockfiles
+        run: |
+          rm uv.lock
+          uv lock
+          for project in examples/*/pyproject.toml; do
+            (
+              cd "$(dirname "${project}")"
+              rm uv.lock
+              uv lock
+            )
+          done
+          git diff --check
+
+      - name: Create or update release PR
+        id: pr
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ github.token }}
+          base: main
+          branch: rel-v${{ inputs.version }}
+          commit-message: "chore: release v${{ inputs.version }}"
+          title: "chore: release v${{ inputs.version }}"
+          sign-commits: true
+          sign-off: true
+          draft: true
+          add-paths: |
+            pyproject.toml
+            uv.lock
+            examples/*/pyproject.toml
+            examples/*/uv.lock
+            CITATION.cff
+            ChangeLog.md
+          body: |
+            ## Prepare release v${{ inputs.version }}
+
+            Updates all fallback versions, regenerates the core and example lockfiles,
+            updates the citation version and UTC date, and drafts a changelog from
+            conventional commits since the previous stable release.
+
+            Follow [RELEASE_STEPS.md](${{ github.server_url }}/${{ github.repository }}/blob/main/RELEASE_STEPS.md) before merging:
+            - [ ] Review all changes since the previous release, including changes
+              whose commit titles were not included automatically.
+            - [ ] Curate the changelog: keep only user-visible changes, one or two lines
+              per bullet; explain migrations and major-version API changes.
+              Remove the draft comment.
+            - [ ] Review dependency changes from the freshly resolved lockfiles.
+            - [ ] Verify CI, packaging, and the intended package version.
+
+            After merging, create, verify, and push the signed `v${{ inputs.version }}`
+            tag on the merged commit, then follow the publishing steps.
+            This workflow does not create tags or publish a release.
+
+      - name: Link release PR
+        env:
+          PR_URL: ${{ steps.pr.outputs.pull-request-url }}
+        run: |
+          printf 'Release preparation PR: %s\n' "${PR_URL}" >> "${GITHUB_STEP_SUMMARY}"
