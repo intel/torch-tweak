@@ -4,11 +4,11 @@
 
 from __future__ import annotations
 
-import dis
-import inspect
+import re
 import struct
 from collections.abc import Callable, Mapping
-from types import CodeType, FunctionType
+from dataclasses import dataclass
+from types import CodeType
 from typing import Any
 
 import torch
@@ -16,24 +16,24 @@ from torch._ops import OpOverload, OpOverloadPacket
 
 from torch_tweak.utils.hashing import hash_string
 
-_decompositions: dict[OpOverload, Callable[..., Any]] = {}
-_pure_decompositions: dict[OpOverload, Callable[..., Any]] = {}
-# bool is its own type here. It is a subclass of int, and its repr is not the number.
-_EXACT_VALUE_TYPES = (
-    bool,
-    int,
-    float,
-    complex,
-    str,
-    bytes,
-    torch.dtype,
-    torch.device,
-    torch.layout,
-    torch.memory_format,
-)
+
+@dataclass(frozen=True)
+class Decomposition:
+    """A function that replaces an operator, and the version that names its result.
+
+    ``version`` is the version passed to ``register_decomposition`` followed by the ``fingerprint`` of ``function``.
+    """
+
+    function: Callable[..., Any]
+    version: str
 
 
-def register_decomposition(op: OpOverload, decomposition: Callable[..., Any], *, pure: bool = False) -> None:
+_decompositions: dict[OpOverload, Decomposition] = {}
+
+
+def register_decomposition(
+    op: OpOverload, decomposition: Callable[..., Any], *, version: str = "initialversion"
+) -> None:
     """Replaces ``op`` with ``decomposition`` in the ``torch.export`` program that OVC converts.
 
     OVC has no conversion rule for a custom operator.
@@ -48,28 +48,26 @@ def register_decomposition(op: OpOverload, decomposition: Callable[..., Any], *,
     A strategy or an ``OnlineTunedModule`` created earlier holds backends without it.
     The conversion without ``torch.export`` (``use_dynamo=False``) keeps ``op``.
 
-    Pass ``pure=True`` when the result of ``decomposition`` depends only on its arguments and on what ``fingerprint``
-    hashes: it captures no value, and the globals it reads and the functions it calls do not change.
-    ``decomposition`` is a function.
-    An object that only claims to be one is rejected.
-    A bound method, a classmethod, ``functools.partial``, and a function that captures a value are rejected, because
-    the hash misses the bound value.
-    A default or constant that ``fingerprint`` hashes only as its type, such as a list or a tensor, is rejected too.
-    So is a subclass of a hashed type, such as ``enum.IntEnum`` or a ``NamedTuple``, because the hash does not
-    identify the subclass.
-    A ``set`` or ``frozenset`` is rejected, because its iteration order is not in the hash.
-    A set literal of constants in the function body compiles to a ``frozenset``, so it is rejected the same way.
-    A set built at runtime, such as ``{2, 3}`` or ``{*items, *more}``, is rejected too.
-    ``torch.device``, ``torch.layout``, and ``torch.memory_format`` are hashed by value, as ``torch.dtype`` is.
-    ``OpenVINOBackend`` with ``reuse_ir`` then compiles an IR that ``decomposition`` changed, in any process, instead
-    of converting the module again.
-    This holds only when every decomposition registered when the backend is created is pure.
-    One that is not makes the backend convert every module that a decomposition changes.
+    ``version`` and the ``fingerprint`` of ``decomposition`` name its result.
+    They are part of the description of the backend, so a selection published with another version or another
+    fingerprint is not restored.
+    ``OpenVINOBackend`` with ``reuse_ir`` compiles an IR that decompositions of the same operators, versions, and
+    fingerprints changed, in any process, instead of converting the module again.
+    The fingerprint of a Python function changes with its code, and with the constants and defaults of the types
+    that ``fingerprint`` lists.
+    Change ``version`` when the result changes for another reason: a value ``decomposition`` captures, a global it
+    reads, a function it calls, or a default of another type.
+    A callable that is not a Python function, such as a builtin, a ``functools.partial``, or an object with
+    ``__call__``, has the fingerprint of its type, so any change to it needs a new ``version``.
+    Otherwise a later process compiles the IR converted with the old result.
+    A backend created earlier keeps the old version, and it publishes what it converts under that version.
+    So change what ``decomposition`` reads before creating the backends that use it.
+    Change ``version`` together with the code too, so the description of the backend says which version it runs.
+    ``version`` holds letters, digits, ``.``, ``_``, ``+``, and ``-``.
 
     Raises:
-        TypeError: ``op`` is not an overload, such as ``torch.ops.mylib.op`` instead of ``torch.ops.mylib.op.default``,
-            or ``pure`` is True and ``decomposition`` is not a function, captures a value, is wrapped by
-            ``functools.wraps``, or contains a value that ``fingerprint`` does not identify.
+        TypeError: ``op`` is not an overload, such as ``torch.ops.mylib.op`` instead of ``torch.ops.mylib.op.default``.
+        ValueError: ``version`` is not a string, is empty, or holds another character.
     """
     if not isinstance(op, OpOverload):
         if isinstance(op, OpOverloadPacket):
@@ -77,71 +75,38 @@ def register_decomposition(op: OpOverload, decomposition: Callable[..., Any], *,
         else:
             overloads = "torch.ops.<namespace>.<name>.default"
         raise TypeError(f"register_decomposition needs an overload such as {overloads}, not {op!r}")
-    # isinstance trusts __class__. An instance can claim to be a function.
-    if pure and type(decomposition) is not FunctionType:
-        raise TypeError(f"A pure decomposition needs a function, not {type(decomposition).__name__}")
-    if pure and (wrapped := inspect.unwrap(decomposition)) is not decomposition:
-        name = getattr(wrapped, "__qualname__", type(wrapped).__qualname__)
-        raise TypeError(
-            f"A pure decomposition cannot be a wrapper: fingerprint hashes the wrapper, not {name}. "
-            "Register the function without its decorator."
-        )
-    if pure and decomposition.__closure__:
-        names = ", ".join(decomposition.__code__.co_freevars)
-        raise TypeError(f"A pure decomposition cannot capture {names}: fingerprint misses the captured value.")
-    if pure and (kind := _unidentified(decomposition)) is not None:
-        raise TypeError(f"A pure decomposition cannot use a {kind}: fingerprint does not identify it.")
-    _decompositions[op] = decomposition
-    if pure:
-        _pure_decompositions[op] = decomposition
-    else:
-        _pure_decompositions.pop(op, None)
+    # The backend key joins the names with "," and the IR marker with newlines.
+    if not isinstance(version, str) or not re.fullmatch(r"[\w.+-]+", version):
+        raise ValueError(f"version holds letters, digits, '.', '_', '+', and '-', not {version!r}")
+    _decompositions[op] = Decomposition(decomposition, f"{version}-{fingerprint(decomposition)}")
 
 
-def registered_decompositions() -> dict[OpOverload, Callable[..., Any]]:
+def registered_decompositions() -> dict[OpOverload, Decomposition]:
     """Returns a copy of the registered decompositions."""
     return dict(_decompositions)
+
+
+def described_decompositions(decompositions: Mapping[OpOverload, Decomposition]) -> list[str]:
+    """Names each of ``decompositions`` by its operator and version, in sorted order, the same in every process."""
+    return sorted(f"{op}@{decomposition.version}" for op, decomposition in decompositions.items())
 
 
 def fingerprint(decomposition: Callable[..., Any]) -> str:
     """Hashes the instructions, names, constants and defaults of ``decomposition``.
 
-    A changed function then names a different backend, and a published selection measured with the old one is
-    not restored.
     The hash leaves out the file and the line of the function, so an unchanged function keeps its hash.
     It does not cover the values that ``decomposition`` captures, the globals it reads, or the functions it calls.
     A default or constant other than None, a number, a string, bytes, a slice, a ``torch.dtype``, a ``torch.device``,
-    a ``torch.layout``, a ``torch.memory_format``, or a tuple or set of them hashes its type.
+    a ``torch.layout``, a ``torch.memory_format``, or a tuple, list, set, or dict of them hashes its type.
     A callable without ``__code__``, such as ``functools.partial``, hashes its type.
     A function wrapped by ``functools.wraps`` hashes the wrapper.
     """
-    return _digest(decomposition)[:8]
-
-
-def reusable_ir_marker(decompositions: Mapping[OpOverload, Callable[..., Any]], *, registry: bool = True) -> str | None:
-    """Names an IR that ``decompositions`` changed, the same way in every process.
-
-    None when ``decompositions`` is empty, a pure decomposition contains a value that ``fingerprint`` does not
-    identify, or, when ``registry`` is true, one of them is not registered with ``pure=True``.
-    ``registry`` is false for a backend that already recorded that its decompositions were pure.
-    A registration made after that backend was created does not change its name.
-    """
-    if not decompositions or (
-        registry and any(_pure_decompositions.get(op) is not fn for op, fn in decompositions.items())
-    ):
-        return None
-    if any(_unidentified(fn) is not None for fn in decompositions.values()):
-        return None
-    # The full digest, because the 32 bits of fingerprint collide for functions that differ in one constant.
-    return "\n".join(sorted(f"{op}@{_digest(fn)}" for op, fn in decompositions.items()))
-
-
-def _digest(decomposition: Callable[..., Any]) -> str:
     code = getattr(decomposition, "__code__", None)
     if code is None:
-        return hash_string(repr(type(decomposition)))
+        return hash_string(repr(type(decomposition)))[:8]
     kwdefaults = sorted((decomposition.__kwdefaults__ or {}).items())
-    return hash_string(repr([_described(code), _described(decomposition.__defaults__), _described(tuple(kwdefaults))]))
+    described = repr([_described(code), _described(decomposition.__defaults__), _described(tuple(kwdefaults))])
+    return hash_string(described)[:8]
 
 
 def _described(value: Any) -> Any:
@@ -152,6 +117,11 @@ def _described(value: Any) -> Any:
         return [value.co_code.hex(), value.co_exceptiontable.hex(), names, counts, _described(value.co_consts)]
     if isinstance(value, tuple):
         return [_described(item) for item in value]
+    # An operator schema default of type int[] or float[] is a list.
+    if isinstance(value, list):
+        return ["list", *(_described(item) for item in value)]
+    if isinstance(value, dict):
+        return ["dict", *([_described(key), _described(item)] for key, item in value.items())]
     if isinstance(value, slice):
         return ["slice", _described((value.start, value.stop, value.step))]
     if isinstance(value, (set, frozenset)):
@@ -165,49 +135,6 @@ def _described(value: Any) -> Any:
         value, (bool, int, str, bytes, torch.dtype, torch.device, torch.layout, torch.memory_format)
     ):
         return repr(value)
-    return type(value).__qualname__
-
-
-def _unidentified(decomposition: Callable[..., Any]) -> str | None:
-    """Returns the type name of a value in ``decomposition`` that ``fingerprint`` does not identify."""
-    kwdefaults = decomposition.__kwdefaults__
-    # The interpreter reads the stored items. A dict subclass can override the methods _digest calls.
-    if kwdefaults is not None and type(kwdefaults) is not dict:
-        return type(kwdefaults).__qualname__
-    return _unhashed_type((decomposition.__defaults__, tuple((kwdefaults or {}).items()), decomposition.__code__))
-
-
-def _unidentified_code(code: CodeType) -> str | None:
-    """Returns the type name of a value in ``code`` that ``fingerprint`` does not identify."""
-    # _described hashes repr(co_names) and co_exceptiontable.hex(). A subclass can override both.
-    if type(code.co_names) is not tuple:
-        return type(code.co_names).__qualname__
-    if type(code.co_exceptiontable) is not bytes:
-        return type(code.co_exceptiontable).__qualname__
-    # A set built here is not a constant. Its iteration order depends on PYTHONHASHSEED.
-    if any(instruction.opname in {"BUILD_SET", "SET_ADD", "SET_UPDATE"} for instruction in dis.get_instructions(code)):
-        return "set"
-    return _unhashed_type(code.co_consts)
-
-
-def _unhashed_type(value: Any) -> str | None:
-    """Returns the type name of a value ``fingerprint`` does not identify."""
-    if value is None or value is Ellipsis or value is NotImplemented:
-        return None
-    if type(value) is CodeType:
-        return _unidentified_code(value)
-    if type(value) is slice:
-        return _unhashed_type((value.start, value.stop, value.step))
-    # A NamedTuple is a tuple, and iteration drops its field names.
-    # A set is not walked: its iteration order depends on PYTHONHASHSEED.
-    if type(value) is tuple:
-        for item in value:
-            if (found := _unhashed_type(item)) is not None:
-                return found
-        return None
-    # `in` uses ==. A metaclass can make its type compare equal to every allowed type.
-    if any(type(value) is kind for kind in _EXACT_VALUE_TYPES):
-        return None
     return type(value).__qualname__
 
 

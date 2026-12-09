@@ -93,38 +93,26 @@ So is a positional argument whose value equals its default, when the same holds 
 The decomposition therefore repeats the operator signature with its names and defaults.
 Each `OpenVINOBackend` created after the registration applies it.
 Register before creating a strategy or an `OnlineTunedModule`, because they create their backends up front.
-The backend description names the operator and a hash of the code and defaults of the decomposition.
-A backend selected before the registration is therefore not restored for the same shapes, and they tune again.
-The hash does not cover captured values, globals, or the functions the decomposition calls.
-A change there can restore a selection measured with the old decomposition.
-The backend still converts that module with the current decomposition, because `reuse_ir` skips an IR that a decomposition changed, unless that decomposition is pure.
+The backend description names the operator, the version of the decomposition, and a hash of its code, constants, and defaults.
+A backend selected with another version or hash is therefore not restored for the same shapes, and they tune again.
+`reuse_ir` compiles an IR that a decomposition of the same version and hash changed, in any process.
+`OnlineTunedModule` builds OpenVINO with `reuse_ir`, so a restored selection compiles the published IR instead of converting the module again.
 
-A decomposition whose result depends only on its arguments and its code can be registered with `pure=True`:
+The version is `initialversion` unless you pass another one:
 
 ```python
-register_decomposition(torch.ops.mylib.layer_norm.default, layer_norm, pure=True)
+register_decomposition(torch.ops.mylib.layer_norm.default, layer_norm, version="2")
 ```
 
-It captures no value, and the globals it reads and the functions it calls do not change.
-`reuse_ir` then compiles an IR that it changed, in any process, as it does for an IR that no decomposition changed.
-`OnlineTunedModule` builds OpenVINO with `reuse_ir`, so a restored selection compiles the published IR instead of converting the module again.
-The description of such a backend names its decompositions `pure_decomposed`, so it publishes its own selections and does not restore one published without `pure=True`.
-Every registered decomposition must be pure.
-One that is not, for any operator, makes each backend convert every module that a decomposition changes.
-When the backend builds, it checks the functions it holds again.
-A value the hash does not identify, added to one of them, turns reuse off.
-A decomposition registered after the backend was created does not change that backend.
-`pure=True` needs a function.
-A bound method, a classmethod, `functools.partial`, and a function that captures a value are rejected, because the hash misses the bound value.
-A function wrapped by `functools.wraps`, such as one decorated with `torch.no_grad()`, is rejected too.
-A subclass of a hashed type, such as `enum.IntEnum` or a `NamedTuple`, is rejected, because the hash does not identify the subclass.
-The hash includes None, numbers, strings, bytes, slices, `torch.dtype`, `torch.device`, `torch.layout`, and `torch.memory_format`, and tuples of those.
-A `set` or `frozenset` is rejected, because its iteration order is not in the hash.
-A set literal of constants in the function body compiles to a `frozenset`, so `mode in {"sum", "mean"}` is rejected.
-A set built at runtime, such as `{2, 3}` or `{*items, *more}`, is rejected too.
-Write a tuple there.
-A default or constant outside that list, such as a list or a tensor, hashes only its type.
-`pure=True` rejects a function that contains one.
+The version holds letters, digits, `.`, `_`, `+`, and `-`.
+The hash covers the defaults and constants that are None, numbers, strings, bytes, slices, `torch.dtype`, `torch.device`, `torch.layout`, and `torch.memory_format`, and tuples, lists, sets, and dicts of those.
+It does not cover captured values, globals, the functions the decomposition calls, or a default of another type, such as a tensor.
+A callable that is not a Python function, such as a builtin, a `functools.partial`, or an object with `__call__`, hashes only its type.
+Change the version when one of those changes the result.
+Otherwise a later process restores the selection and compiles the IR converted with the old decomposition.
+A backend created earlier keeps the old version, and it publishes what it converts under that version.
+So change what the decomposition reads before creating the strategy or the `OnlineTunedModule` that uses it.
+Change the version together with the code too, so the description says which version the backend runs.
 The conversion with `use_dynamo=False` keeps the operator.
 
 ## Next Steps

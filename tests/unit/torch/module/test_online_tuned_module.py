@@ -1003,7 +1003,6 @@ def test_strategy_that_does_not_describe_its_backends_tunes_again_when_they_chan
 def decompositions(monkeypatch) -> dict:
     registered: dict = {}
     monkeypatch.setattr(decompositions_module, "_decompositions", registered)
-    monkeypatch.setattr(decompositions_module, "_pure_decompositions", {})
     return registered
 
 
@@ -1046,45 +1045,8 @@ def _conversion_fails(*args, **kwargs):
     raise RuntimeError("conversion")
 
 
-def test_a_later_module_restores_an_ir_that_a_pure_decomposition_changed_without_converting(
-    decompositions, monkeypatch
-):
-    register_decomposition(torch.ops.torch_tweak_test.online_double.default, lambda x: x + x, pure=True)
-    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=openvino_strategy())(torch.tensor([[1.0, 3.0]]))
-    monkeypatch.setattr(ov_model_converter, "convert_model", _conversion_fails)
-    strategy = openvino_strategy()
-
-    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
-
-    assert strategy.tune_calls == 0
-
-
-def test_a_module_created_before_its_decomposition_is_registered_again_publishes_an_ir_that_a_later_module_restores(
-    decompositions, monkeypatch
-):
-    op = torch.ops.torch_tweak_test.online_double.default
-    register_decomposition(op, lambda x: x + x, pure=True)
-    earlier = OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=openvino_strategy())
-    register_decomposition(op, lambda x: x + x, pure=True)
-    earlier(torch.tensor([[1.0, 3.0]]))
-    monkeypatch.setattr(ov_model_converter, "convert_model", _conversion_fails)
-    strategy = openvino_strategy()
-
-    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
-
-    assert strategy.tune_calls == 0
-
-
-def test_a_module_whose_decomposition_became_pure_publishes_an_ir_that_a_later_module_restores_without_converting(
-    decompositions, monkeypatch
-):
-    def doubling_op(x):
-        return x + x
-
-    op = torch.ops.torch_tweak_test.online_double.default
-    register_decomposition(op, doubling_op)
-    OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=openvino_strategy())(torch.tensor([[1.0, 3.0]]))
-    register_decomposition(op, doubling_op, pure=True)
+def test_a_later_module_restores_an_ir_that_a_decomposition_changed_without_converting(decompositions, monkeypatch):
+    register_decomposition(torch.ops.torch_tweak_test.online_double.default, lambda x: x + x)
     OnlineTunedModule(DoublingThenOpaqueDouble(), "doubling", strategy=openvino_strategy())(torch.tensor([[1.0, 3.0]]))
     monkeypatch.setattr(ov_model_converter, "convert_model", _conversion_fails)
     strategy = openvino_strategy()

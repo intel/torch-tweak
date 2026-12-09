@@ -30,8 +30,8 @@ from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
 OV_MODEL_XML_NAME = "model.xml"
 OV_MODEL_BIN_NAME = "model.bin"
-# Written next to the IR when a decomposition replaced an operator of the module. Holds `reusable_ir_marker` of
-# the decompositions once the IR is complete, or nothing when it is None.
+# Written next to the IR when a decomposition replaced an operator of the module. Holds `decomposed_marker` of the
+# converter once the IR is complete, and nothing before.
 OV_MODEL_DECOMPOSED_NAME = "decomposed"
 
 logger = logging.getLogger(__name__)
@@ -45,17 +45,17 @@ class OpenVINOModelConverter:
         output_dir: Path,
         use_dynamo: bool = True,
         decompositions: Mapping[OpOverload, Callable[..., Any]] | None = None,
-        reusable_marker: str | None = None,
+        decomposed_marker: bytes = b"",
     ):
         """Configure IR output directory and conversion mode (``torch.export`` vs trace).
 
         ``decompositions`` replace operators in the ``torch.export`` program, see ``register_decomposition``.
-        ``reusable_marker`` is ``reusable_ir_marker(decompositions)``, written to the marker of a decomposed IR.
+        ``decomposed_marker`` names ``decompositions`` in the marker of an IR that they changed.
         """
         self.output_dir = output_dir
         self.use_dynamo = use_dynamo
         self.decompositions = decompositions or {}
-        self.reusable_marker = reusable_marker
+        self.decomposed_marker = decomposed_marker
 
     def convert(self, module: nn.Module, sample: Sample, graph_spec: GraphSpec) -> Path:
         """Convert module to OpenVINO IR under ``output_dir`` and return the ``.xml`` path."""
@@ -87,8 +87,8 @@ class OpenVINOModelConverter:
             serialize(ov_model, xml_path.as_posix(), bin_path.as_posix())
             secure_file(xml_path)
             secure_file(bin_path)
-            if decomposed and self.reusable_marker:
-                marker.write_bytes(self.reusable_marker.encode())
+            if decomposed:
+                marker.write_bytes(self.decomposed_marker)
             logger.info("OpenVINO IR saved: %s", xml_path)
             return xml_path
         except Exception as e:

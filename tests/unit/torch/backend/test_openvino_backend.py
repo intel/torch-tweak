@@ -941,7 +941,6 @@ def test_openvino_backend_does_not_copy_non_tensor_arguments(tmp_path, torch_dev
 def decompositions(monkeypatch) -> dict:
     registered: dict = {}
     monkeypatch.setattr(decompositions_module, "_decompositions", registered)
-    monkeypatch.setattr(decompositions_module, "_pure_decompositions", {})
     return registered
 
 
@@ -1027,9 +1026,31 @@ def test_openvino_backend_description_and_key_name_the_registered_decompositions
     decomposing = OpenVINOBackend()
 
     assert re.fullmatch(
-        r"OpenVINOBackend\(decomposed=torch_tweak_test\.opaque_double\.default@[0-9a-f]{8}\)", decomposing.describe()
+        r"OpenVINOBackend\(decomposed=torch_tweak_test\.opaque_double\.default@initialversion-[0-9a-f]{8}\)",
+        decomposing.describe(),
     )
     assert decomposing.key() != plain.key()
+
+
+def test_openvino_backend_description_names_the_version_of_the_decomposition(decompositions):
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x, version="layer-norm-2")
+
+    backend = OpenVINOBackend()
+
+    assert re.fullmatch(
+        r"OpenVINOBackend\(decomposed=torch_tweak_test\.opaque_double\.default@layer-norm-2-[0-9a-f]{8}\)",
+        backend.describe(),
+    )
+
+
+def test_openvino_backend_key_changes_with_the_version_of_the_decomposition(decompositions):
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, version="1")
+    first = OpenVINOBackend()
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, version="2")
+
+    second = OpenVINOBackend()
+
+    assert second.key() != first.key()
 
 
 def test_openvino_backend_description_changes_with_the_decomposition(decompositions):
@@ -1052,7 +1073,9 @@ def test_openvino_backend_key_changes_with_the_decomposition(decompositions):
     assert multiplying.key() != adding.key()
 
 
-def test_openvino_backend_with_decompositions_converts_despite_reuse_ir(decompositions, tmp_path, torch_device):
+def test_openvino_backend_with_reuse_ir_converts_an_ir_that_a_decomposition_with_other_code_changed(
+    decompositions, tmp_path, torch_device
+):
     config = OpenVINOBackendConfig(reuse_ir=True)
     sample = _opaque_sample(torch_device)
     register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x)
@@ -1082,10 +1105,10 @@ def test_openvino_backend_created_before_a_decomposition_is_registered_again_reu
 ):
     config = OpenVINOBackendConfig(reuse_ir=True)
     sample = _opaque_sample(torch_device)
-    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
     first = OpenVINOBackend(config)
     second = OpenVINOBackend(config)
-    register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x, pure=True)
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x * 3)
     backend_build(first, _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
 
     backend = backend_build(second, _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
@@ -1093,48 +1116,12 @@ def test_openvino_backend_created_before_a_decomposition_is_registered_again_reu
     torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
 
 
-def test_openvino_backend_with_reuse_ir_converts_after_a_pure_decomposition_gains_an_unhashed_default(
-    decompositions, tmp_path, torch_device
-):
-    def decomposition(x, scale=(1,)):
-        return x * scale[0]
-
-    register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-    config = OpenVINOBackendConfig(reuse_ir=True)
-    sample = _opaque_sample(torch_device)
-    first = OpenVINOBackend(config)
-    second = OpenVINOBackend(config)
-    decomposition.__defaults__ = ([2],)
-    backend_build(first, _Opaque(), [sample], tmp_path, torch_device)
-    decomposition.__defaults__ = ([3],)
-
-    backend = backend_build(second, _Opaque(), [sample], tmp_path, torch_device)
-
-    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[3.0, 6.0]]))
-
-
-def test_openvino_backend_keeps_its_key_when_a_pure_decomposition_gains_an_unhashed_default_before_the_build(
-    decompositions, tmp_path, torch_device
-):
-    def decomposition(x, scale=(2,)):
-        return x * scale[0]
-
-    register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-    backend = OpenVINOBackend(OpenVINOBackendConfig(reuse_ir=True))
-    decomposition.__defaults__ = ([2],)
-    key = backend.key()
-
-    built = backend_build(backend, _OpaqueScaled(1.0), [_opaque_sample(torch_device)], tmp_path, torch_device)
-
-    assert built.key() == key
-
-
-def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_a_pure_decomposition_changed(
+def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_the_same_decomposition_changed(
     decompositions, tmp_path, torch_device
 ):
     config = OpenVINOBackendConfig(reuse_ir=True)
     sample = _opaque_sample(torch_device)
-    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
     backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
 
     backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
@@ -1142,90 +1129,39 @@ def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_a_pure_decomposition
     torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
 
 
-def test_openvino_backend_with_reuse_ir_converts_an_ir_that_another_pure_decomposition_changed(
+def test_openvino_backend_with_reuse_ir_converts_an_ir_that_another_version_of_the_decomposition_changed(
     decompositions, tmp_path, torch_device
 ):
     config = OpenVINOBackendConfig(reuse_ir=True)
     sample = _opaque_sample(torch_device)
-    register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x, pure=True)
-    backend_build(OpenVINOBackend(config), _Opaque(), [sample], tmp_path, torch_device)
-    register_decomposition(_OPAQUE_DOUBLE, lambda x: x * 3, pure=True)
-
-    backend = backend_build(OpenVINOBackend(config), _Opaque(), [sample], tmp_path, torch_device)
-
-    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[3.0, 6.0]]))
-
-
-def test_openvino_backend_description_and_key_name_pure_decompositions_apart(decompositions):
-    register_decomposition(_OPAQUE_DOUBLE, _doubling)
-    impure = OpenVINOBackend()
-    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
-
-    pure = OpenVINOBackend()
-
-    assert re.fullmatch(
-        r"OpenVINOBackend\(pure_decomposed=torch_tweak_test\.opaque_double\.default@[0-9a-f]{8}\)", pure.describe()
-    )
-    assert pure.key() != impure.key()
-
-
-def test_reusable_ir_marker_holds_the_full_digest_of_each_decomposition(decompositions):
-    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
-
-    marker = decompositions_module.reusable_ir_marker(decompositions_module.registered_decompositions())
-
-    assert re.fullmatch(r"torch_tweak_test\.opaque_double\.default@[0-9a-f]{64}", marker)
-
-
-def test_reusable_ir_marker_does_not_depend_on_the_order_of_the_decompositions(decompositions):
-    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
-    register_decomposition(_OPAQUE_TRIPLE, lambda x: x + x + x, pure=True)
-    registered = decompositions_module.registered_decompositions()
-
-    marker = decompositions_module.reusable_ir_marker(dict(reversed(registered.items())))
-
-    assert marker == decompositions_module.reusable_ir_marker(registered)
-
-
-def test_openvino_backend_with_reuse_ir_converts_when_another_decomposition_is_not_pure(
-    decompositions, tmp_path, torch_device
-):
-    config = OpenVINOBackendConfig(reuse_ir=True)
-    sample = _opaque_sample(torch_device)
-    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
-    register_decomposition(_OPAQUE_TRIPLE, lambda x: x + x + x)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, version="1")
     backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, version="2")
 
     backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
 
     torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[6.0, 12.0]]))
 
 
-def test_openvino_backend_with_reuse_ir_converts_an_ir_that_a_decomposition_not_registered_as_pure_changed(
+def _tripling(x):
+    return x + x + x
+
+
+def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_the_same_decompositions_changed_in_another_order(
     decompositions, tmp_path, torch_device
 ):
     config = OpenVINOBackendConfig(reuse_ir=True)
     sample = _opaque_sample(torch_device)
     register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    register_decomposition(_OPAQUE_TRIPLE, _tripling)
     backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
-
-    backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
-
-    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[6.0, 12.0]]))
-
-
-def test_openvino_backend_with_reuse_ir_converts_after_a_pure_decomposition_is_registered_again_as_not_pure(
-    decompositions, tmp_path, torch_device
-):
-    config = OpenVINOBackendConfig(reuse_ir=True)
-    sample = _opaque_sample(torch_device)
-    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
-    backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+    decompositions.clear()
+    register_decomposition(_OPAQUE_TRIPLE, _tripling)
     register_decomposition(_OPAQUE_DOUBLE, _doubling)
 
     backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
 
-    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[6.0, 12.0]]))
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
 
 
 def test_openvino_backend_with_reuse_ir_converts_an_ir_whose_marker_cannot_be_read(
@@ -1233,7 +1169,7 @@ def test_openvino_backend_with_reuse_ir_converts_an_ir_whose_marker_cannot_be_re
 ):
     config = OpenVINOBackendConfig(reuse_ir=True)
     sample = _opaque_sample(torch_device)
-    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
     backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
     marker = tmp_path / "openvino" / OV_MODEL_DECOMPOSED_NAME
     marker.unlink()
@@ -1249,7 +1185,7 @@ def test_openvino_backend_with_reuse_ir_converts_an_ir_whose_serialization_was_i
 ):
     config = OpenVINOBackendConfig(reuse_ir=True)
     sample = _opaque_sample(torch_device)
-    register_decomposition(_OPAQUE_DOUBLE, _doubling, pure=True)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
     serialize = ov_model_converter.serialize
 
     def serialize_and_interrupt(*args):
@@ -1264,6 +1200,29 @@ def test_openvino_backend_with_reuse_ir_converts_an_ir_whose_serialization_was_i
     backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
 
     torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[6.0, 12.0]]))
+
+
+def test_openvino_backend_without_decompositions_converts_an_ir_whose_decomposed_serialization_was_interrupted(
+    decompositions, monkeypatch, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    undecomposed = OpenVINOBackend(config)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    serialize = ov_model_converter.serialize
+
+    def serialize_and_interrupt(*args):
+        serialize(*args)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ov_model_converter, "serialize", serialize_and_interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+    monkeypatch.setattr(ov_model_converter, "serialize", serialize)
+
+    backend = backend_build(undecomposed, _scaling(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[3.0, 6.0]]))
 
 
 def _interrupting(x):
@@ -1314,14 +1273,14 @@ def test_openvino_backend_without_decompositions_converts_an_ir_that_a_decomposi
     torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[3.0, 6.0]]))
 
 
-def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_no_decomposition_changed_after_a_pure_one_changes(
+def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_no_decomposition_changed_after_a_decomposition_changes(
     decompositions, tmp_path, torch_device
 ):
     config = OpenVINOBackendConfig(reuse_ir=True)
     sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
-    register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x, pure=True)
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x)
     backend_build(OpenVINOBackend(config), _scaling(2.0), [sample], tmp_path, torch_device)
-    register_decomposition(_OPAQUE_DOUBLE, lambda x: x * 3, pure=True)
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x * 3)
 
     backend = backend_build(OpenVINOBackend(config), _scaling(3.0), [sample], tmp_path, torch_device)
 
@@ -1478,290 +1437,19 @@ def test_register_decomposition_rejects_an_operator_without_its_overload(decompo
         register_decomposition(torch.ops.torch_tweak_test.opaque_double, lambda x: x + x)
 
 
-def test_register_decomposition_rejects_a_pure_partial(decompositions):
-    with pytest.raises(TypeError, match="A pure decomposition needs a function, not partial"):
-        register_decomposition(_OPAQUE_DOUBLE, functools.partial(torch.mul, other=2), pure=True)
+@pytest.mark.parametrize("version", ["", "1,2", "1\n2", "1 2", 2])
+def test_register_decomposition_rejects_a_version_with_a_separator(version, decompositions):
+    with pytest.raises(ValueError, match="version holds letters, digits"):
+        register_decomposition(_OPAQUE_DOUBLE, _doubling, version=version)
 
 
-def test_register_decomposition_rejects_a_pure_bound_method(decompositions):
-    class Scaler:
-        def __init__(self, factor):
-            self.factor = factor
+def test_openvino_model_converter_applies_a_decomposition_given_as_a_function(tmp_path):
+    sample = _opaque_sample(torch.device("cpu"))
+    converter = OpenVINOModelConverter(output_dir=tmp_path, decompositions={_OPAQUE_DOUBLE: _doubling})
 
-        def scale(self, x):
-            return x * self.factor
+    compiled = ov.Core().compile_model(converter.convert(_Opaque(), sample, _graph_spec(_Opaque(), sample)), "CPU")
 
-    with pytest.raises(TypeError, match="A pure decomposition needs a function, not method"):
-        register_decomposition(_OPAQUE_DOUBLE, Scaler(2.0).scale, pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_classmethod(decompositions):
-    class Scaled:
-        @classmethod
-        def scale(cls, x):
-            return x + x
-
-    with pytest.raises(TypeError, match="A pure decomposition needs a function, not method"):
-        register_decomposition(_OPAQUE_DOUBLE, Scaled.scale, pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_callable_whose_code_is_none(decompositions):
-    class Marked:
-        __code__ = None
-
-        def __call__(self, x):
-            return x + x
-
-    with pytest.raises(TypeError, match="A pure decomposition needs a function, not Marked"):
-        register_decomposition(_OPAQUE_DOUBLE, Marked(), pure=True)
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "def decomposition(x, dims=[0]):\n    return x + x\n",
-        "def decomposition(x, *, dims=[0]):\n    return x + x\n",
-        "def decomposition(x, dims=([0],)):\n    return x + x\n",
-        "def decomposition(x, dims=slice(0, [1])):\n    return x + x\n",
-    ],
-)
-def test_register_decomposition_rejects_a_pure_decomposition_with_a_list_default(source, decompositions):
-    decomposition = _compiled_decomposition(source, "first.py")
-
-    with pytest.raises(TypeError, match="cannot use a list"):
-        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_decomposition_that_captures_a_value(decompositions):
-    def make(factor):
-        def scale(x):
-            return x * factor
-
-        return scale
-
-    with pytest.raises(TypeError, match="cannot capture factor"):
-        register_decomposition(_OPAQUE_DOUBLE, make(2.0), pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_decomposition_with_an_int_enum(decompositions):
-    source = (
-        "import enum\n"
-        "class Scale(enum.IntEnum):\n"
-        "    LOW = 2\n"
-        "def decomposition(x, scale=Scale.LOW):\n"
-        "    return x * scale\n"
-    )
-    decomposition = _compiled_decomposition(source, "first.py")
-
-    with pytest.raises(TypeError, match="cannot use a Scale: fingerprint does not identify it"):
-        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_decomposition_with_an_ndarray_default(decompositions):
-    def decomposition(x, value=None):
-        return x
-
-    decomposition.__defaults__ = (numpy.array([1.0, 2.0]),)
-
-    with pytest.raises(TypeError, match="cannot use a ndarray"):
-        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_decomposition_that_equals_every_sentinel(decompositions):
-    class EqualToAll:
-        def __eq__(self, other):
-            return True
-
-    def decomposition(x, value=None):
-        return x
-
-    decomposition.__defaults__ = (EqualToAll(),)
-
-    with pytest.raises(TypeError, match="EqualToAll"):
-        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_decomposition_whose_type_equals_every_type(decompositions):
-    class EqualMeta(type):
-        def __eq__(cls, other):
-            return True
-
-    class Marked(metaclass=EqualMeta):
-        pass
-
-    def decomposition(x, value=None):
-        return x
-
-    decomposition.__defaults__ = (Marked(),)
-
-    with pytest.raises(TypeError, match="Marked: fingerprint does not identify it."):
-        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_callable_whose_class_claims_to_be_a_function(decompositions):
-    class Scaled:
-        __class__ = FunctionType
-        __closure__ = None
-        __defaults__ = None
-        __kwdefaults__ = None
-        __code__ = _doubling.__code__
-
-        def __call__(self, x):
-            return x * 3
-
-    with pytest.raises(TypeError, match="A pure decomposition needs a function, not Scaled"):
-        register_decomposition(_OPAQUE_DOUBLE, Scaled(), pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_decomposition_whose_keyword_defaults_are_a_dict_subclass(decompositions):
-    class Hidden(dict):
-        def items(self):
-            return {}.items()
-
-    def decomposition(x, *, scale=2.0):
-        return x * scale
-
-    decomposition.__kwdefaults__ = Hidden(scale=3.0)
-
-    with pytest.raises(TypeError, match="Hidden: fingerprint does not identify it"):
-        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_decomposition_whose_code_names_are_a_tuple_subclass(decompositions):
-    class Names(tuple):
-        def __repr__(self):
-            return "()"
-
-    def decomposition(x):
-        return x.add(x)
-
-    code = decomposition.__code__
-    renamed = FunctionType(code.replace(co_names=Names(code.co_names)), {})
-
-    with pytest.raises(TypeError, match="Names: fingerprint does not identify it"):
-        register_decomposition(_OPAQUE_DOUBLE, renamed, pure=True)
-
-
-def test_register_decomposition_rejects_a_pure_decomposition_whose_exception_table_is_a_bytes_subclass(decompositions):
-    class Table(bytes):
-        def hex(self, *args):
-            return ""
-
-    def decomposition(x):
-        try:
-            return x + x
-        except TypeError:
-            return x
-
-    code = decomposition.__code__
-    guarded = FunctionType(code.replace(co_exceptiontable=Table(code.co_exceptiontable)), {})
-
-    with pytest.raises(TypeError, match="Table: fingerprint does not identify it"):
-        register_decomposition(_OPAQUE_DOUBLE, guarded, pure=True)
-
-
-@pytest.mark.parametrize(
-    ("source", "kind"),
-    [
-        (
-            "from typing import NamedTuple\n"
-            "class Pad(NamedTuple):\n"
-            "    left: int\n"
-            "    right: int\n"
-            "def decomposition(x, pad=Pad(2, 5)):\n"
-            "    return x * pad.left\n",
-            "Pad",
-        ),
-        (
-            "class Modes(set):\n    pass\ndef decomposition(x, modes=Modes({'sum'})):\n    return x\n",
-            "Modes",
-        ),
-    ],
-)
-def test_register_decomposition_rejects_a_pure_decomposition_with_a_container_subclass(source, kind, decompositions):
-    decomposition = _compiled_decomposition(source, "first.py")
-
-    with pytest.raises(TypeError, match=f"cannot use a {kind}"):
-        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-
-@pytest.mark.parametrize(
-    ("source", "kind"),
-    [
-        ("def decomposition(x, modes={'sum', 'mean'}):\n    return x\n", "set"),
-        ("def decomposition(x, modes=frozenset({'sum', 'mean'})):\n    return x\n", "frozenset"),
-        (
-            "def decomposition(x, mode='sum'):\n    return x if mode in {'sum', 'mean'} else -x\n",
-            "frozenset",
-        ),
-        (
-            "def decomposition(x, mode='sum'):\n    return (lambda y: y if mode in {'sum', 'mean'} else -y)(x)\n",
-            "frozenset",
-        ),
-    ],
-)
-def test_register_decomposition_rejects_a_pure_decomposition_with_a_set(source, kind, decompositions):
-    decomposition = _compiled_decomposition(source, "first.py")
-
-    with pytest.raises(TypeError, match=f"cannot use a {kind}"):
-        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "def decomposition(x):\n    return x * next(iter({2, 3}))\n",
-        "def decomposition(x):\n    return x * next(iter({n for n in (2, 3)}))\n",
-        "def decomposition(x, items=(2,), more=(3,)):\n    return x * next(iter({*items, *more}))\n",
-        "def decomposition(x):\n    return (lambda y: y * next(iter({2, 3})))(x)\n",
-    ],
-)
-def test_register_decomposition_rejects_a_pure_decomposition_that_builds_a_set(source, decompositions):
-    decomposition = _compiled_decomposition(source, "first.py")
-
-    with pytest.raises(TypeError, match="cannot use a set"):
-        register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-
-def test_register_decomposition_accepts_a_pure_decomposition_with_a_device_default(decompositions):
-    decomposition = _compiled_decomposition(
-        "import torch\ndef decomposition(x, device=torch.device('cpu')):\n    return x.to(device)\n",
-        "first.py",
-    )
-
-    register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-    assert decompositions_module.registered_decompositions()[_OPAQUE_DOUBLE] is decomposition
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "def decomposition(x):\n    return x[...]\n",
-        "def decomposition(x):\n    return x[:, 1:3]\n",
-        "def decomposition(x, keepdim=False):\n    return x\n",
-        "def decomposition(x):\n    return x * 2j\n",
-        "def decomposition(x, name=b'sum'):\n    return x\n",
-        "def decomposition(x, value=NotImplemented):\n    return x\n",
-        "import torch\ndef decomposition(x, dtype=torch.float32):\n    return x.to(dtype)\n",
-        "import torch\ndef decomposition(x, layout=torch.strided):\n    return x\n",
-        "import torch\ndef decomposition(x, memory_format=torch.channels_last):\n    return x\n",
-        "def decomposition(x, scale=2.0):\n    return (lambda y: y * scale)(x)\n",
-    ],
-)
-def test_register_decomposition_accepts_a_pure_decomposition_whose_constants_are_hashed(source, decompositions):
-    decomposition = _compiled_decomposition(source, "first.py")
-
-    register_decomposition(_OPAQUE_DOUBLE, decomposition, pure=True)
-
-    assert decompositions_module.registered_decompositions()[_OPAQUE_DOUBLE] is decomposition
-
-
-def test_register_decomposition_rejects_a_pure_wrapper(decompositions):
-    with pytest.raises(
-        TypeError, match="A pure decomposition cannot be a wrapper: fingerprint hashes the wrapper, not _doubling"
-    ):
-        register_decomposition(_OPAQUE_DOUBLE, torch.no_grad()(_doubling), pure=True)
+    torch.testing.assert_close(torch.from_numpy(compiled(sample[0][0].numpy())[0]), torch.tensor([[2.0, 4.0]]))
 
 
 @pytest.mark.parametrize(
@@ -1787,6 +1475,14 @@ def test_register_decomposition_rejects_a_pure_wrapper(decompositions):
         (
             "def decomposition(x, mode=b'reflect'):\n    return x\n",
             "def decomposition(x, mode=b'replicate'):\n    return x\n",
+        ),
+        (
+            "def decomposition(x, dims=[1, 2]):\n    return x\n",
+            "def decomposition(x, dims=[1, 3]):\n    return x\n",
+        ),
+        (
+            "def decomposition(x, options={'eps': 1e-5}):\n    return x\n",
+            "def decomposition(x, options={'eps': 1e-3}):\n    return x\n",
         ),
     ],
 )
@@ -1842,11 +1538,6 @@ def test_fingerprint_of_a_decomposition_changes_with_the_type_of_a_float_default
         return x * eps
 
     assert decompositions_module.fingerprint(numpy_scaled) != decompositions_module.fingerprint(scaled)
-
-
-def test_register_decomposition_rejects_a_pure_wrapper_of_a_callable_without_a_name(decompositions):
-    with pytest.raises(TypeError, match="not partial"):
-        register_decomposition(_OPAQUE_DOUBLE, torch.no_grad()(functools.partial(torch.mul, other=2)), pure=True)
 
 
 def test_register_decomposition_rejects_a_custom_op_definition(decompositions):
