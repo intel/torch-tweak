@@ -282,10 +282,15 @@ class XPUGraphBackend(Backend):
             for size in reversed(sizes):
                 try:
                     self._recordings[size] = self._record_size(size, largest, buffer)
-                except torch.OutOfMemoryError:
+                except torch.OutOfMemoryError as error:
                     if size == sizes[0]:
                         raise
-                    logger.warning("Out of memory while recording an XPU graph for batch size %d. Skipping it.", size)
+                    # The message as text, because a record that holds the exception keeps its frames alive.
+                    logger.warning(
+                        "Out of memory while recording an XPU graph for batch size %d. Skipping it. %s",
+                        size,
+                        str(error),
+                    )
                     torch.xpu.empty_cache()
             self._recordings = dict(sorted(self._recordings.items()))
             self._replay_matches_eager()

@@ -299,7 +299,8 @@ def test_failed_reactivation_lets_the_next_module_tune(torch_device):
     torch.testing.assert_close(later(sample), eager, rtol=1e-4, atol=1e-5)
 
 
-def test_ignored_module_failure_logs_the_reason(torch_device, caplog):
+def tune_failing_module_and_get_log_record(torch_device, caplog):
+    """Tune a module whose build fails with `ignore_failing_modules=True` and return its failure log record."""
     model = torch.nn.Linear(2, 1, bias=False).to(torch_device)
     module = TunableModule(
         model,
@@ -316,25 +317,18 @@ def test_ignored_module_failure_logs_the_reason(torch_device, caplog):
         tuning.logger.removeHandler(caplog.handler)
 
     (failure,) = [record for record in caplog.records if "`fails-to-build` failed" in record.getMessage()]
+    return failure
+
+
+def test_ignored_module_failure_logs_the_reason(torch_device, caplog):
+    failure = tune_failing_module_and_get_log_record(torch_device, caplog)
+
     assert failure.levelno == logging.ERROR
     assert "ValueError: Build failed" in failure.getMessage()
 
 
 def test_ignored_module_failure_is_logged_without_frames(torch_device, caplog):
     """A record holding `exc_info` keeps the failed frames and the device tensors they reference."""
-    model = torch.nn.Linear(2, 1, bias=False).to(torch_device)
-    module = TunableModule(
-        model,
-        "fails-to-build",
-        strategy=OneBackendStrategy(BuildFailsBackend(ValueError)).enable_find_max_batch_size(False),
-    )
-    sample = torch.tensor([[1.0, 2.0]], device=torch_device)
+    failure = tune_failing_module_and_get_log_record(torch_device, caplog)
 
-    tuning.logger.addHandler(caplog.handler)
-    try:
-        tune(module, [sample], batch_sizes=[1], device=torch_device, ignore_failing_modules=True)
-    finally:
-        tuning.logger.removeHandler(caplog.handler)
-
-    (failure,) = [record for record in caplog.records if "`fails-to-build` failed" in record.getMessage()]
     assert failure.exc_info is None
