@@ -336,6 +336,9 @@ Set `output_tolerance` when the backend changes the results on purpose, for exam
 lower precision. The correctness check then allows that difference from the module outputs, relative to their largest
 magnitude. The default is `0.0`, which keeps the tolerance of the output dtype.
 
+Set `holds_weight_copy` to `True` when the active backend holds its own copy of the module weights on the device.
+`OnlineTunedModule` then keeps at most `max_active_weight_copies` such backends active. The default is `False`.
+
 For serialization with `tt.load` and `tt.save`, the `to_dict` and `from_dict` methods are used. Anything placed in the dictionary will be saved and restored as a checkpoint. Path objects will be copied to the checkpoints folder and can be used by a backend in the `_deploy` method.
 
 ## Monitoring the Workflow
