@@ -70,7 +70,7 @@ def _passed_through_inputs(
 def _tensor_specs_by_port(ports: Sequence[ov.Output], tensor_specs: Sequence[TensorSpec]) -> dict[int, TensorSpec]:
     """The tensor spec of every port that carries the name of one, keyed by port index.
 
-    A port can carry no such name, for example the constant a traced model returns for `x.shape[0]`.
+    A port can carry no such name, for example the second of two outputs whose paths flatten to one name.
     """
     by_name = {tensor_spec.name: tensor_spec for tensor_spec in tensor_specs}
     specs: dict[int, TensorSpec] = {}

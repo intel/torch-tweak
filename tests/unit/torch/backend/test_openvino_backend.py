@@ -58,7 +58,6 @@ from torch_tweak.torch.checkpoint.storage_tasks import (
     UnzipLoadTask,
     ZipSaveTask,
 )
-from torch_tweak.torch.config import config as global_config
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.module.sample_metadata import SampleMetadata
@@ -1895,20 +1894,18 @@ def test_reuse_ir_survives_a_checkpoint(model, sample_data, tmp_path, torch_devi
 
 class _RowCountModel(nn.Module):
     def forward(self, x):
-        return {"y": x * 2, "rows": x.shape[0]}
+        return {"rows": x.shape[0], "y": x * 2}
 
 
-def test_traced_model_that_returns_the_row_count_of_its_build_sample_is_rejected(torch_device, monkeypatch):
-    monkeypatch.setattr(global_config, "max_num_samples_stored", 2)
+def test_traced_model_that_returns_a_python_number_is_rejected(torch_device):
     module = TunableModule(_RowCountModel(), "row-count")
     module(torch.ones(1, 3, device=torch_device))
-    module(torch.ones(2, 3, device=torch_device))
     strategy = OneBackendStrategy(OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=False)))
 
     with pytest.raises(NoCorrectBackendError) as raised:
         module.tune(device=torch_device, strategy=strategy.enable_find_max_batch_size(False))
 
-    assert "value 1 is 1, expected 2" in str(raised.value.__cause__)
+    assert "OpenVINO model has 2 outputs, GraphSpec has 1" in str(raised.value.__cause__)
 
 
 @requires_leo

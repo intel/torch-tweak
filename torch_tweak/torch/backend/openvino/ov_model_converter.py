@@ -269,21 +269,15 @@ def _apply_graph_spec_io(ov_model: ov.Model, graph_spec: GraphSpec) -> None:
         tensor_spec = name_to_tensor_spec[port.get_any_name()]
         port.get_node().set_partial_shape(_partial_shape_from_tensor_spec(tensor_spec))
 
-    if len(output_names) != len(ov_model.outputs):
-        logger.warning(
-            "GraphSpec declares %d output(s) but the OpenVINO model has %d; extra names will be ignored.",
-            len(output_names),
-            len(ov_model.outputs),
-        )
+    # Names go to outputs by position. Tracing turns a Python number the module returns into an extra output.
+    if len(ov_model.outputs) != len(output_names):
+        raise RuntimeError(f"OpenVINO model has {len(ov_model.outputs)} outputs, GraphSpec has {len(output_names)}")
     named: set[str] = set()
     for idx, name in enumerate(output_names):
-        if idx >= len(ov_model.outputs):
-            break
         # Two outputs share a name when their paths flatten to one. OpenVINO renames the second on read, and the new
         # name can be the name of another output. The name the frontend gave the port can be one too.
-        # `duplicate_output_` cannot, since `SampleMetadata` names start with `args`, `kwargs`, or `outputs`.
         if name in named:
-            ov_model.output(idx).get_tensor().set_names({f"duplicate_output_{idx}"})
+            ov_model.output(idx).get_tensor().set_names(set())
             continue
         ov_model.output(idx).get_tensor().set_names({name})
         named.add(name)
