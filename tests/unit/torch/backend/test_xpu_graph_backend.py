@@ -4,6 +4,7 @@
 
 import copy
 import inspect
+import logging
 import math
 from collections.abc import Iterator
 
@@ -449,6 +450,25 @@ def test_out_of_memory_keeps_smaller_graphs(model, torch_device, tmp_path, monke
     backend = batched_build(model, torch_device, tmp_path, largest=64)
 
     assert backend.recorded_batch_sizes == [1, 2, 4, 8]
+
+
+@requires_xpu
+def test_out_of_memory_warning_holds_the_error_message_as_text(model, torch_device, tmp_path, monkeypatch, caplog):
+    """A record whose args hold the exception keeps its frames and the device tensors they reference."""
+    record_size = XPUGraphBackend._record_size
+
+    def out_of_memory_above_8(self, size, *rest):
+        if size > 8:
+            raise torch.OutOfMemoryError("XPU out of memory")
+        return record_size(self, size, *rest)
+
+    monkeypatch.setattr(XPUGraphBackend, "_record_size", out_of_memory_above_8)
+
+    with caplog.at_level(logging.WARNING):
+        batched_build(model, torch_device, tmp_path, largest=16)
+
+    (warning,) = [record for record in caplog.records if "Out of memory" in record.getMessage()]
+    assert warning.args == (16, "XPU out of memory")
 
 
 @requires_xpu

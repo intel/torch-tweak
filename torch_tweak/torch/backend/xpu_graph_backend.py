@@ -285,9 +285,9 @@ class XPUGraphBackend(Backend):
                 except torch.OutOfMemoryError as error:
                     if size == sizes[0]:
                         raise
-                    # The message as text, because a record that holds the exception keeps its frames alive.
+                    # `str(error)`, because a record whose args hold `error` keeps its frames alive.
                     logger.warning(
-                        "Out of memory while recording an XPU graph for batch size %d. Skipping it. %s",
+                        "Out of memory while recording an XPU graph for batch size %d, skipping it: %s",
                         size,
                         str(error),
                     )

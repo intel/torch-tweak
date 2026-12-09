@@ -325,6 +325,24 @@ def test_module_with_changing_outputs_skips_the_comparison_with_it(torch_device,
     assert "Module counting gives different outputs for the same inputs" in caplog.text
 
 
+def test_changing_outputs_warning_holds_the_error_message_as_text(torch_device, tmp_path, caplog):
+    """A record whose args hold the exception keeps its frames and the device tensors they reference."""
+    strategy = HighestThroughputStrategy(backends=[SleepBackend(sleep_time=0.0)])
+    strategy.enable_find_max_batch_size(False)
+    sample = torch.tensor([[1.0, 3.0]], device=torch_device)
+    graph_spec = GraphSpec(
+        name="counting",
+        input_spec=SampleMetadata.from_inputs((sample,), {}),
+        output_spec=SampleMetadata.from_outputs(sample),
+    )
+
+    strategy.tune(CountingModule(), "counting", graph_spec, [((sample,), {})], torch_device, tmp_path)
+
+    (warning,) = [record for record in caplog.records if "different outputs" in record.getMessage()]
+    assert warning.args[0] == "counting"
+    assert isinstance(warning.args[1], str)
+
+
 class InferFailsBackend(SleepBackend):
     def _infer(self, *args, **kwargs):
         raise RuntimeError("Infer failed")

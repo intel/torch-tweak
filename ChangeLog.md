@@ -11,6 +11,10 @@ SPDX-License-Identifier: Apache-2.0
 - feat: `register_decomposition` replaces a custom operator that OVC cannot convert
   with operators that it converts, so `OpenVINOBackend` builds modules that call it
 
+**Fixes**:
+- fix: `tune(..., ignore_failing_modules=True)` logs why a module failed, at ERROR level
+- fix: out of memory warnings from profiling and XPU graph recording include the error message
+
 ## 0.5.0
 
 **Breaking changes**:

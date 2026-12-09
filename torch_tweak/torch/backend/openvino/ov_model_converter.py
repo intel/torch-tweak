@@ -84,13 +84,14 @@ class OpenVINOModelConverter:
             logger.info("OpenVINO IR saved: %s", xml_path)
             return xml_path
         except Exception as e:
-            logger.error("Failed to convert model to OpenVINO IR: %s", e)
+            # `str(e)` here and below, because a record whose args hold an exception keeps its frames alive.
+            logger.error("Failed to convert model to OpenVINO IR: %s", str(e))
             for path in (xml_path, bin_path):
                 if path.exists():
                     try:
                         path.unlink()
                     except OSError as delete_error:
-                        logger.info("Failed to remove incomplete IR file %s: %s", path, delete_error)
+                        logger.info("Failed to remove incomplete IR file %s: %s", path, str(delete_error))
             raise
 
 

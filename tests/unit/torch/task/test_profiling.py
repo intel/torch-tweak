@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # NOTE: This file has been modified by Intel Corporation.
+import logging
 import time
 
 import pytest
+import torch
 
 from tests.toy_models.torch_models import ToyTorchModel
 from torch_tweak.torch import TunableModule
@@ -200,6 +202,24 @@ def test_profile_backend(batching: bool, batch_sizes: set[int]):
 
     assert result.status == ProfilingResult.Status.SUCCESS
     assert set(result.throughput_per_batch_size) == batch_sizes
+
+
+@pytest.mark.parametrize(
+    ("error_type", "message"),
+    [(torch.OutOfMemoryError, "XPU out of memory"), (ValueError, "Bad input")],
+)
+def test_profiling_failure_warning_holds_the_error_message_as_text(caplog, error_type, message):
+    """A record whose args hold the exception keeps its frames and the device tensors they reference."""
+    model = ToyTorchModel()
+
+    def fails(*_args, **_kwargs):
+        raise error_type(message)
+
+    with caplog.at_level(logging.WARNING):
+        profile(fails, model.samples(), ProfilingConfig(batch_sizes=[1]), model_name="toy", backend_details="eager")
+
+    (warning,) = caplog.records
+    assert warning.args == ("toy", "eager", 1, message)
 
 
 def test_measurement_waits_for_the_device(mocker):
