@@ -714,6 +714,75 @@ def test_openvino_backend_returns_both_copies_of_an_input_returned_twice(tmp_pat
     torch.testing.assert_close((first.cpu(), second.cpu()), (torch.tensor([[3.0, 4.0]]), torch.tensor([[3.0, 4.0]])))
 
 
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_an_int64_input_past_int32_unchanged(tmp_path, use_dynamo):
+    sample = ((torch.tensor([[1]], dtype=torch.int64),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        nn.Identity(),
+        [sample],
+        tmp_path,
+        torch.device("cpu"),
+    )
+
+    actual = backend.infer(torch.tensor([[3000000000]], dtype=torch.int64))
+
+    torch.testing.assert_close(actual, torch.tensor([[3000000000]], dtype=torch.int64))
+
+
+@requires_leo
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_a_float64_input_unchanged(tmp_path, use_dynamo):
+    device = torch.device("xpu")
+    sample = ((torch.tensor([[1.5, 2.5]], dtype=torch.float64, device=device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        nn.Identity(),
+        [sample],
+        tmp_path,
+        device,
+    )
+
+    actual = backend.infer(torch.tensor([[10.0, 20.0]], dtype=torch.float64, device=device))
+
+    torch.testing.assert_close(actual.cpu(), torch.tensor([[10.0, 20.0]], dtype=torch.float64))
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_on_cpu_returns_an_input_of_another_dtype_in_the_recorded_dtype(tmp_path, use_dynamo):
+    sample = ((torch.tensor([[1.0, 2.0]]),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        nn.Identity(),
+        [sample],
+        tmp_path,
+        torch.device("cpu"),
+    )
+
+    actual = backend.infer(torch.tensor([[3.0, 4.0]], dtype=torch.float64))
+
+    torch.testing.assert_close(actual, torch.tensor([[3.0, 4.0]]))
+
+
+@requires_xpu
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_on_cpu_returns_an_xpu_input_on_cpu(tmp_path, use_dynamo):
+    sample = ((torch.tensor([[1.0, 2.0]]),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _InputAndResultModel(),
+        [sample],
+        tmp_path,
+        torch.device("cpu"),
+    )
+
+    passed, result = backend.infer(torch.tensor([[3.0, 4.0]], device="xpu"))
+
+    assert passed.device.type == "cpu"
+    assert result.device.type == "cpu"
+    torch.testing.assert_close((passed, result), (torch.tensor([[3.0, 4.0]]), torch.tensor([[4.0, 5.0]])))
+
+
 @dataclasses.dataclass
 class _TensorPair:
     a: torch.Tensor

@@ -43,6 +43,30 @@ def _port_names(ports: Sequence[ov.ConstOutput]) -> set[str]:
     return {name for port in ports for name in port.get_names()}
 
 
+def _passed_through_inputs(
+    model: ov.Model, input_names: set[str], tensor_specs: Sequence[TensorSpec]
+) -> dict[str, tuple[str, torch.dtype]]:
+    """Maps each output that only reads a parameter to that input's name and the recorded dtype.
+
+    The CPU plugin computes int64 as int32. The GPU plugin does not write a float64 remote output.
+    """
+    dtypes = {tensor_spec.name: tensor_spec.dtype for tensor_spec in tensor_specs}
+    passed: dict[str, tuple[str, torch.dtype]] = {}
+    for index, result in enumerate(model.get_results()):
+        value = result.input_value(0)
+        node = value.get_node()
+        while node.get_type_name() == "Identity":
+            value = node.input_value(0)
+            node = value.get_node()
+        if node.get_type_name() != "Parameter":
+            continue
+        inputs = [name for name in value.get_names() if name in input_names]
+        outputs = [name for name in model.output(index).get_names() if name in dtypes]
+        if len(inputs) == 1 and len(outputs) == 1:
+            passed[outputs[0]] = (inputs[0], dtypes[outputs[0]])
+    return passed
+
+
 def _tensor_specs_by_port(ports: Sequence[ov.Output], tensor_specs: Sequence[TensorSpec]) -> dict[int, TensorSpec]:
     """The tensor spec of every port that carries the name of one, keyed by port index.
 
@@ -141,6 +165,7 @@ class OpenVINOBackend(Backend):
         self._shape_model: ov.Model | None = None
         self._xpu_output_shapes: dict[tuple, list[list[int]]] = {}
         self._xpu_output_specs: dict[int, TensorSpec] = {}
+        self._passed_through: dict[str, tuple[str, torch.dtype]] = {}
 
     def key(self) -> str:
         """Returns the key of the backend."""
@@ -204,6 +229,9 @@ class OpenVINOBackend(Backend):
         core = ov.Core()
         ov_model = core.read_model(self._ov_model_xml)
         self._input_names = _port_names(ov_model.inputs)
+        self._passed_through = _passed_through_inputs(
+            ov_model, self._input_names, self._graph_spec.output_spec.tensor_specs
+        )
         self._bf16_names = _port_names([
             port for port in [*ov_model.inputs, *ov_model.outputs] if port.get_element_type() == ov.Type.bf16
         ])
@@ -235,6 +263,7 @@ class OpenVINOBackend(Backend):
         self._shape_model = None
         self._xpu_output_shapes.clear()
         self._xpu_output_specs = {}
+        self._passed_through = {}
         self._compiled_model = None
 
     def _deploy(self):
@@ -268,6 +297,7 @@ class OpenVINOBackend(Backend):
             if tensor_spec.name in self._bf16_names:
                 tensor = tensor.view(torch.bfloat16)
             torch_outputs[tensor_spec.name] = tensor.to(dtype=tensor_spec.dtype)
+        self._use_passed_through_inputs(inputs, torch_outputs)
         return torch_outputs
 
     def _infer_on_xpu(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
@@ -278,7 +308,16 @@ class OpenVINOBackend(Backend):
             for index, tensor_spec in self._xpu_output_specs.items()
         }
         self._xpu_request.infer(inputs, outputs)
-        return {self._xpu_output_specs[index].name: tensor for index, tensor in outputs.items()}
+        torch_outputs = {self._xpu_output_specs[index].name: tensor for index, tensor in outputs.items()}
+        self._use_passed_through_inputs(inputs, torch_outputs)
+        return torch_outputs
+
+    def _use_passed_through_inputs(self, inputs: dict[str, torch.Tensor], outputs: dict[str, torch.Tensor]) -> None:
+        for output_name, (input_name, dtype) in self._passed_through.items():
+            source = inputs.get(input_name)
+            if source is None or source.dtype != dtype:
+                continue
+            outputs[output_name].copy_(source)
 
     def _output_shapes_for(self, inputs: dict[str, torch.Tensor]) -> list[list[int]]:
         input_shapes = tuple((name, tuple(tensor.shape)) for name, tensor in inputs.items())
