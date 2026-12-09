@@ -36,17 +36,22 @@ Inputs and outputs stay in device memory and nothing is copied through the host.
 
 This needs the Intel GPU driver to run OpenCL on Level Zero (LEO).
 
-On Battlemage (Intel Arc B-series), LEO is off by default.
+On Battlemage (Intel Arc B-series), LEO is off by default, also with driver 26.35.
 Start the process with `EnableLEO=1`:
 
 ```bash
 EnableLEO=1 python my_pipeline.py
 ```
 
-The driver reads the variable when the process first uses OpenCL, so setting it later has no effect.
-Without LEO, building the backend on XPU raises `LevelZeroInteropError`.
+The driver reads the variable when the process first loads it, through PyTorch XPU, OpenVINO, or OpenCL.
+Setting it later, for example in `os.environ`, has no effect.
 
-On newer Intel GPUs (driver 26.35 or newer), the driver enables LEO by default and the variable is not needed.
+Torch Tweak checks the driver, not the variable.
+On newer Intel GPUs the driver enables LEO by default and the variable is not needed.
+
+Without LEO, building the backend on XPU raises `LevelZeroInteropError` before it converts the module.
+A strategy with several backends skips OpenVINO and logs that error once per process.
+`OneBackendStrategy(OpenVINOBackend())` fails the tune.
 
 ## Configuration
 

@@ -270,7 +270,8 @@ It also covers, in every submodule, the training mode, the buffers that `state_d
 It also covers the config of a diffusers or transformers model, such as `center_input_sample` or `output_attentions`, without the directory the weights came from.
 It takes them as they are after the first call with each new shape, so a scale that `forward` calibrates on that call counts too.
 Any other value, such as a callable, a path, or a set, counts as one placeholder.
-The digest covers the shapes, the device type, the strategy description and the descriptions of its candidate backends.
+The digest covers the shapes, the device type, the strategy description and the descriptions of the candidate backends this process can run.
+A process that cannot run a candidate, such as OpenVINO on XPU without LEO, publishes and restores under another digest.
 A later process with the same model key and digest builds that backend without tuning.
 It compares that backend with the module output of the first call with each shape.
 On a mismatch it removes the published backend and tunes again.

@@ -20,10 +20,17 @@ import pytest
 import torch
 import torch._dynamo.testing
 
-from tests.toy_backends import BuildFailsBackend, OffloadingBackend, OffsetBackend, SleepBackend
+from tests.toy_backends import (
+    BuildFailsBackend,
+    FastBackend,
+    OffloadingBackend,
+    OffsetBackend,
+    SleepBackend,
+    UnavailableBackend,
+)
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
-from torch_tweak.torch.backend import TorchInductorBackend
+from torch_tweak.torch.backend import BackendUnavailableError, TorchInductorBackend
 from torch_tweak.torch.backend.openvino import (
     OpenVINOBackend,
     OpenVINOBackendConfig,
@@ -171,8 +178,8 @@ def test_every_shape_of_a_later_module_is_restored():
     assert (strategy.tune_calls, len(later.backends)) == (0, 2)
 
 
-def first_wins_strategy() -> FirstWinsStrategy:
-    strategy = FirstWinsStrategy(backends=[SleepBackend()])
+def first_wins_strategy(backends=None) -> FirstWinsStrategy:
+    strategy = FirstWinsStrategy(backends=backends or [SleepBackend()])
     strategy.enable_find_max_batch_size(False)
     strategy.enable_correctness_check(False)
     return strategy
@@ -1628,6 +1635,57 @@ def test_published_selection_past_the_recompile_limit_of_this_process_is_kept(tm
     OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
 
     assert [path.read_text() for path in (tmp_path / "doubling").glob("*/*/selected_backend.txt")] == ["SleepBackend"]
+
+
+def test_published_selection_that_this_process_cannot_run_is_kept(tmp_path):
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy(backends=[RestoreFailsBackend(BackendUnavailableError)])
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert [path.read_text() for path in (tmp_path / "doubling").glob("*/*/selected_backend.txt")] == ["SleepBackend"]
+
+
+def test_a_later_module_restores_a_backend_after_a_module_that_cannot_run_it(caplog):
+    x = torch.tensor([[1.0, 3.0]])
+    OnlineTunedModule(doubling(), "doubling", strategy=first_wins_strategy([FastBackend(), SleepBackend()]))(x)
+    OnlineTunedModule(doubling(), "doubling", strategy=first_wins_strategy([UnavailableBackend(), SleepBackend()]))(x)
+    caplog.clear()
+
+    OnlineTunedModule(doubling(), "doubling", strategy=first_wins_strategy([FastBackend(), SleepBackend()]))(x)
+
+    assert "Restored FastBackend - test only" in caplog.text
+
+
+def test_a_module_that_can_run_a_backend_does_not_restore_the_selection_of_one_that_cannot():
+    x = torch.tensor([[1.0, 3.0]])
+    OnlineTunedModule(doubling(), "doubling", strategy=first_wins_strategy([UnavailableBackend(), SleepBackend()]))(x)
+    online = OnlineTunedModule(doubling(), "doubling", strategy=first_wins_strategy([FastBackend(), SleepBackend()]))
+
+    online(x)
+
+    assert [type(backend) for backend in online.backends.values()] == [FastBackend]
+
+
+class RejectsOnceBackend(FastBackend):
+    """Rejects the device on its first check only, as a check that fails once."""
+
+    def __init__(self):
+        super().__init__()
+        self.checks = 0
+
+    def check_available(self, device):
+        self.checks += 1
+        if self.checks == 1:
+            raise BackendUnavailableError("Failed once")
+
+
+def test_backend_rejected_for_the_published_directory_is_not_published_in_it(tmp_path):
+    strategy = first_wins_strategy([RejectsOnceBackend(), SleepBackend()])
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert list((tmp_path / "doubling").glob("*/*/selected_backend.txt")) == []
 
 
 class RestoreOffloadsBackend(OffloadingBackend):
