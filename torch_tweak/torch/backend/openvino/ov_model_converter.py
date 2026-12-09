@@ -30,7 +30,8 @@ from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
 OV_MODEL_XML_NAME = "model.xml"
 OV_MODEL_BIN_NAME = "model.bin"
-# Written next to the IR when a decomposition replaced an operator of the module.
+# Written next to the IR when a decomposition replaced an operator of the module. Holds `decomposed_marker` of the
+# converter once the IR is complete, and nothing before.
 OV_MODEL_DECOMPOSED_NAME = "decomposed"
 
 logger = logging.getLogger(__name__)
@@ -44,34 +45,39 @@ class OpenVINOModelConverter:
         output_dir: Path,
         use_dynamo: bool = True,
         decompositions: Mapping[OpOverload, Callable[..., Any]] | None = None,
+        decomposed_marker: bytes = b"",
     ):
         """Configure IR output directory and conversion mode (``torch.export`` vs trace).
 
         ``decompositions`` replace operators in the ``torch.export`` program, see ``register_decomposition``.
+        ``decomposed_marker`` names ``decompositions`` in the marker of an IR that they changed.
         """
         self.output_dir = output_dir
         self.use_dynamo = use_dynamo
         self.decompositions = decompositions or {}
+        self.decomposed_marker = decomposed_marker
 
     def convert(self, module: nn.Module, sample: Sample, graph_spec: GraphSpec) -> Path:
         """Convert module to OpenVINO IR under ``output_dir`` and return the ``.xml`` path."""
         secure_mkdir(self.output_dir)
         xml_path = self.output_dir / OV_MODEL_XML_NAME
         bin_path = self.output_dir / OV_MODEL_BIN_NAME
+        marker = self.output_dir / OV_MODEL_DECOMPOSED_NAME
         # An old IR file can be a hardlink that other processes read, and serialize writes in place.
         # The marker goes last, so an interrupted conversion never leaves a decomposed IR without it.
-        for path in (xml_path, bin_path, self.output_dir / OV_MODEL_DECOMPOSED_NAME):
+        for path in (xml_path, bin_path, marker):
             path.unlink(missing_ok=True)
 
         logger.info("Converting PyTorch module to OpenVINO IR: %s", xml_path)
         try:
             args, kwargs = _prepare_sample(sample, graph_spec.input_spec)
             flat_module = _FlatTensorInputs(module, args, kwargs, graph_spec.input_spec)
+            decomposed = False
             with _constants_do_not_share_temporary_copies(), _root_logger_kept():
                 if self.use_dynamo:
                     ov_model, decomposed = _convert_dynamo(flat_module, self.decompositions)
                     if decomposed:
-                        marker = self.output_dir / OV_MODEL_DECOMPOSED_NAME
+                        # An empty marker is never reused, so an interrupted serialize leaves no IR to reuse.
                         marker.touch()
                         secure_file(marker)
                 else:
@@ -81,6 +87,8 @@ class OpenVINOModelConverter:
             serialize(ov_model, xml_path.as_posix(), bin_path.as_posix())
             secure_file(xml_path)
             secure_file(bin_path)
+            if decomposed:
+                marker.write_bytes(self.decomposed_marker)
             logger.info("OpenVINO IR saved: %s", xml_path)
             return xml_path
         except Exception as e:
