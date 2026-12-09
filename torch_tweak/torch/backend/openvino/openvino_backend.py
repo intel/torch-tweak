@@ -145,6 +145,7 @@ class OpenVINOBackend(Backend):
     """Runs inference via OpenVINO compiled models (Intel CPU/GPU)."""
 
     _devices: ClassVar[list[str]] = ["cpu", "xpu"]
+    holds_weight_copy = True
 
     STATE_TYPE = "type"
     STATE_CONFIG = "config"
