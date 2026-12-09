@@ -59,8 +59,8 @@ Commit `pyproject.toml` and `uv.lock` together.
 ## Running tests
 
 ```bash
-# Unit tests and library doctests
-uv run pytest -m "not functional and not nightly"
+# Unit tests and library doctests, one pytest-xdist worker per CPU core
+uv run pytest -n auto -m "not functional and not nightly"
 
 # Functional tests
 uv run pytest -m functional
@@ -89,7 +89,7 @@ and examples. The Tests workflow summary shows the total compared to the latest
 if total coverage drops noticeably. To measure coverage locally:
 
 ```bash
-uv run coverage run -m pytest -m "not functional and not nightly"
+uv run coverage run -m pytest -n auto -m "not functional and not nightly"
 uv run coverage combine
 uv run coverage report      # or `coverage html` for a browsable report
 ```
@@ -260,7 +260,8 @@ Use your real name and an email address that matches your Git configuration.
 2. Keep pull requests focused on a single change. Split unrelated changes into
    separate pull requests.
 3. Make sure tests, linters and the license check pass locally.
-4. For new features, update documentation in `docs/`, `ChangeLog.md`, and `README.md`.
+4. For new features, update documentation in `docs/` and `README.md` when the behavior a user sees changes.
+   Leave `ChangeLog.md` for the release. `RELEASE_STEPS.md` says how that section is written.
 5. Open a pull request against `main` with a clear description of the change
    and links to related issues (for example, `Closes #123`), if applicable.
 
@@ -270,6 +271,17 @@ required hardware.
 
 A maintainer will review your pull request and may ask for changes before
 merging it.
+
+### Docker security checks
+
+The reusable Checks workflow scans the Dockerfiles under `.github/docker/`
+for misconfigurations and fails on High or Critical findings.
+
+The GPU image upgrades base packages during each build, omits recommended
+packages, and runs as the unprivileged `runner` user by default. For CI setup
+that installs packages, explicitly use `docker run --user root` or set the
+job container's `options: --user root`. For GPU access as `runner`, pass
+`--device=/dev/dri` and `--group-add` with the host GPU device's group ID.
 
 ## License
 

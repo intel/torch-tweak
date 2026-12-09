@@ -93,11 +93,26 @@ So is a positional argument whose value equals its default, when the same holds 
 The decomposition therefore repeats the operator signature with its names and defaults.
 Each `OpenVINOBackend` created after the registration applies it.
 Register before creating a strategy or an `OnlineTunedModule`, because they create their backends up front.
-The backend description names the operator and a hash of the code and defaults of the decomposition.
-A backend selected before the registration is therefore not restored for the same shapes, and they tune again.
-The hash does not cover captured values, globals, or the functions the decomposition calls.
-A change there can restore a selection measured with the old decomposition.
-The backend still converts that module with the current decomposition, because `reuse_ir` skips an IR that a decomposition changed.
+The backend description names the operator, the version of the decomposition, and a hash of its code, constants, and defaults.
+A backend selected with another version or hash is therefore not restored for the same shapes, and they tune again.
+`reuse_ir` compiles an IR that a decomposition of the same version and hash changed, in any process.
+`OnlineTunedModule` builds OpenVINO with `reuse_ir`, so a restored selection compiles the published IR instead of converting the module again.
+
+The version is `initialversion` unless you pass another one:
+
+```python
+register_decomposition(torch.ops.mylib.layer_norm.default, layer_norm, version="2")
+```
+
+The version holds letters, digits, `.`, `_`, `+`, and `-`.
+The hash covers the defaults and constants that are None, numbers, strings, bytes, slices, `torch.dtype`, `torch.device`, `torch.layout`, and `torch.memory_format`, and tuples, lists, sets, and dicts of those.
+It does not cover captured values, globals, the functions the decomposition calls, or a default of another type, such as a tensor.
+A callable that is not a Python function, such as a builtin, a `functools.partial`, or an object with `__call__`, hashes only its type.
+Change the version when one of those changes the result.
+Otherwise a later process restores the selection and compiles the IR converted with the old decomposition.
+A backend created earlier keeps the old version, and it publishes what it converts under that version.
+So change what the decomposition reads before creating the strategy or the `OnlineTunedModule` that uses it.
+Change the version together with the code too, so the description says which version the backend runs.
 The conversion with `use_dynamo=False` keeps the operator.
 
 ## Next Steps

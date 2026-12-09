@@ -7,7 +7,11 @@
 from collections.abc import Generator
 from dataclasses import dataclass
 
-from torch_tweak.torch.config import DEFAULT_THROUGHPUT_BACKOFF_LIMIT, DEFAULT_THROUGHPUT_CUTOFF_THRESHOLD
+from torch_tweak.torch.config import (
+    DEFAULT_PROFILING_WARMUP_ITERATIONS,
+    DEFAULT_THROUGHPUT_BACKOFF_LIMIT,
+    DEFAULT_THROUGHPUT_CUTOFF_THRESHOLD,
+)
 from torch_tweak.torch.task.profiling.measuring_stop_strategy import (
     MeasuringStopStrategy,
     NumStepsMeasuringStopStrategy,
@@ -30,6 +34,8 @@ class ProfilingConfig:
         measuring_strategy: Strategy to measure the model. Default is ModelExecutionTimeMeasuringStrategy().
         measurement_stop_strategy: Strategy to stop collecting measurements. Default is NumStepsMeasuringStopStrategy(num_steps=10).
         profiling_stop_strategy: Strategy to stop profiling. Default is ThroughputSaturatedProfilingStopStrategy(throughput_cutoff_threshold=0.05).
+        warmup_iterations: Untimed calls of the model before the measurements of every batch size.
+            The measuring strategy does not see them. Default is 5.
     """
 
     batch_sizes: list[int] | Generator[int, None, None]
@@ -38,11 +44,15 @@ class ProfilingConfig:
     measuring_strategy: MeasuringStrategy | None = None
     measurement_stop_strategy: MeasuringStopStrategy | None = None
     profiling_stop_strategy: ProfilingStopStrategy | None = None
+    warmup_iterations: int = DEFAULT_PROFILING_WARMUP_ITERATIONS
 
     def __post_init__(self):
         """Post-init."""
         if not self.batch_sizes:
             raise ValueError("batch_sizes must be provided")
+
+        if self.warmup_iterations < 0:
+            raise ValueError(f"warmup_iterations must not be negative, got {self.warmup_iterations}")
 
         if self.measuring_strategy is None:
             self.measuring_strategy = ModelExecutionTimeMeasuringStrategy()

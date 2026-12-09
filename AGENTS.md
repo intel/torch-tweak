@@ -32,3 +32,13 @@ When the user asks for a group review, follow `.cursor/skills/group-review/SKILL
 Language models are a niche use of Torch Tweak.
 vLLM and other frameworks built for them serve them better.
 When support for a language model alone would make the code much more complex, weaker support for it is acceptable.
+
+## Changelog
+
+A pull request does not edit `ChangeLog.md`.
+The release writes that file.
+`RELEASE_STEPS.md` says how.
+Each entry is one or two lines, and only for a change a user of the library can see.
+
+Edit `ChangeLog.md` on another pull request only when the user asks for an entry there.
+That entry is still one or two lines.

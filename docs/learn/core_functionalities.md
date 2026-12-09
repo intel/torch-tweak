@@ -10,7 +10,7 @@ NOTE: This file has been modified by Intel Corporation.
 ## Tweak
 
 The `tweak` function is the main entry point.
-It inspects the model, cuts it at every depth, tunes each cut, and keeps the fastest one.
+It inspects the model, cuts it at every depth up to `max_depth`, 2 by default, tunes each cut, and keeps the fastest one.
 
 ```python
 import torch_tweak.torch as tt

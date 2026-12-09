@@ -216,7 +216,7 @@ Use the relations a reader needs:
 
 ## Breaking changes
 
-A change that breaks a caller says so in the description and in `ChangeLog.md` with `(breaking)`.
+A change that breaks a caller says so in the description.
 Say what breaks, who is affected, and how to migrate.
 
 ```

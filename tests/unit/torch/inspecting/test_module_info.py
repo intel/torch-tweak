@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from torch_tweak.torch.inspecting.module_info import ModuleInfo
+from torch_tweak.torch.inspecting.module_info import InspectedModulesInfo, ModuleInfo
 
 
 @pytest.fixture
@@ -97,3 +97,32 @@ def test_output_types(module_info):
 
     assert len(module_info.output_types) == 1
     assert module_info.output_types[0] == output_info
+
+
+def inspected_modules(total_execution_time, execution_times):
+    modules_info = InspectedModulesInfo(total_execution_time, number_of_batches=1)
+    for name, execution_time in execution_times.items():
+        modules_info.add_module(
+            ModuleInfo(module=nn.Identity(), name=name, total_execution_time=execution_time, object_path=f".{name}")
+        )
+    return modules_info
+
+
+def test_get_modules_lists_the_slowest_first():
+    modules_info = inspected_modules(10.0, {"linear1": 1.0, "linear2": 2.0, "relu": 4.0})
+
+    assert [module.name for module in modules_info.get_modules()] == ["relu", "linear2", "linear1"]
+
+
+def test_get_modules_drops_modules_below_the_min_execution_percentage():
+    modules_info = inspected_modules(10.0, {"linear1": 1.0, "linear2": 2.0, "relu": 4.0})
+
+    executed_modules = modules_info.get_modules(min_execution_percentage=0.25)
+
+    assert [module.name for module in executed_modules] == ["relu"]
+
+
+def test_get_modules_keeps_the_slowest_up_to_the_limit():
+    modules_info = inspected_modules(10.0, {"linear1": 1.0, "linear2": 2.0, "relu": 4.0})
+
+    assert [module.name for module in modules_info.get_modules(limit=2)] == ["relu", "linear2"]

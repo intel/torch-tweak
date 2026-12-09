@@ -8,6 +8,7 @@
 import collections
 import ctypes
 import dataclasses
+import functools
 import logging
 import os
 import re
@@ -16,8 +17,10 @@ import subprocess  # nosec B404
 import sys
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
+from types import FunctionType, SimpleNamespace
+from typing import Any
 
+import numpy
 import openvino as ov
 import pytest
 import torch
@@ -41,6 +44,7 @@ from torch_tweak.torch.backend.openvino import decompositions as decompositions_
 from torch_tweak.torch.backend.openvino.openvino_backend import openvino_device_for_xpu
 from torch_tweak.torch.backend.openvino.ov_model_converter import (
     OV_MODEL_BIN_NAME,
+    OV_MODEL_DECOMPOSED_NAME,
     OV_MODEL_XML_NAME,
     OpenVINOModelConverter,
     _create_dynamic_shapes_from_tensor_spec,
@@ -58,7 +62,6 @@ from torch_tweak.torch.checkpoint.storage_tasks import (
     UnzipLoadTask,
     ZipSaveTask,
 )
-from torch_tweak.torch.config import config as global_config
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.module.sample_metadata import SampleMetadata
@@ -608,6 +611,210 @@ def test_openvino_backend_feeds_the_inputs_after_an_unused_one(tmp_path, torch_d
     torch.testing.assert_close(actual.cpu(), torch.tensor([[4.0, 4.0]]))
 
 
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_the_input_of_an_identity_module(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)), nn.Identity(), [sample], tmp_path, torch_device
+    )
+
+    actual = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close(actual.cpu(), torch.tensor([[3.0, 4.0]]))
+
+
+class _SameOutputTwiceModel(nn.Module):
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        y = x + 1
+        return y, y
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_both_copies_of_an_output_returned_twice(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _SameOutputTwiceModel(),
+        [sample],
+        tmp_path,
+        torch_device,
+    )
+
+    first, second = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close((first.cpu(), second.cpu()), (torch.tensor([[4.0, 5.0]]), torch.tensor([[4.0, 5.0]])))
+
+
+class _WeightTwiceModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.weight = nn.Parameter(torch.tensor([[7.0, 8.0]]))
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        return self.weight, x + 1, self.weight
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_both_copies_of_a_weight_returned_twice(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _WeightTwiceModel(),
+        [sample],
+        tmp_path,
+        torch_device,
+    )
+
+    actual = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close(
+        tuple(tensor.cpu() for tensor in actual),
+        (torch.tensor([[7.0, 8.0]]), torch.tensor([[4.0, 5.0]]), torch.tensor([[7.0, 8.0]])),
+    )
+
+
+class _CollidingOutputNamesModel(nn.Module):
+    """Returns `y` under two paths that flatten to one name, next to an output named like the renamed duplicate."""
+
+    def forward(self, x: torch.Tensor) -> dict[str, Any]:
+        y = x + 1
+        return {"a_b": y, "a": {"b": y}, "a_b_1": x + 2}
+
+
+class _CollidingWithFrontendNameModel(nn.Module):
+    """Returns `y` under two paths that flatten to one name, next to an output named like the frontend name."""
+
+    def forward(self, x: torch.Tensor) -> dict[str, Any]:
+        y = x + 1
+        return {"outputs_t_0": y, "outputs_t": [y], "t_0": x + 2}
+
+
+@pytest.mark.parametrize(
+    ("model", "keys"),
+    [(_CollidingOutputNamesModel(), ("a_b", "a_b_1")), (_CollidingWithFrontendNameModel(), ("outputs_t_0", "t_0"))],
+    ids=["renamed-duplicate", "frontend-name"],
+)
+def test_openvino_backend_returns_the_output_next_to_two_that_flatten_to_one_name(tmp_path, torch_device, model, keys):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(OpenVINOBackend(), model, [sample], tmp_path, torch_device)
+
+    actual = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close(actual[keys[0]].cpu(), torch.tensor([[4.0, 5.0]]))
+    torch.testing.assert_close(actual[keys[1]].cpu(), torch.tensor([[5.0, 6.0]]))
+
+
+class _InputAndResultModel(nn.Module):
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return x, x + 1
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_an_input_next_to_a_result(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _InputAndResultModel(),
+        [sample],
+        tmp_path,
+        torch_device,
+    )
+
+    passed, result = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close((passed.cpu(), result.cpu()), (torch.tensor([[3.0, 4.0]]), torch.tensor([[4.0, 5.0]])))
+
+
+class _InputTwiceModel(nn.Module):
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return x, x
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_both_copies_of_an_input_returned_twice(tmp_path, torch_device, use_dynamo):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _InputTwiceModel(),
+        [sample],
+        tmp_path,
+        torch_device,
+    )
+
+    first, second = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close((first.cpu(), second.cpu()), (torch.tensor([[3.0, 4.0]]), torch.tensor([[3.0, 4.0]])))
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_an_int64_input_past_int32_unchanged(tmp_path, use_dynamo):
+    sample = ((torch.tensor([[1]], dtype=torch.int64),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        nn.Identity(),
+        [sample],
+        tmp_path,
+        torch.device("cpu"),
+    )
+
+    actual = backend.infer(torch.tensor([[3000000000]], dtype=torch.int64))
+
+    torch.testing.assert_close(actual, torch.tensor([[3000000000]], dtype=torch.int64))
+
+
+@requires_leo
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_returns_a_float64_input_unchanged(tmp_path, use_dynamo):
+    device = torch.device("xpu")
+    sample = ((torch.tensor([[1.5, 2.5]], dtype=torch.float64, device=device),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        nn.Identity(),
+        [sample],
+        tmp_path,
+        device,
+    )
+
+    actual = backend.infer(torch.tensor([[10.0, 20.0]], dtype=torch.float64, device=device))
+
+    torch.testing.assert_close(actual.cpu(), torch.tensor([[10.0, 20.0]], dtype=torch.float64))
+
+
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_on_cpu_returns_an_input_of_another_dtype_in_the_recorded_dtype(tmp_path, use_dynamo):
+    sample = ((torch.tensor([[1.0, 2.0]]),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        nn.Identity(),
+        [sample],
+        tmp_path,
+        torch.device("cpu"),
+    )
+
+    actual = backend.infer(torch.tensor([[3.0, 4.0]], dtype=torch.float64))
+
+    torch.testing.assert_close(actual, torch.tensor([[3.0, 4.0]]))
+
+
+@requires_xpu
+@pytest.mark.parametrize("use_dynamo", [True, False])
+def test_openvino_backend_on_cpu_returns_an_xpu_input_on_cpu(tmp_path, use_dynamo):
+    sample = ((torch.tensor([[1.0, 2.0]]),), {})
+    backend = backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=use_dynamo)),
+        _InputAndResultModel(),
+        [sample],
+        tmp_path,
+        torch.device("cpu"),
+    )
+
+    passed, result = backend.infer(torch.tensor([[3.0, 4.0]], device="xpu"))
+
+    assert passed.device.type == "cpu"
+    assert result.device.type == "cpu"
+    torch.testing.assert_close((passed, result), (torch.tensor([[3.0, 4.0]]), torch.tensor([[4.0, 5.0]])))
+
+
 @dataclasses.dataclass
 class _TensorPair:
     a: torch.Tensor
@@ -849,9 +1056,31 @@ def test_openvino_backend_description_and_key_name_the_registered_decompositions
     decomposing = OpenVINOBackend()
 
     assert re.fullmatch(
-        r"OpenVINOBackend\(decomposed=torch_tweak_test\.opaque_double\.default@[0-9a-f]{8}\)", decomposing.describe()
+        r"OpenVINOBackend\(decomposed=torch_tweak_test\.opaque_double\.default@initialversion-[0-9a-f]{8}\)",
+        decomposing.describe(),
     )
     assert decomposing.key() != plain.key()
+
+
+def test_openvino_backend_description_names_the_version_of_the_decomposition(decompositions):
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x, version="layer-norm-2")
+
+    backend = OpenVINOBackend()
+
+    assert re.fullmatch(
+        r"OpenVINOBackend\(decomposed=torch_tweak_test\.opaque_double\.default@layer-norm-2-[0-9a-f]{8}\)",
+        backend.describe(),
+    )
+
+
+def test_openvino_backend_key_changes_with_the_version_of_the_decomposition(decompositions):
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, version="1")
+    first = OpenVINOBackend()
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, version="2")
+
+    second = OpenVINOBackend()
+
+    assert second.key() != first.key()
 
 
 def test_openvino_backend_description_changes_with_the_decomposition(decompositions):
@@ -874,7 +1103,9 @@ def test_openvino_backend_key_changes_with_the_decomposition(decompositions):
     assert multiplying.key() != adding.key()
 
 
-def test_openvino_backend_with_decompositions_converts_despite_reuse_ir(decompositions, tmp_path, torch_device):
+def test_openvino_backend_with_reuse_ir_converts_an_ir_that_a_decomposition_with_other_code_changed(
+    decompositions, tmp_path, torch_device
+):
     config = OpenVINOBackendConfig(reuse_ir=True)
     sample = _opaque_sample(torch_device)
     register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x)
@@ -882,6 +1113,144 @@ def test_openvino_backend_with_decompositions_converts_despite_reuse_ir(decompos
     register_decomposition(_OPAQUE_DOUBLE, lambda x: x * 3)
 
     backend = backend_build(OpenVINOBackend(config), _Opaque(), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[3.0, 6.0]]))
+
+
+class _OpaqueScaled(nn.Module):
+    def __init__(self, factor: float):
+        super().__init__()
+        self.factor = factor
+
+    def forward(self, x):
+        return _opaque_double(x) * self.factor
+
+
+def _doubling(x):
+    return x + x
+
+
+def test_openvino_backend_created_before_a_decomposition_is_registered_again_reuses_its_ir(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    first = OpenVINOBackend(config)
+    second = OpenVINOBackend(config)
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x * 3)
+    backend_build(first, _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+
+    backend = backend_build(second, _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
+
+
+def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_the_same_decomposition_changed(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+
+    backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
+
+
+def test_openvino_backend_with_reuse_ir_converts_an_ir_that_another_version_of_the_decomposition_changed(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, version="1")
+    backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling, version="2")
+
+    backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[6.0, 12.0]]))
+
+
+def _tripling(x):
+    return x + x + x
+
+
+def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_the_same_decompositions_changed_in_another_order(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    register_decomposition(_OPAQUE_TRIPLE, _tripling)
+    backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+    decompositions.clear()
+    register_decomposition(_OPAQUE_TRIPLE, _tripling)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+
+    backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
+
+
+def test_openvino_backend_with_reuse_ir_converts_an_ir_whose_marker_cannot_be_read(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+    marker = tmp_path / "openvino" / OV_MODEL_DECOMPOSED_NAME
+    marker.unlink()
+    marker.symlink_to(marker)
+
+    backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[6.0, 12.0]]))
+
+
+def test_openvino_backend_with_reuse_ir_converts_an_ir_whose_serialization_was_interrupted(
+    decompositions, monkeypatch, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    serialize = ov_model_converter.serialize
+
+    def serialize_and_interrupt(*args):
+        serialize(*args)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ov_model_converter, "serialize", serialize_and_interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+    monkeypatch.setattr(ov_model_converter, "serialize", serialize)
+
+    backend = backend_build(OpenVINOBackend(config), _OpaqueScaled(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[6.0, 12.0]]))
+
+
+def test_openvino_backend_without_decompositions_converts_an_ir_whose_decomposed_serialization_was_interrupted(
+    decompositions, monkeypatch, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    undecomposed = OpenVINOBackend(config)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    serialize = ov_model_converter.serialize
+
+    def serialize_and_interrupt(*args):
+        serialize(*args)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ov_model_converter, "serialize", serialize_and_interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+    monkeypatch.setattr(ov_model_converter, "serialize", serialize)
+
+    backend = backend_build(undecomposed, _scaling(3.0), [sample], tmp_path, torch_device)
 
     torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[3.0, 6.0]]))
 
@@ -914,6 +1283,34 @@ def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_no_decomposition_cha
     sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
     register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x)
     backend_build(OpenVINOBackend(config), _scaling(2.0), [sample], tmp_path, torch_device)
+
+    backend = backend_build(OpenVINOBackend(config), _scaling(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
+
+
+def test_openvino_backend_without_decompositions_converts_an_ir_that_a_decomposition_changed(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = _opaque_sample(torch_device)
+    undecomposed = OpenVINOBackend(config)
+    register_decomposition(_OPAQUE_DOUBLE, _doubling)
+    backend_build(OpenVINOBackend(config), _OpaqueScaled(1.0), [sample], tmp_path, torch_device)
+
+    backend = backend_build(undecomposed, _scaling(3.0), [sample], tmp_path, torch_device)
+
+    torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[3.0, 6.0]]))
+
+
+def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_no_decomposition_changed_after_a_decomposition_changes(
+    decompositions, tmp_path, torch_device
+):
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x + x)
+    backend_build(OpenVINOBackend(config), _scaling(2.0), [sample], tmp_path, torch_device)
+    register_decomposition(_OPAQUE_DOUBLE, lambda x: x * 3)
 
     backend = backend_build(OpenVINOBackend(config), _scaling(3.0), [sample], tmp_path, torch_device)
 
@@ -1009,6 +1406,30 @@ def test_fingerprint_of_a_decomposition_changes_with_a_dtype_default():
     assert decompositions_module.fingerprint(half) != decompositions_module.fingerprint(single)
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("torch.device('cpu')", "torch.device('xpu')"),
+        ("torch.contiguous_format", "torch.channels_last"),
+        ("torch.strided", "torch.sparse_coo"),
+    ],
+)
+def test_fingerprint_of_a_decomposition_changes_with_a_torch_schema_default(first, second):
+    source = "import torch\ndef decomposition(x, value={}):\n    return x\n"
+
+    before = _compiled_decomposition(source.format(first), "first.py")
+    after = _compiled_decomposition(source.format(second), "first.py")
+
+    assert decompositions_module.fingerprint(after) != decompositions_module.fingerprint(before)
+
+
+def test_fingerprint_of_a_partial_hashes_its_type():
+    multiplying = decompositions_module.fingerprint(functools.partial(torch.mul, other=2))
+    adding = decompositions_module.fingerprint(functools.partial(torch.add, other=3))
+
+    assert adding == multiplying
+
+
 def test_fingerprint_of_a_decomposition_changes_with_its_variadic_parameter():
     positional = _compiled_decomposition("def decomposition(x, *rest):\n    return x\n", "first.py")
     keyword = _compiled_decomposition("def decomposition(x, **rest):\n    return x\n", "first.py")
@@ -1044,6 +1465,109 @@ def test_fingerprint_of_a_decomposition_changes_with_the_name_of_the_captured_va
 def test_register_decomposition_rejects_an_operator_without_its_overload(decompositions):
     with pytest.raises(TypeError, match=re.escape("torch.ops.torch_tweak_test.opaque_double.default")):
         register_decomposition(torch.ops.torch_tweak_test.opaque_double, lambda x: x + x)
+
+
+@pytest.mark.parametrize("version", ["", "1,2", "1\n2", "1 2", 2])
+def test_register_decomposition_rejects_a_version_with_a_separator(version, decompositions):
+    with pytest.raises(ValueError, match="version holds letters, digits"):
+        register_decomposition(_OPAQUE_DOUBLE, _doubling, version=version)
+
+
+def test_openvino_model_converter_applies_a_decomposition_given_as_a_function(tmp_path):
+    sample = _opaque_sample(torch.device("cpu"))
+    converter = OpenVINOModelConverter(output_dir=tmp_path, decompositions={_OPAQUE_DOUBLE: _doubling})
+
+    compiled = ov.Core().compile_model(converter.convert(_Opaque(), sample, _graph_spec(_Opaque(), sample)), "CPU")
+
+    torch.testing.assert_close(torch.from_numpy(compiled(sample[0][0].numpy())[0]), torch.tensor([[2.0, 4.0]]))
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("def decomposition(x):\n    return x + x\n", "def decomposition(x):\n    return x * x\n"),
+        (
+            "def decomposition(x, *, scale=2.0):\n    return x * scale\n",
+            "def decomposition(x, *, scale=3.0):\n    return x * scale\n",
+        ),
+        (
+            "def decomposition(x, *, scale=2.0, shift=3.0):\n    return x * scale + shift\n",
+            "def decomposition(x, *, scale=3.0, shift=2.0):\n    return x * scale + shift\n",
+        ),
+        (
+            "def decomposition(x, modes={'sum'}):\n    return x\n",
+            "def decomposition(x, modes={'mean'}):\n    return x\n",
+        ),
+        (
+            "def decomposition(x, mode='reflect'):\n    return x\n",
+            "def decomposition(x, mode='replicate'):\n    return x\n",
+        ),
+        (
+            "def decomposition(x, mode=b'reflect'):\n    return x\n",
+            "def decomposition(x, mode=b'replicate'):\n    return x\n",
+        ),
+        (
+            "def decomposition(x, dims=[1, 2]):\n    return x\n",
+            "def decomposition(x, dims=[1, 3]):\n    return x\n",
+        ),
+        (
+            "def decomposition(x, options={'eps': 1e-5}):\n    return x\n",
+            "def decomposition(x, options={'eps': 1e-3}):\n    return x\n",
+        ),
+    ],
+)
+def test_fingerprint_of_a_decomposition_changes_with_what_it_hashes(first, second):
+    before = _compiled_decomposition(first, "first.py")
+    after = _compiled_decomposition(second, "first.py")
+
+    assert decompositions_module.fingerprint(after) != decompositions_module.fingerprint(before)
+
+
+def test_fingerprint_of_a_decomposition_changes_with_its_exception_table():
+    def guarded(x):
+        try:
+            return x + x
+        except RuntimeError:
+            return x
+
+    unguarded = FunctionType(guarded.__code__.replace(co_exceptiontable=b""), {})
+
+    assert decompositions_module.fingerprint(unguarded) != decompositions_module.fingerprint(guarded)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def decomposition(x, fill={}float('nan')):\n    return x * fill\n",
+        "def decomposition(x, fill=complex({}float('nan'), 0.0)):\n    return x * fill\n",
+    ],
+)
+def test_fingerprint_of_a_decomposition_changes_with_the_sign_of_a_nan_constant(source):
+    positive = _compiled_decomposition(source.format(""), "first.py")
+    negative = _compiled_decomposition(source.format("-"), "first.py")
+
+    assert decompositions_module.fingerprint(negative) != decompositions_module.fingerprint(positive)
+
+
+def test_fingerprint_of_a_decomposition_changes_with_a_complex_constant():
+    doubling = decompositions_module.fingerprint(lambda x: x * 2j)
+
+    tripling = decompositions_module.fingerprint(lambda x: x * 3j)
+
+    assert tripling != doubling
+
+
+_NUMPY_ONE = numpy.float64(1.0)
+
+
+def test_fingerprint_of_a_decomposition_changes_with_the_type_of_a_float_default():
+    def scaled(x, eps=1.0):
+        return x * eps
+
+    def numpy_scaled(x, eps=_NUMPY_ONE):
+        return x * eps
+
+    assert decompositions_module.fingerprint(numpy_scaled) != decompositions_module.fingerprint(scaled)
 
 
 def test_register_decomposition_rejects_a_custom_op_definition(decompositions):
@@ -1720,20 +2244,18 @@ def test_reuse_ir_survives_a_checkpoint(model, sample_data, tmp_path, torch_devi
 
 class _RowCountModel(nn.Module):
     def forward(self, x):
-        return {"y": x * 2, "rows": x.shape[0]}
+        return {"rows": x.shape[0], "y": x * 2}
 
 
-def test_traced_model_that_returns_the_row_count_of_its_build_sample_is_rejected(torch_device, monkeypatch):
-    monkeypatch.setattr(global_config, "max_num_samples_stored", 2)
+def test_traced_model_that_returns_a_python_number_is_rejected(torch_device):
     module = TunableModule(_RowCountModel(), "row-count")
     module(torch.ones(1, 3, device=torch_device))
-    module(torch.ones(2, 3, device=torch_device))
     strategy = OneBackendStrategy(OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=False)))
 
     with pytest.raises(NoCorrectBackendError) as raised:
         module.tune(device=torch_device, strategy=strategy.enable_find_max_batch_size(False))
 
-    assert "value 1 is 1, expected 2" in str(raised.value.__cause__)
+    assert "OpenVINO model has 2 outputs, GraphSpec has 1" in str(raised.value.__cause__)
 
 
 @requires_leo

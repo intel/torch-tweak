@@ -11,6 +11,25 @@ import pytest
 
 from torch_tweak.utils.timer import Timer, _format_duration
 
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def perf_counter(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    fake = FakeClock()
+    monkeypatch.setattr("torch_tweak.utils.timer.time", fake)
+    return fake
+
+
 # Tests for _format_duration function
 
 
@@ -73,21 +92,17 @@ def test_basic_timer_context(caplog):
     assert any("operation: completed in" in msg for msg in messages)
 
 
-def test_timer_elapsed_property():
+def test_timer_elapsed_property(clock):
     """Test the elapsed property."""
     with Timer("test") as timer:
-        # Elapsed should be near zero at start
-        assert timer.elapsed >= 0.0
-        assert timer.elapsed < 0.1
+        assert timer.elapsed == pytest.approx(0.0)
 
-        time.sleep(0.05)
+        clock.advance(0.05)
 
-        # Elapsed should be approximately 0.05 seconds
-        assert timer.elapsed >= 0.04
-        assert timer.elapsed < 0.1
+        assert timer.elapsed == pytest.approx(0.05)
 
     # After context, elapsed should still be accessible
-    assert timer.elapsed >= 0.04
+    assert timer.elapsed == pytest.approx(0.05)
 
 
 def test_timer_elapsed_before_start():
@@ -108,39 +123,34 @@ def test_timer_elapsed_after_completion():
     assert elapsed1 == elapsed2
 
 
-def test_checkpoint_single(caplog):
+def test_checkpoint_single(caplog, clock):
     """Test single checkpoint."""
     with caplog.at_level(logging.INFO):
         with Timer("process") as timer:
-            time.sleep(0.01)
+            clock.advance(0.01)
             lap_time = timer.checkpoint("step 1")
 
-            # Lap time should be approximately 0.01s
-            assert lap_time >= 0.009
-            assert lap_time < 0.05
+            assert lap_time == pytest.approx(0.01)
 
     # Check checkpoint message
     messages = [record.message for record in caplog.records]
     assert any("step 1" in msg and "lap:" in msg and "total:" in msg for msg in messages)
 
 
-def test_checkpoint_multiple(caplog):
+def test_checkpoint_multiple(caplog, clock):
     """Test multiple checkpoints."""
     with caplog.at_level(logging.INFO):
         with Timer("pipeline") as timer:
-            time.sleep(0.01)
+            clock.advance(0.01)
             lap1 = timer.checkpoint("stage 1")
 
-            time.sleep(0.01)
+            clock.advance(0.01)
             lap2 = timer.checkpoint("stage 2")
 
-            time.sleep(0.01)
+            clock.advance(0.01)
             lap3 = timer.checkpoint("stage 3")
 
-    # Each lap should be approximately 0.01s
-    assert lap1 >= 0.009 and lap1 < 0.05
-    assert lap2 >= 0.009 and lap2 < 0.05
-    assert lap3 >= 0.009 and lap3 < 0.05
+    assert (lap1, lap2, lap3) == pytest.approx((0.01, 0.01, 0.01))
 
     # Check all checkpoints were logged
     messages = [record.message for record in caplog.records]
@@ -290,45 +300,37 @@ def test_timer_name_preserved(caplog):
     assert sum(1 for msg in messages if timer_name in msg) >= 2  # checkpoint, complete
 
 
-def test_checkpoint_lap_time_calculation():
+def test_checkpoint_lap_time_calculation(clock):
     """Test that checkpoint lap times are calculated correctly."""
     with Timer("test") as timer:
-        time.sleep(0.02)
+        clock.advance(0.02)
         lap1 = timer.checkpoint("cp1")
 
-        time.sleep(0.03)
+        clock.advance(0.03)
         lap2 = timer.checkpoint("cp2")
 
-        time.sleep(0.01)
+        clock.advance(0.01)
         lap3 = timer.checkpoint("cp3")
 
-    # First lap should be ~0.02s
-    assert 0.015 < lap1 < 0.04
-
-    # Second lap should be ~0.03s (since last checkpoint)
-    assert 0.025 < lap2 < 0.05
-
-    # Third lap should be ~0.01s (since last checkpoint)
-    assert 0.005 < lap3 < 0.03
+    assert (lap1, lap2, lap3) == pytest.approx((0.02, 0.03, 0.01))
 
 
-def test_checkpoint_total_time():
+def test_checkpoint_total_time(clock):
     """Test that checkpoint shows correct total time."""
     with Timer("test") as timer:
-        time.sleep(0.01)
+        clock.advance(0.01)
         timer.checkpoint("cp1")
 
-        time.sleep(0.01)
+        clock.advance(0.01)
         timer.checkpoint("cp2")
 
-        # Total elapsed should be approximately 0.02s
-        assert 0.015 < timer.elapsed < 0.04
+        assert timer.elapsed == pytest.approx(0.02)
 
 
 # Manual start/stop without context manager
 
 
-def test_timer_manual_start_stop():
+def test_timer_manual_start_stop(clock):
     """Test using timer with explicit start/stop."""
     timer = Timer("manual operation", silent=True)
 
@@ -337,12 +339,11 @@ def test_timer_manual_start_stop():
     assert returned_timer is timer  # Should return self for chaining
     assert timer._start_time is not None
 
-    time.sleep(0.01)
+    clock.advance(0.01)
 
     # Stop timer
     elapsed = timer.stop()
-    assert elapsed >= 0.01
-    assert elapsed < 0.05
+    assert elapsed == pytest.approx(0.01)
     assert timer._end_time is not None
 
     # Elapsed should still be accessible
@@ -379,23 +380,19 @@ def test_timer_manual_start_without_logging(caplog):
     assert elapsed >= 0.01
 
 
-def test_timer_manual_start_multiple_times():
+def test_timer_manual_start_multiple_times(clock):
     """Test restarting timer with start() method."""
     timer = Timer("operation", silent=True)
 
-    # First timing
     timer.start()
-    time.sleep(0.01)
-    elapsed1 = timer.stop()
+    clock.advance(0.01)
+    timer.stop()
 
-    # Restart timing
     timer.start()
-    time.sleep(0.02)
+    clock.advance(0.02)
     elapsed2 = timer.stop()
 
-    # Second run should be longer
-    assert elapsed2 > elapsed1
-    assert elapsed2 >= 0.02
+    assert elapsed2 == pytest.approx(0.02)
 
 
 def test_timer_manual_stop_before_start(caplog):
@@ -409,23 +406,20 @@ def test_timer_manual_stop_before_start(caplog):
     assert any("stop() called before timer started" in record.message for record in caplog.records)
 
 
-def test_timer_manual_with_checkpoint():
+def test_timer_manual_with_checkpoint(clock):
     """Test using checkpoints with manual start/stop."""
     timer = Timer("operation", silent=True)
     timer.start()
 
-    time.sleep(0.01)
+    clock.advance(0.01)
     lap1 = timer.checkpoint("checkpoint 1")
 
-    time.sleep(0.01)
+    clock.advance(0.01)
     lap2 = timer.checkpoint("checkpoint 2")
 
     elapsed = timer.stop()
 
-    # Verify lap times
-    assert 0.009 < lap1 < 0.05
-    assert 0.009 < lap2 < 0.05
-    assert elapsed >= 0.02
+    assert (lap1, lap2, elapsed) == pytest.approx((0.01, 0.01, 0.02))
 
 
 def test_timer_manual_with_log_elapsed():
@@ -446,36 +440,34 @@ def test_timer_manual_with_log_elapsed():
 # Edge cases and error conditions
 
 
-def test_timer_silent_mode(caplog):
+def test_timer_silent_mode(caplog, clock):
     """Test timer in silent mode produces no logs but tracks time."""
     with caplog.at_level(logging.INFO):
         with Timer("silent operation", silent=True) as timer:
-            time.sleep(0.01)
+            clock.advance(0.01)
 
     # No messages should be logged
     messages = [record.message for record in caplog.records]
     assert len(messages) == 0
 
     # But elapsed time should still be tracked
-    assert timer.elapsed >= 0.01
-    assert timer.elapsed < 0.05
+    assert timer.elapsed == pytest.approx(0.01)
 
 
-def test_timer_silent_checkpoint(caplog):
+def test_timer_silent_checkpoint(caplog, clock):
     """Test that checkpoints in silent mode don't log but return lap time."""
     with caplog.at_level(logging.INFO):
         with Timer("silent", silent=True) as timer:
-            time.sleep(0.01)
+            clock.advance(0.01)
             lap1 = timer.checkpoint("checkpoint 1")
-            time.sleep(0.01)
+            clock.advance(0.01)
             lap2 = timer.checkpoint("checkpoint 2")
 
     # No log messages should be produced
     assert len(caplog.records) == 0
 
     # But lap times should still be calculated
-    assert 0.009 < lap1 < 0.05
-    assert 0.009 < lap2 < 0.05
+    assert (lap1, lap2) == pytest.approx((0.01, 0.01))
 
 
 def test_timer_silent_with_explicit_logging(caplog):

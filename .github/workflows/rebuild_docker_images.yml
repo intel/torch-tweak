@@ -50,6 +50,22 @@ jobs:
             --file .github/docker/ubuntu-26.04_gpu.Dockerfile \
             .github/docker
 
+      # Note: Enable extra scans if needed
+      #
+      # - name: Scan Docker image
+      #   id: trivy-docker-image
+      #   uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      #   with:
+      #     scan-type: image
+      #     image-ref: ${{ env.IMAGE }}:latest
+      #     scanners: vuln
+      #     format: json
+      #     list-all-pkgs: "true"
+      #     output: ${{ runner.temp }}/trivy-docker-image.json
+      #     exit-code: "0"
+      #     timeout: 15m
+      #     version: v0.76.2
+
       - name: List driver packages
         run: |
           docker run --rm "$IMAGE:latest" \

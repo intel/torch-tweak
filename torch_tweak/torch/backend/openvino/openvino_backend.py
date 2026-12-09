@@ -18,7 +18,7 @@ import torch.nn as nn
 import torch.utils._pytree as pytree
 
 from torch_tweak.torch.backend.backend import Backend, BackendConfig, BackendState
-from torch_tweak.torch.backend.openvino.decompositions import fingerprint, registered_decompositions
+from torch_tweak.torch.backend.openvino.decompositions import described_decompositions, registered_decompositions
 from torch_tweak.torch.backend.openvino.ov_model_converter import (
     OV_MODEL_BIN_NAME,
     OV_MODEL_DECOMPOSED_NAME,
@@ -28,6 +28,7 @@ from torch_tweak.torch.backend.openvino.ov_model_converter import (
 from torch_tweak.torch.backend.openvino.xpu_remote import XpuInferRequest, xpu_remote_context
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
+from torch_tweak.torch.module.tensor_spec import TensorSpec
 from torch_tweak.torch.task.correctness import tolerance
 from torch_tweak.torch.utils.module import offload
 from torch_tweak.utils.hashing import hash_string
@@ -40,6 +41,44 @@ def _port_names(ports: Sequence[ov.ConstOutput]) -> set[str]:
     # Compilation can merge a removed node's names into a port.
     # get_any_name may return one of them instead of the original name.
     return {name for port in ports for name in port.get_names()}
+
+
+def _passed_through_inputs(
+    model: ov.Model, input_names: set[str], tensor_specs: Sequence[TensorSpec]
+) -> dict[str, tuple[str, torch.dtype]]:
+    """Maps each output that only reads a parameter to that input's name and the recorded dtype.
+
+    The CPU plugin computes int64 as int32. The GPU plugin does not write a float64 remote output.
+    """
+    dtypes = {tensor_spec.name: tensor_spec.dtype for tensor_spec in tensor_specs}
+    passed: dict[str, tuple[str, torch.dtype]] = {}
+    for index, result in enumerate(model.get_results()):
+        value = result.input_value(0)
+        node = value.get_node()
+        while node.get_type_name() == "Identity":
+            value = node.input_value(0)
+            node = value.get_node()
+        if node.get_type_name() != "Parameter":
+            continue
+        inputs = [name for name in value.get_names() if name in input_names]
+        outputs = [name for name in model.output(index).get_names() if name in dtypes]
+        if len(inputs) == 1 and len(outputs) == 1:
+            passed[outputs[0]] = (inputs[0], dtypes[outputs[0]])
+    return passed
+
+
+def _tensor_specs_by_port(ports: Sequence[ov.Output], tensor_specs: Sequence[TensorSpec]) -> dict[int, TensorSpec]:
+    """The tensor spec of every port that carries the name of one, keyed by port index.
+
+    A port can carry no such name, for example the second of two outputs whose paths flatten to one name.
+    """
+    by_name = {tensor_spec.name: tensor_spec for tensor_spec in tensor_specs}
+    specs: dict[int, TensorSpec] = {}
+    for index, port in enumerate(ports):
+        names = sorted(name for name in port.get_names() if name in by_name)
+        if names:
+            specs[index] = by_name[names[0]]
+    return specs
 
 
 _TORCH_DTYPES = {"f16": torch.float16, "bf16": torch.bfloat16, "f32": torch.float32}
@@ -83,7 +122,8 @@ class OpenVINOBackendConfig(BackendConfig):
             The compiled model does not see later changes to the module's weights. Build it again after them.
         reuse_ir: Compile the IR already in the build directory instead of converting the module.
             The IR holds the weights, so the caller keys that directory by the weights and the shapes.
-            An IR that a decomposition from ``register_decomposition`` changed is converted again.
+            An IR that a decomposition from ``register_decomposition`` changed is reused only when the backend
+            holds decompositions of the same operators, versions, and fingerprints.
     """
 
     use_dynamo: bool = True
@@ -124,7 +164,9 @@ class OpenVINOBackend(Backend):
         self._compiled_model: ov.CompiledModel | None = None
         self._xpu_request: XpuInferRequest | None = None
         self._shape_model: ov.Model | None = None
-        self._xpu_output_shapes: dict[tuple, dict[str, list[int]]] = {}
+        self._xpu_output_shapes: dict[tuple, list[list[int]]] = {}
+        self._xpu_output_specs: dict[int, TensorSpec] = {}
+        self._passed_through: dict[str, tuple[str, torch.dtype]] = {}
 
     def key(self) -> str:
         """Returns the key of the backend."""
@@ -139,7 +181,7 @@ class OpenVINOBackend(Backend):
         return f"{self.__class__.__name__}({','.join(field for field in fields if field)})"
 
     def _decomposition_fields(self) -> list[str]:
-        return sorted(f"decomposed={op}@{fingerprint(fn)}" for op, fn in self._decompositions.items())
+        return [f"decomposed={name}" for name in described_decompositions(self._decompositions)]
 
     @property
     def output_tolerance(self) -> float:
@@ -161,18 +203,20 @@ class OpenVINOBackend(Backend):
         secure_mkdir(model_dir)
         self._ov_model_dir = model_dir
         model_xml = model_dir / OV_MODEL_XML_NAME
-        # `fingerprint` misses changes outside the code of a decomposition, so a decomposed IR is never reused.
         if (
             self._config.reuse_ir
             and model_xml.exists()
             and (model_dir / OV_MODEL_BIN_NAME).exists()
-            and not (model_dir / OV_MODEL_DECOMPOSED_NAME).exists()
+            and self._ir_reusable(model_dir)
         ):
             logger.info("Reusing OpenVINO IR: %s", model_xml)
             self._ov_model_xml = model_xml
         else:
             converter = OpenVINOModelConverter(
-                output_dir=model_dir, use_dynamo=self._config.use_dynamo, decompositions=self._decompositions
+                output_dir=model_dir,
+                use_dynamo=self._config.use_dynamo,
+                decompositions={op: decomposition.function for op, decomposition in self._decompositions.items()},
+                decomposed_marker=self._decomposed_marker(),
             )
             self._ov_model_xml = converter.convert(module=module, sample=data[0], graph_spec=graph_spec)
         if self._config.offload_module:
@@ -182,12 +226,29 @@ class OpenVINOBackend(Backend):
         logger.info("OpenVINO backend build finished, model: %s", self._ov_model_xml)
         return self
 
+    def _ir_reusable(self, model_dir: Path) -> bool:
+        """Whether no decomposition changed the IR in ``model_dir`` or the decompositions of this backend did."""
+        try:
+            marker = (model_dir / OV_MODEL_DECOMPOSED_NAME).read_bytes()
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        # An interrupted conversion leaves an empty marker, which a backend without decompositions would match.
+        return bool(marker) and marker == self._decomposed_marker()
+
+    def _decomposed_marker(self) -> bytes:
+        return "\n".join(described_decompositions(self._decompositions)).encode()
+
     def _compile_model(self):
         if self._ov_model_xml is None:
             raise RuntimeError("OpenVINO model path is not set")
         core = ov.Core()
         ov_model = core.read_model(self._ov_model_xml)
         self._input_names = _port_names(ov_model.inputs)
+        self._passed_through = _passed_through_inputs(
+            ov_model, self._input_names, self._graph_spec.output_spec.tensor_specs
+        )
         self._bf16_names = _port_names([
             port for port in [*ov_model.inputs, *ov_model.outputs] if port.get_element_type() == ov.Type.bf16
         ])
@@ -199,6 +260,7 @@ class OpenVINOBackend(Backend):
             compiled_model = core.compile_model(ov_model, context, compile_config)
             self._xpu_request = XpuInferRequest(compiled_model, context, self._device)
             self._shape_model = ov_model
+            self._xpu_output_specs = _tensor_specs_by_port(ov_model.outputs, self._graph_spec.output_spec.tensor_specs)
             # _is_compiled reads only _compiled_model, so it is set after the request exists.
             self._compiled_model = compiled_model
         elif self._device.type == "cpu":
@@ -217,6 +279,8 @@ class OpenVINOBackend(Backend):
         self._xpu_request = None
         self._shape_model = None
         self._xpu_output_shapes.clear()
+        self._xpu_output_specs = {}
+        self._passed_through = {}
         self._compiled_model = None
 
     def _deploy(self):
@@ -250,27 +314,34 @@ class OpenVINOBackend(Backend):
             if tensor_spec.name in self._bf16_names:
                 tensor = tensor.view(torch.bfloat16)
             torch_outputs[tensor_spec.name] = tensor.to(dtype=tensor_spec.dtype)
+        self._use_passed_through_inputs(inputs, torch_outputs)
         return torch_outputs
 
     def _infer_on_xpu(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
         inputs = {name: tensor.contiguous() for name, tensor in inputs.items()}
         output_shapes = self._output_shapes_for(inputs)
         outputs = {
-            tensor_spec.name: torch.empty(output_shapes[tensor_spec.name], dtype=tensor_spec.dtype, device=self._device)
-            for tensor_spec in self._graph_spec.output_spec.tensor_specs
-            if tensor_spec.name in output_shapes
+            index: torch.empty(output_shapes[index], dtype=tensor_spec.dtype, device=self._device)
+            for index, tensor_spec in self._xpu_output_specs.items()
         }
         self._xpu_request.infer(inputs, outputs)
-        return outputs
+        torch_outputs = {self._xpu_output_specs[index].name: tensor for index, tensor in outputs.items()}
+        self._use_passed_through_inputs(inputs, torch_outputs)
+        return torch_outputs
 
-    def _output_shapes_for(self, inputs: dict[str, torch.Tensor]) -> dict[str, list[int]]:
+    def _use_passed_through_inputs(self, inputs: dict[str, torch.Tensor], outputs: dict[str, torch.Tensor]) -> None:
+        for output_name, (input_name, dtype) in self._passed_through.items():
+            source = inputs.get(input_name)
+            if source is None or source.dtype != dtype:
+                continue
+            outputs[output_name].copy_(source)
+
+    def _output_shapes_for(self, inputs: dict[str, torch.Tensor]) -> list[list[int]]:
         input_shapes = tuple((name, tuple(tensor.shape)) for name, tensor in inputs.items())
         output_shapes = self._xpu_output_shapes.get(input_shapes)
         if output_shapes is None:
             self._shape_model.reshape({name: list(shape) for name, shape in input_shapes})
-            output_shapes = {
-                name: list(port.get_shape()) for port in self._shape_model.outputs for name in port.get_names()
-            }
+            output_shapes = [list(port.get_shape()) for port in self._shape_model.outputs]
             self._xpu_output_shapes[input_shapes] = output_shapes
         return output_shapes
 

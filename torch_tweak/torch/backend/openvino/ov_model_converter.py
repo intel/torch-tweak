@@ -14,7 +14,7 @@ from typing import Any
 import openvino as ov
 import torch
 import torch.nn as nn
-from openvino import PartialShape, serialize
+from openvino import PartialShape, opset16, serialize
 from openvino.frontend.pytorch import fx_decoder
 from openvino.frontend.pytorch import utils as pytorch_frontend_utils
 from openvino.tools.ovc import convert_model
@@ -30,7 +30,8 @@ from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
 OV_MODEL_XML_NAME = "model.xml"
 OV_MODEL_BIN_NAME = "model.bin"
-# Written next to the IR when a decomposition replaced an operator of the module.
+# Written next to the IR when a decomposition replaced an operator of the module. Holds `decomposed_marker` of the
+# converter once the IR is complete, and nothing before.
 OV_MODEL_DECOMPOSED_NAME = "decomposed"
 
 logger = logging.getLogger(__name__)
@@ -44,34 +45,39 @@ class OpenVINOModelConverter:
         output_dir: Path,
         use_dynamo: bool = True,
         decompositions: Mapping[OpOverload, Callable[..., Any]] | None = None,
+        decomposed_marker: bytes = b"",
     ):
         """Configure IR output directory and conversion mode (``torch.export`` vs trace).
 
         ``decompositions`` replace operators in the ``torch.export`` program, see ``register_decomposition``.
+        ``decomposed_marker`` names ``decompositions`` in the marker of an IR that they changed.
         """
         self.output_dir = output_dir
         self.use_dynamo = use_dynamo
         self.decompositions = decompositions or {}
+        self.decomposed_marker = decomposed_marker
 
     def convert(self, module: nn.Module, sample: Sample, graph_spec: GraphSpec) -> Path:
         """Convert module to OpenVINO IR under ``output_dir`` and return the ``.xml`` path."""
         secure_mkdir(self.output_dir)
         xml_path = self.output_dir / OV_MODEL_XML_NAME
         bin_path = self.output_dir / OV_MODEL_BIN_NAME
+        marker = self.output_dir / OV_MODEL_DECOMPOSED_NAME
         # An old IR file can be a hardlink that other processes read, and serialize writes in place.
         # The marker goes last, so an interrupted conversion never leaves a decomposed IR without it.
-        for path in (xml_path, bin_path, self.output_dir / OV_MODEL_DECOMPOSED_NAME):
+        for path in (xml_path, bin_path, marker):
             path.unlink(missing_ok=True)
 
         logger.info("Converting PyTorch module to OpenVINO IR: %s", xml_path)
         try:
             args, kwargs = _prepare_sample(sample, graph_spec.input_spec)
             flat_module = _FlatTensorInputs(module, args, kwargs, graph_spec.input_spec)
+            decomposed = False
             with _constants_do_not_share_temporary_copies(), _root_logger_kept():
                 if self.use_dynamo:
                     ov_model, decomposed = _convert_dynamo(flat_module, self.decompositions)
                     if decomposed:
-                        marker = self.output_dir / OV_MODEL_DECOMPOSED_NAME
+                        # An empty marker is never reused, so an interrupted serialize leaves no IR to reuse.
                         marker.touch()
                         secure_file(marker)
                 else:
@@ -81,6 +87,8 @@ class OpenVINOModelConverter:
             serialize(ov_model, xml_path.as_posix(), bin_path.as_posix())
             secure_file(xml_path)
             secure_file(bin_path)
+            if decomposed:
+                marker.write_bytes(self.decomposed_marker)
             logger.info("OpenVINO IR saved: %s", xml_path)
             return xml_path
         except Exception as e:
@@ -248,24 +256,40 @@ def _partial_shape_from_tensor_spec(tensor_spec: TensorSpec) -> PartialShape:
     return PartialShape(dims)
 
 
+def _give_each_output_its_own_tensor(ov_model: ov.Model) -> None:
+    """Puts an Identity before every result that reads an input or the same port as an earlier result.
+
+    Names belong to the tensor of a port, so naming such a result would rename the input or the other result.
+    """
+    sources: set[ov.Output] = set()
+    for result in ov_model.get_results():
+        source = result.input_value(0)
+        if source.get_node().get_type_name() == "Parameter" or source in sources:
+            result.input(0).replace_source_output(opset16.identity(source).output(0))
+        sources.add(source)
+
+
 def _apply_graph_spec_io(ov_model: ov.Model, graph_spec: GraphSpec) -> None:
     output_names = graph_spec.output_spec.get_names()
+    _give_each_output_its_own_tensor(ov_model)
 
     name_to_tensor_spec = {ts.name: ts for ts in graph_spec.input_spec.tensor_specs}
     for port in ov_model.inputs:
         tensor_spec = name_to_tensor_spec[port.get_any_name()]
         port.get_node().set_partial_shape(_partial_shape_from_tensor_spec(tensor_spec))
 
-    if len(output_names) != len(ov_model.outputs):
-        logger.warning(
-            "GraphSpec declares %d output(s) but the OpenVINO model has %d; extra names will be ignored.",
-            len(output_names),
-            len(ov_model.outputs),
-        )
+    # Names go to outputs by position. Tracing turns a Python number the module returns into an extra output.
+    if len(ov_model.outputs) != len(output_names):
+        raise RuntimeError(f"OpenVINO model has {len(ov_model.outputs)} outputs, GraphSpec has {len(output_names)}")
+    named: set[str] = set()
     for idx, name in enumerate(output_names):
-        if idx >= len(ov_model.outputs):
-            break
+        # Two outputs share a name when their paths flatten to one. OpenVINO renames the second on read, and the new
+        # name can be the name of another output. The name the frontend gave the port can be one too.
+        if name in named:
+            ov_model.output(idx).get_tensor().set_names(set())
+            continue
         ov_model.output(idx).get_tensor().set_names({name})
+        named.add(name)
 
     ov_model.validate_nodes_and_infer_types()
 

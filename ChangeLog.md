@@ -5,15 +5,18 @@ SPDX-License-Identifier: Apache-2.0
 
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 **Features**:
 - feat: `register_decomposition` replaces a custom operator that OVC cannot convert
   with operators that it converts, so `OpenVINOBackend` builds modules that call it
 
 **Fixes**:
-- fix: `tune(..., ignore_failing_modules=True)` logs why a module failed, at ERROR level
-- fix: out of memory warnings from profiling and XPU graph recording include the error message
+- fix(module): `OnlineTunedModule` keeps the host's `torch.compile` state and no longer runs
+  `gc.collect()` while it tunes, switches shapes or resets. Before, inside a host such as ComfyUI
+  it broke the host's model unloading and recompiled every other compiled model in the process (#140)
+- fix(openvino): `OpenVINOBackend` exports a forward that takes `*args`,
+  e.g. `forward(x, *args, mask=None)`. `torch.export` rejected its `dynamic_shapes` (#132)
 
 ## 0.5.0
 
