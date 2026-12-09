@@ -239,6 +239,21 @@ with torch.no_grad():
     module(torch.randn(4, 32, device="xpu"))  # runs the selected backend
 ```
 
+A server often runs one call on dummy inputs at startup, to warm up or to profile memory.
+Run it inside `untuned()`, so shapes that no request repeats are not tuned:
+
+```python
+with torch.no_grad():
+    with module.untuned():
+        module(torch.randn(1, 32, device="xpu"))  # runs the model, does not tune shape [1, 32]
+    module(torch.randn(1, 32, device="xpu"))  # runs the model, then tunes shape [1, 32]
+```
+
+Inside the block, a call with shapes that are not tuned yet runs the model and nothing else.
+It does not copy the inputs and does not tune.
+A call with shapes that are already tuned runs their backend.
+Blocks nest, and a block covers one `OnlineTunedModule`.
+
 Only the backend of the last call stays active.
 Returning to other shapes activates their backend again, which can recompile it.
 Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
@@ -253,6 +268,7 @@ The model key covers every weight value, `repr(module)`, and the library and har
 The digest covers the shapes, the device type, the strategy description and the descriptions of the candidate backends this process can run.
 A process that cannot run a candidate, such as OpenVINO on XPU without LEO, publishes and restores under another digest.
 A later process with the same model key and digest builds that backend without tuning.
+A call inside `untuned()` does not build it. The next call outside the block does.
 OpenVINO compiles the IR published there instead of converting the module again.
 
 ## Dry Run Mode

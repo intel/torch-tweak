@@ -9,7 +9,8 @@ import os
 import shutil
 import tempfile
 import weakref
-from collections.abc import Hashable
+from collections.abc import Generator, Hashable
+from contextlib import contextmanager
 from copy import deepcopy
 from logging import getLogger
 from pathlib import Path
@@ -156,6 +157,10 @@ class OnlineTunedModule:
     Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
     The backends run under `torch.no_grad`, so only the first call with new shapes records autograd history.
 
+    Inside `with untuned():`, a call with shapes that have no selected backend only runs `module`,
+    and a new shape stays new. Each such call uses the caller's grad mode, as `module` does.
+    Use it for a call whose shapes no request repeats, such as a warm-up on dummy inputs.
+
     Each instance tunes in a private directory under `<cache>/<name>`, since a backend reads its files again
     when it activates. `reset` removes that directory, and so does the end of the instance or of the process.
     The selected backend and its files are then published to `<cache>/<name>/<model>/<shapes>`.
@@ -220,6 +225,7 @@ class OnlineTunedModule:
         self._warned_unkeyed: set[tuple[type, str]] = set()
         self._model_key: str | None = None
         self._graph_names = itertools.count()
+        self._untuned_depth = 0
         self._create_private_dir()
 
     @property
@@ -228,14 +234,31 @@ class OnlineTunedModule:
         return self._backends
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        """Runs the backend tuned for these shapes, tuning them first if they are new."""
+        """Runs the backend tuned for these shapes. New shapes run `module` and, outside `untuned`, are then tuned."""
         with keep_process_state():
             return self._call(args, kwargs)
+
+    @contextmanager
+    def untuned(self) -> Generator[None]:
+        """Runs the calls inside the block without tuning their shapes, such as a warm-up on dummy inputs.
+
+        A call with shapes that have no selected backend runs `module` and nothing else.
+        It does not copy the inputs, tune, restore a published selection, deactivate the active backend,
+        or mark the shapes failed.
+        A new shape stays new: its first call after the block tunes it or restores its published selection.
+        A call with shapes that have a selected backend runs that backend, as outside the block.
+        Blocks nest. A block covers every call to this instance until it ends, from any thread.
+        """
+        self._untuned_depth += 1
+        try:
+            yield
+        finally:
+            self._untuned_depth -= 1
 
     def reset(self) -> None:
         """Drops every tuned shape and removes the private graph directory.
 
-        The next call with any shape restores a published selection for the current weights or tunes again.
+        The next call outside `untuned` restores a published selection for the current weights or tunes again.
         The next call that tunes or restores a shape creates a new private directory.
         An error from deactivating the active backend or from removing the directory is logged and not raised,
         so a caller can reset while it handles another exception. The tuned shapes are dropped either way.
@@ -282,7 +305,7 @@ class OnlineTunedModule:
                     return self._module(*args, **kwargs)
                 self._active = backend
             return backend.infer(*args, **kwargs)
-        if key in self._failed:
+        if self._untuned_depth or key in self._failed:
             return self._module(*args, **kwargs)
         try:
             sample = deepcopy((args, kwargs))

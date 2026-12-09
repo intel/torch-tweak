@@ -7,6 +7,7 @@ import gc
 import os
 import threading
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import numpy as np
@@ -14,7 +15,14 @@ import pytest
 import torch
 import torch._dynamo.testing
 
-from tests.toy_backends import BuildFailsBackend, FastBackend, OffloadingBackend, SleepBackend, UnavailableBackend
+from tests.toy_backends import (
+    BuildFailsBackend,
+    FastBackend,
+    OffloadingBackend,
+    OffsetBackend,
+    SleepBackend,
+    UnavailableBackend,
+)
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
 from torch_tweak.torch.backend import BackendUnavailableError, TorchInductorBackend
@@ -623,6 +631,179 @@ def test_backend_that_fails_to_activate_is_dropped():
     online(torch.tensor([[4.0, 5.0]]))
 
     assert list(online.backends.values()) == [second]
+
+
+def test_new_shape_inside_untuned_returns_the_module_output():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+    with online.untuned():
+        actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+
+
+def test_new_shape_inside_untuned_is_not_tuned():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+    with online.untuned():
+        online(torch.tensor([[1.0, 3.0]]))
+
+    assert online.backends == {}
+
+
+def test_new_shape_inside_untuned_writes_nothing_to_the_cache(tmp_path):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+    with online.untuned():
+        online(torch.tensor([[1.0, 3.0]]))
+
+    assert [path.name for path in (tmp_path / "doubling").glob("*/*")] == [".lock"]
+
+
+def test_shape_called_inside_untuned_is_tuned_on_its_next_call():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    with online.untuned():
+        online(torch.tensor([[1.0, 3.0]]))
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert [type(backend) for backend in online.backends.values()] == [SleepBackend]
+
+
+def test_tuned_shape_inside_untuned_runs_its_backend():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([OffsetBackend(1.0)]))
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with online.untuned():
+        actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[9.0, 11.0]]))
+
+
+def test_tuned_shape_inside_untuned_activates_its_backend():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    with online.untuned():
+        online(torch.tensor([[4.0, 5.0]]))
+
+    assert [backend.is_active for backend in online.backends.values()] == [True, False]
+
+
+def test_new_shape_inside_untuned_keeps_the_active_backend():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with online.untuned():
+        online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    assert [backend.is_active for backend in online.backends.values()] == [True]
+
+
+def test_published_selection_is_not_restored_inside_untuned():
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    later = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+    with later.untuned():
+        later(torch.tensor([[1.0, 3.0]]))
+
+    assert later.backends == {}
+
+
+def test_published_shape_skipped_inside_untuned_is_restored_on_its_next_call():
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy()
+    later = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    with later.untuned():
+        later(torch.tensor([[1.0, 3.0]]))
+
+    later(torch.tensor([[1.0, 3.0]]))
+
+    assert (strategy.tune_calls, [type(backend) for backend in later.backends.values()]) == (0, [SleepBackend])
+
+
+def test_uncopyable_input_inside_untuned_is_not_copied(caplog):
+    online = OnlineTunedModule(WithOption(), "option", strategy=sleep_strategy(), device=torch.device("cpu"))
+
+    with online.untuned():
+        online(torch.tensor([1.0, 3.0]), option=threading.Lock())
+
+    assert "Copying the inputs failed" not in caplog.text
+
+
+def test_shape_that_failed_tuning_is_not_tuned_again_after_untuned():
+    strategy = sleep_strategy(backends=[BuildFailsBackend(RuntimeError)])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    with online.untuned():
+        online(torch.tensor([[1.0, 3.0]]))
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+def test_leaving_a_nested_untuned_block_keeps_the_outer_one():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+    with online.untuned():
+        with online.untuned():
+            pass
+        online(torch.tensor([[1.0, 3.0]]))
+
+    assert online.backends == {}
+
+
+def test_untuned_ends_when_its_block_raises():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    with pytest.raises(RuntimeError, match="warm-up failed"), online.untuned():
+        raise RuntimeError("warm-up failed")
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert [type(backend) for backend in online.backends.values()] == [SleepBackend]
+
+
+def test_untuned_covers_only_its_instance():
+    first = OnlineTunedModule(doubling(), "first", strategy=sleep_strategy())
+    second = OnlineTunedModule(doubling(), "second", strategy=sleep_strategy())
+
+    with first.untuned():
+        second(torch.tensor([[1.0, 3.0]]))
+
+    assert [type(backend) for backend in second.backends.values()] == [SleepBackend]
+
+
+def test_untuned_covers_a_call_from_another_thread():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+    with online.untuned(), ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(online, torch.tensor([[1.0, 3.0]])).result()
+
+    assert online.backends == {}
+
+
+def test_call_after_reset_inside_untuned_is_not_tuned():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with online.untuned():
+        online.reset()
+        online(torch.tensor([[1.0, 3.0]]))
+
+    assert online.backends == {}
+
+
+def test_call_after_reset_inside_untuned_creates_no_private_directory(tmp_path):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with online.untuned():
+        online.reset()
+        online(torch.tensor([[1.0, 3.0]]))
+
+    assert list((tmp_path / "doubling").glob("private-*")) == []
 
 
 @requires_leo
