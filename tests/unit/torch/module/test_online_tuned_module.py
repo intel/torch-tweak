@@ -1905,15 +1905,15 @@ def test_restore_that_converts_again_leaves_the_published_ir_alone(tmp_path, mon
 
 
 class Scaling(torch.nn.Module):
-    """Doubles, then multiplies by `factor`, a plain attribute that neither the weights nor `repr` show."""
+    """Doubles, then multiplies by `factor` through `scale`, a callable that the model key leaves out."""
 
     def __init__(self, factor):
         super().__init__()
         self.linear = doubling()
-        self.factor = factor
+        self.scale = lambda y: y * factor
 
     def forward(self, x):
-        return self.linear(x) * self.factor
+        return self.scale(self.linear(x))
 
 
 def ir_reusing_strategy() -> CountingStrategy:
@@ -1942,3 +1942,56 @@ def test_published_ir_of_another_forward_is_replaced():
     actual = later(torch.tensor([[4.0, 5.0]]))
 
     assert (strategy.tune_calls, actual.tolist()) == (0, [[24.0, 30.0]])
+
+
+def test_modules_whose_forward_differs_only_in_a_callable_share_one_published_selection(tmp_path):
+    OnlineTunedModule(Scaling(1.0), "scaling", strategy=ir_reusing_strategy())(torch.tensor([[1.0, 3.0]]))
+
+    OnlineTunedModule(Scaling(3.0), "scaling", strategy=ir_reusing_strategy())(torch.tensor([[1.0, 3.0]]))
+
+    assert len(list((tmp_path / "scaling").glob("*/*/selected_backend.txt"))) == 1
+
+
+class Noisy(torch.nn.Module):
+    """Doubles and adds noise, so two calls with the same input give other outputs."""
+
+    def __init__(self):
+        super().__init__()
+        self.linear = doubling()
+
+    def forward(self, x):
+        return self.linear(x) + torch.rand_like(x)
+
+
+def checking_strategy(backends=None) -> CountingStrategy:
+    strategy = CountingStrategy(backends=backends or [SleepBackend()])
+    strategy.enable_find_max_batch_size(False)
+    return strategy
+
+
+def test_a_later_module_with_random_outputs_restores_the_selection():
+    OnlineTunedModule(Noisy(), "noisy", strategy=checking_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = checking_strategy()
+
+    OnlineTunedModule(Noisy(), "noisy", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+class RestoreInfersPastTheRecompileLimitBackend(SleepBackend):
+    """Has the key of `SleepBackend`, so it restores what a `SleepBackend` published, and fails every call."""
+
+    def key(self) -> str:
+        return "SleepBackend"
+
+    def _infer(self, *args, **kwargs):
+        raise RecompileLimitError("Recompile limit reached")
+
+
+def test_published_selection_whose_check_passes_the_recompile_limit_of_this_process_is_kept(tmp_path):
+    OnlineTunedModule(doubling(), "doubling", strategy=checking_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = checking_strategy(backends=[RestoreInfersPastTheRecompileLimitBackend()])
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert [path.read_text() for path in (tmp_path / "doubling").glob("*/*/selected_backend.txt")] == ["SleepBackend"]

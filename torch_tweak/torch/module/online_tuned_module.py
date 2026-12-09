@@ -37,6 +37,7 @@ from torch_tweak.torch.config import torch_tweak_cache_dir
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.sample_metadata import CHECKPOINTABLE_VALUE_TYPES, SampleMetadata
 from torch_tweak.torch.module.tunable_module import sanitize_model_name
+from torch_tweak.torch.task.correctness import CorrectnessMismatchError, check_outputs_match
 from torch_tweak.torch.tune_strategy import HighestThroughputStrategy, NoCorrectBackendError
 from torch_tweak.torch.tune_strategy.default_backends import default_backends
 from torch_tweak.torch.tune_strategy.tune_strategy import TuneStrategy
@@ -174,6 +175,7 @@ class OnlineTunedModule:
     A later process with the same model builds the published backend for those shapes and skips tuning.
     When that backend does not match the module output of the first call, as the correctness check of `strategy`
     decides, the process removes the published directory and tunes the shapes again.
+    A module that gives another output for the same input is not compared, as in `TuneStrategy.tune`.
     A new instance also removes the private directories of processes that ended without removing them.
     It tells them apart with `flock`, so processes on different hosts share the cache only on a file system
     whose `flock` locks across hosts.
@@ -427,19 +429,32 @@ class OnlineTunedModule:
         self._raise_if_moved(backend)
         try:
             self._strategy.check_correctness(backend, self._name, graph_spec, [sample], [output])
-        except Exception:
-            logger.warning(
-                "%s restored from %s does not match the module, tuning again",
-                backend.describe(),
-                published,
-                exc_info=True,
-            )
-            backend.deactivate()
-            shutil.rmtree(backend_dir, ignore_errors=True)
-            shutil.rmtree(published, ignore_errors=True)
-            return None
+        except Exception as error:
+            if not isinstance(error, CorrectnessMismatchError) or not self._differs_between_calls(sample, output):
+                logger.warning(
+                    "%s restored from %s does not match the module, tuning again",
+                    backend.describe(),
+                    published,
+                    exc_info=True,
+                )
+                backend.deactivate()
+                shutil.rmtree(backend_dir, ignore_errors=True)
+                if not isinstance(error, RecompileLimitError):
+                    shutil.rmtree(published, ignore_errors=True)
+                return None
         logger.info("Restored %s from %s", backend.describe(), published)
         return backend
+
+    def _differs_between_calls(self, sample: tuple[tuple, dict], output: Any) -> bool:
+        """Whether the module gives an output other than `output` for `sample` again."""
+        args, kwargs = deepcopy(sample)
+        with torch.no_grad():
+            again = self._module(*args, **kwargs)
+        try:
+            check_outputs_match(output, again)
+        except CorrectnessMismatchError:
+            return True
+        return False
 
     def _raise_if_moved(self, backend: Backend) -> None:
         misplaced = _misplaced(self._module, self._device)
