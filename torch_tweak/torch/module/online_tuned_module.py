@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tunes every new input shape on its first call, inside the process that serves it."""
 
+import enum
 import hashlib
 import itertools
 import json
@@ -15,6 +16,7 @@ from logging import getLogger
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 import torch.nn as nn
 
@@ -30,12 +32,13 @@ from torch_tweak.torch.config import torch_tweak_cache_dir
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.sample_metadata import CHECKPOINTABLE_VALUE_TYPES, SampleMetadata
 from torch_tweak.torch.module.tunable_module import sanitize_model_name
+from torch_tweak.torch.task.correctness import CorrectnessMismatchError, check_outputs_match
 from torch_tweak.torch.tune_strategy import HighestThroughputStrategy, NoCorrectBackendError
 from torch_tweak.torch.tune_strategy.default_backends import default_backends
 from torch_tweak.torch.tune_strategy.tune_strategy import TuneStrategy
 from torch_tweak.torch.utils.compile import RecompileLimitError
 from torch_tweak.torch.utils.memory import keep_process_state
-from torch_tweak.torch.utils.module import get_module_device, weights_fingerprint
+from torch_tweak.torch.utils.module import get_module_device, tensor_digest, weights_fingerprint
 from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
 logger = getLogger(__name__)
@@ -159,9 +162,16 @@ class OnlineTunedModule:
     Each instance tunes in a private directory under `<cache>/<name>`, since a backend reads its files again
     when it activates. `reset` removes that directory, and so does the end of the instance or of the process.
     The selected backend and its files are then published to `<cache>/<name>/<model>/<shapes>`.
-    `<model>` covers the weights, `repr(module)` and `tuning_environment()`.
+    `<model>` covers the weights, the settings, `repr(module)` and `tuning_environment()`.
+    The settings are the buffers that `state_dict()` leaves out, the training mode, the
+    attributes that hold a number, a string, an enum, a dtype, a tensor, a NumPy array, or a list, tuple, or dict of
+    those, and the configs of diffusers and transformers, as they are after the first call with those shapes.
+    Any other value, such as a callable, counts as one placeholder.
     `<shapes>` also covers the device type, the strategy and the descriptions of its candidate backends.
     A later process with the same model builds the published backend for those shapes and skips tuning.
+    When that backend does not match the module output of the first call, as the correctness check of `strategy`
+    decides, the process removes the published directory and tunes the shapes again.
+    A module that gives another output for the same input is not compared, as in `TuneStrategy.tune`.
     A new instance also removes the private directories of processes that ended without removing them.
     It tells them apart with `flock`, so processes on different hosts share the cache only on a file system
     whose `flock` locks across hosts.
@@ -169,7 +179,8 @@ class OnlineTunedModule:
     The module stays where it is and keeps its `forward`. Its owner can keep calling and patching it.
     Call `reset` after the owner changes the weights in any way: moves them, replaces them, or patches their
     values in place. A backend serves the weights it was built on. OpenVINO keeps a snapshot
-    of their values, and other backends hold their addresses.
+    of their values, and other backends hold their addresses. Call it also after the owner changes an attribute
+    that `forward` reads.
     Every parameter and buffer of `module` must already be on `device`, since the backends build on that device and
     leave the module there.
 
@@ -216,7 +227,7 @@ class OnlineTunedModule:
         self._active: Backend | None = None
         self._failed: set[Hashable] = set()
         self._warned_unkeyed: set[tuple[type, str]] = set()
-        self._model_key: str | None = None
+        self._weights_key: str | None = None
         self._graph_names = itertools.count()
         self._create_private_dir()
 
@@ -233,7 +244,8 @@ class OnlineTunedModule:
     def reset(self) -> None:
         """Drops every tuned shape and removes the private graph directory.
 
-        The next call with any shape restores a published selection for the current weights or tunes again.
+        The next call with any shape restores a published selection for the current weights and settings or tunes
+        again.
         The next call that tunes or restores a shape creates a new private directory.
         An error from deactivating the active backend or from removing the directory is logged and not raised,
         so a caller can reset while it handles another exception. The tuned shapes are dropped either way.
@@ -247,7 +259,7 @@ class OnlineTunedModule:
             self._active = None
             self._backends.clear()
             self._failed.clear()
-            self._model_key = None
+            self._weights_key = None
         self._private_dir = None
         try:
             self._remove_private_dir()
@@ -295,7 +307,7 @@ class OnlineTunedModule:
             output_spec=SampleMetadata.from_outputs(output, strict=True),
         )
         try:
-            backend = self._restore_or_tune(key, graph_spec, sample)
+            backend = self._restore_or_tune(key, graph_spec, sample, output)
         except NoCorrectBackendError:
             self._mark_failed(key, "Every backend")
         else:
@@ -326,14 +338,16 @@ class OnlineTunedModule:
         self._remove_private_dir = weakref.finalize(self, _remove_private_dir, private_dir, lock)
         self._private_dir = private_dir
 
-    def _restore_or_tune(self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict]) -> Backend:
+    def _restore_or_tune(
+        self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict], output: Any
+    ) -> Backend:
         if self._private_dir is None:
             self._create_private_dir()
         graph_dir = self._private_dir / graph_spec.name
         secure_mkdir(graph_dir)
         published = self._published_dir(key)
         if published is not None:
-            backend = self._restore(published, graph_spec, sample, graph_dir)
+            backend = self._restore(published, graph_spec, sample, output, graph_dir)
             if backend is not None:
                 return backend
         backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
@@ -350,28 +364,42 @@ class OnlineTunedModule:
 
         None when `key` has no stable name: a non-tensor value other than a primitive has no `repr` that names it
         across processes.
-        None also when the weights cannot be fingerprinted, such as a sparse buffer, until `reset`.
+        None also when the weights or the settings cannot be fingerprinted, such as a sparse buffer, until `reset`.
         """
         _, _, other_data = key
         if any(type(value) not in CHECKPOINTABLE_VALUE_TYPES for _, _, value in other_data):
             return None
-        if self._model_key is None:
+        if self._weights_key is None:
             try:
-                self._model_key = _model_key(self._module)
+                self._weights_key = _weights_key(self._module)
             except Exception:
                 logger.warning("Cannot fingerprint %s. Its selections are not published.", self._name, exc_info=True)
-                self._model_key = ""
-        if not self._model_key:
+                self._weights_key = ""
+        if not self._weights_key:
             return None
+        # `forward` can write settings on the first call of each shape, such as a scale it calibrates.
+        try:
+            settings = _settings(self._module)
+        except Exception:
+            logger.warning(
+                "Cannot fingerprint the settings of %s for this shape. It is not published.", self._name, exc_info=True
+            )
+            return None
+        model_key = hashlib.sha256(json.dumps([self._weights_key, settings], sort_keys=True).encode()).hexdigest()[:16]
         # A strategy with the default backends does not describe them.
         candidates = [backend.describe() for backend in self._strategy.candidate_backends(self._device)]
         name = repr((self._device.type, self._strategy.describe(), candidates, key))
         digest = hashlib.sha256(name.encode()).hexdigest()[:16]
-        return torch_tweak_cache_dir() / self._name / self._model_key / digest
+        return torch_tweak_cache_dir() / self._name / model_key / digest
 
     def _restore(
-        self, published: Path, graph_spec: GraphSpec, sample: tuple[tuple, dict], graph_dir: Path
+        self, published: Path, graph_spec: GraphSpec, sample: tuple[tuple, dict], output: Any, graph_dir: Path
     ) -> Backend | None:
+        """Builds the backend published for these shapes, or returns None to tune them again.
+
+        The restored backend must match `output` of the module, since `<model>` does not cover every attribute
+        that `forward` reads. A published OpenVINO IR keeps the `forward` of the process that converted it.
+        """
         selected = published / SELECTED_BACKEND_FILE
         if not selected.exists():
             return None
@@ -394,8 +422,34 @@ class OnlineTunedModule:
                 shutil.rmtree(published, ignore_errors=True)
             return None
         self._raise_if_moved(backend)
+        try:
+            self._strategy.check_correctness(backend, self._name, graph_spec, [sample], [output])
+        except Exception as error:
+            if not isinstance(error, CorrectnessMismatchError) or not self._differs_between_calls(sample, output):
+                logger.warning(
+                    "%s restored from %s does not match the module, tuning again",
+                    backend.describe(),
+                    published,
+                    exc_info=True,
+                )
+                backend.deactivate()
+                shutil.rmtree(backend_dir, ignore_errors=True)
+                if not isinstance(error, RecompileLimitError):
+                    shutil.rmtree(published, ignore_errors=True)
+                return None
         logger.info("Restored %s from %s", backend.describe(), published)
         return backend
+
+    def _differs_between_calls(self, sample: tuple[tuple, dict], output: Any) -> bool:
+        """Whether the module gives an output other than `output` for `sample` again."""
+        args, kwargs = deepcopy(sample)
+        with torch.no_grad():
+            again = self._module(*args, **kwargs)
+        try:
+            check_outputs_match(output, again)
+        except CorrectnessMismatchError:
+            return True
+        return False
 
     def _raise_if_moved(self, backend: Backend) -> None:
         misplaced = _misplaced(self._module, self._device)
@@ -407,10 +461,79 @@ class OnlineTunedModule:
             )
 
 
-def _model_key(module: nn.Module) -> str:
+# `torch.compile` sets `_is_torch_compile` on the module it compiles, and `_torchdynamo_wrapper_id`, an address, on
+# the module it returns. transformers keeps the hub name or the directory of the weights in `name_or_path`.
+_LEFT_OUT_ATTRIBUTES = frozenset(vars(nn.Module())) - {"training"} | {
+    "_is_torch_compile",
+    "_torchdynamo_wrapper_id",
+    "name_or_path",
+}
+# The `_name_or_path` entry of a diffusers or transformers config holds the directory of the weights. The diffusers
+# `_use_default_values` is a list built from a set, whose order differs between processes. The
+# `_original_object_hash` of a transformers `GenerationConfig` hashes a string, which differs between processes.
+_LEFT_OUT_CONFIG_ENTRIES = frozenset({"_name_or_path", "_use_default_values", "_original_object_hash"})
+_TRANSFORMERS_CONFIGS = frozenset({"PretrainedConfig", "PreTrainedConfig", "GenerationConfig"})
+_PLAIN_TYPES = (*CHECKPOINTABLE_VALUE_TYPES, complex)
+_NO_TEXT = "?"
+
+
+def _weights_key(module: nn.Module) -> str:
     """Hashes the weights, the architecture, and the library and hardware versions a published backend depends on."""
     described = json.dumps([weights_fingerprint(module), repr(module), tuning_environment()], sort_keys=True)
     return hashlib.sha256(described.encode()).hexdigest()[:16]
+
+
+def _settings(module: nn.Module) -> list[tuple[str, str, str]]:
+    """Describes the attributes and the buffers that `state_dict()` leaves out, by submodule path and name.
+
+    `forward` reads them: a scale, the training mode, the diffusers config in `_internal_dict`.
+    """
+    settings = []
+    for prefix, submodule in module.named_modules(remove_duplicate=False):
+        attributes = {name: value for name, value in vars(submodule).items() if name not in _LEFT_OUT_ATTRIBUTES}
+        attributes.update(
+            (name, buffer)
+            for name, buffer in submodule._buffers.items()
+            if buffer is None or name in submodule._non_persistent_buffers_set
+        )
+        settings.extend((prefix, name, _setting_text(value, ())) for name, value in attributes.items())
+    return sorted(settings)
+
+
+def _setting_text(value: Any, enclosing: tuple[int, ...]) -> str:
+    """The text of `value`, the same in every process, or `_NO_TEXT` for a value without one, such as a callable.
+
+    Only a type listed here has a text, since the `repr` of any other type can hold an address.
+    A dict, list, or tuple of a subclass type counts by its items, and a tuple counts as a list.
+    `enclosing` holds the ids of the collections that contain `value`, so a collection that contains itself ends.
+    """
+    if type(value) in _PLAIN_TYPES or isinstance(value, torch.dtype):
+        return repr(value)
+    if isinstance(value, enum.Enum):
+        return f"{type(value).__qualname__}.{value.name}"
+    if isinstance(value, torch.Tensor):
+        return tensor_digest(value) if value.layout is torch.strided and not value.is_meta else _NO_TEXT
+    if isinstance(value, (np.ndarray, np.generic)):
+        array = np.asarray(value)
+        # A `longdouble` keeps unused bytes of any content next to its value.
+        if array.dtype.kind not in "biufc" or array.dtype.type in (np.longdouble, np.clongdouble):
+            return _NO_TEXT
+        return f"{array.dtype.str}{array.shape}{hashlib.sha256(np.ascontiguousarray(array).tobytes()).hexdigest()}"
+    if id(value) in enclosing:
+        return _NO_TEXT
+    enclosing = (*enclosing, id(value))
+    if any(cls.__name__ in _TRANSFORMERS_CONFIGS for cls in type(value).__mro__):
+        value = vars(value)
+    if isinstance(value, dict):
+        items = (
+            f"{_setting_text(key, enclosing)}:{_setting_text(item, enclosing)}"
+            for key, item in value.items()
+            if key not in _LEFT_OUT_CONFIG_ENTRIES
+        )
+        return "{" + ",".join(items) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_setting_text(item, enclosing) for item in value) + "]"
+    return _NO_TEXT
 
 
 def _link_or_copy(source: str, target: str) -> None:

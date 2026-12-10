@@ -246,12 +246,22 @@ The backends run under `torch.no_grad`, so use `OnlineTunedModule` for inference
 The module stays on its device and keeps its `forward`.
 All its parameters and buffers must already be on the device.
 Call `reset()` after the owner changes the weights in any way: moves them, replaces them, or patches their values in place. A backend serves the weights it was built on.
+Call it also after the owner changes an attribute that `forward` reads, such as a scale or a mode.
 
 Each instance tunes in a private directory under `<cache dir>/<name>/`, which `reset()` and the end of the process remove.
-The selected backend is then published once to `<cache dir>/<name>/<model key>/<digest>/` and never changes there.
+The selected backend is then published once to `<cache dir>/<name>/<model key>/<digest>/`.
 The model key covers every weight value, `repr(module)`, and the library and hardware versions.
+It also covers, in every submodule, the training mode, the buffers that `state_dict()` leaves out, and the attributes that hold a number, a string, an enum, a dtype, a tensor, a NumPy array, or a list, tuple, or dict of those.
+It also covers the config of a diffusers or transformers model, such as `center_input_sample` or `output_attentions`, without the directory the weights came from.
+It takes them as they are after the first call with each new shape, so a scale that `forward` calibrates on that call counts too.
+Any other value, such as a callable, a path, or a set, counts as one placeholder.
 The digest covers the shapes, the device type, the strategy description and the descriptions of its candidate backends.
 A later process with the same model key and digest builds that backend without tuning.
+It compares that backend with the module output of the first call with each shape.
+On a mismatch it removes the published backend and tunes again.
+A change in a placeholder value is caught only when it changes that output.
+Give such a module another `name` when that value changes.
+A module that gives another output for the same input is not compared, nor is one whose strategy has the correctness check disabled.
 OpenVINO compiles the IR published there instead of converting the module again.
 
 ## Dry Run Mode
