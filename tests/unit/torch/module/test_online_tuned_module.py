@@ -39,8 +39,8 @@ def cache_dir(tmp_path, monkeypatch):
 class CountingStrategy(HighestThroughputStrategy):
     """Counts how many times it tunes."""
 
-    def __init__(self, backends):
-        super().__init__(backends=backends)
+    def __init__(self, backends, **kwargs):
+        super().__init__(backends=backends, **kwargs)
         self.tune_calls = 0
 
     def tune(self, *args, **kwargs):
@@ -923,6 +923,17 @@ class OtherSleepBackend(SleepBackend):
 def test_a_later_module_with_another_strategy_tunes_again():
     OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
     strategy = sleep_strategy([SleepBackend(), OtherSleepBackend()])
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+def test_a_later_module_with_another_min_speedup_tunes_again():
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = CountingStrategy(backends=[SleepBackend()], min_speedup=1.05)
+    strategy.enable_find_max_batch_size(False)
+    strategy.enable_correctness_check(False)
 
     OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
 

@@ -193,7 +193,8 @@ tt.tune(model, input_data)
    - Runs warmup iterations
    - Measures throughput over N iterations
    - Records performance metrics
-3. Selects backend with highest throughput
+3. Selects backend with highest throughput.
+   When `TorchEagerBackend` is profiled, another backend wins only at `min_speedup` times the throughput of eager (default 1.01).
 4. Returns best performing backend
 
 ### When to Use

@@ -23,7 +23,7 @@ from tests.toy_models.torch_models import INPUT_SIZE, ToyTorchModel, toy_on_xpu
 from tests.utilities.helpers import requires_xpu, tune_identity
 from torch_tweak.torch import TunableModule
 from torch_tweak.torch.backend import Backend
-from torch_tweak.torch.backend.torch_eager import TorchEagerBackend
+from torch_tweak.torch.backend.torch_eager import TorchEagerBackend, TorchEagerBackendConfig
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackend
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.sample_metadata import SampleMetadata
@@ -244,14 +244,16 @@ def test_tune_fails_with_the_last_error_when_no_backend_reactivates(torch_device
     assert str(raised.value.__cause__) == "RuntimeError: Reactivate failed"
 
 
-class SlowEagerBackend(TorchEagerBackend):
-    def _infer(self, *args, **kwargs):
-        time.sleep(1e-2)
-        return super()._infer(*args, **kwargs)
-
-
-def select_against_slow_eager(torch_device, tmp_path, **kwargs) -> Backend:
-    strategy = HighestThroughputStrategy(backends=[SleepBackend(sleep_time=1e-3), SlowEagerBackend()], **kwargs)
+def select_with_throughputs(
+    monkeypatch, torch_device, tmp_path, throughputs: dict[Backend, float], **strategy_kwargs
+) -> Backend:
+    """Tunes over the keys of `throughputs`, each profiled at its value in samples/s."""
+    by_description = {backend.describe(): throughput for backend, throughput in throughputs.items()}
+    monkeypatch.setattr(
+        "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
+        lambda backend, *args: (1, by_description[backend.describe()], {1: by_description[backend.describe()]}),
+    )
+    strategy = HighestThroughputStrategy(backends=list(throughputs), **strategy_kwargs)
     strategy.enable_find_max_batch_size(False)
     strategy.enable_correctness_check(False)
     model = ToyTorchModel().to(torch_device)
@@ -261,21 +263,62 @@ def select_against_slow_eager(torch_device, tmp_path, **kwargs) -> Backend:
     )
 
 
-def test_backend_faster_than_eager_by_min_speedup_is_selected(torch_device, tmp_path):
-    selected = select_against_slow_eager(torch_device, tmp_path)
+def test_eager_is_selected_over_a_backend_less_than_one_percent_faster(monkeypatch, torch_device, tmp_path):
+    selected = select_with_throughputs(
+        monkeypatch, torch_device, tmp_path, {SleepBackend(): 100.5, TorchEagerBackend(): 100.0}
+    )
 
-    assert isinstance(selected, SleepBackend)
-
-
-def test_eager_is_selected_over_a_backend_below_min_speedup(torch_device, tmp_path):
-    selected = select_against_slow_eager(torch_device, tmp_path, min_speedup=1000.0)
-
-    assert isinstance(selected, SlowEagerBackend)
+    assert selected.describe() == "TorchEagerBackend()"
 
 
-def test_min_speedup_below_one_is_rejected():
-    with pytest.raises(ValueError, match="got 0.5"):
-        HighestThroughputStrategy(min_speedup=0.5)
+def test_backend_more_than_one_percent_faster_than_eager_is_selected(monkeypatch, torch_device, tmp_path):
+    selected = select_with_throughputs(
+        monkeypatch, torch_device, tmp_path, {SleepBackend(): 101.5, TorchEagerBackend(): 100.0}
+    )
+
+    assert selected.describe() == "SleepBackend - test only"
+
+
+def test_eager_is_selected_over_a_backend_below_a_custom_min_speedup(monkeypatch, torch_device, tmp_path):
+    selected = select_with_throughputs(
+        monkeypatch, torch_device, tmp_path, {SleepBackend(): 101.5, TorchEagerBackend(): 100.0}, min_speedup=1.02
+    )
+
+    assert selected.describe() == "TorchEagerBackend()"
+
+
+def test_min_speedup_is_measured_against_the_fastest_eager(monkeypatch, torch_device, tmp_path):
+    autocast_eager = TorchEagerBackend(TorchEagerBackendConfig(autocast_enabled=True))
+    throughputs = {TorchEagerBackend(): 100.0, autocast_eager: 100.8, SleepBackend(): 101.2}
+
+    selected = select_with_throughputs(monkeypatch, torch_device, tmp_path, throughputs)
+
+    assert selected.describe() == autocast_eager.describe()
+
+
+class ReactivateFailsEagerBackend(TorchEagerBackend):
+    def activate(self):
+        raise RuntimeError("Reactivate failed")
+
+
+def test_backend_below_min_speedup_is_selected_when_eager_fails_to_reactivate(monkeypatch, torch_device, tmp_path):
+    selected = select_with_throughputs(
+        monkeypatch, torch_device, tmp_path, {SleepBackend(): 100.5, ReactivateFailsEagerBackend(): 100.0}
+    )
+
+    assert selected.describe() == "SleepBackend - test only"
+
+
+@pytest.mark.parametrize(("min_speedup", "message"), [(0.5, "got 0.5"), (float("nan"), "got nan")])
+def test_min_speedup_below_one_is_rejected(min_speedup, message):
+    with pytest.raises(ValueError, match=message):
+        HighestThroughputStrategy(min_speedup=min_speedup)
+
+
+def test_describe_names_min_speedup():
+    strategy = HighestThroughputStrategy(min_speedup=1)
+
+    assert "min speedup over eager: 1.0" in strategy.describe().splitlines()
 
 
 class TolerantOffsetBackend(OffsetBackend):

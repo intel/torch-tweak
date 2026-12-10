@@ -9,6 +9,7 @@
 2. Runs all backends with given max batch size.
 3. Finds the highest throughput for each backend.
 4. Returns the backend with the highest throughput that activates again.
+   A backend below `min_speedup` times the throughput of `TorchEagerBackend` comes after eager.
 """
 
 from collections.abc import Iterable
@@ -80,8 +81,8 @@ DEFAULT_MIN_SPEEDUP = 1.01
 class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
     """Searches and selects the backend with the highest throughput.
 
-    When `TorchEagerBackend` is among the profiled backends, another backend wins only at `min_speedup` times its
-    throughput.
+    When `TorchEagerBackend` is among the profiled backends, another backend ranks above it only at `min_speedup` times
+    the throughput of the fastest `TorchEagerBackend`. A slower backend is tried only when eager fails to activate.
     """
 
     def __init__(
@@ -103,10 +104,10 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
             kwargs: Additional arguments for the parent class
         """
         super().__init__(**kwargs)
-        if min_speedup < 1:
+        if not min_speedup >= 1:
             raise ValueError(f"min_speedup must be at least 1, got {min_speedup}")
         self._backends = backends
-        self._min_speedup = min_speedup
+        self._min_speedup = float(min_speedup)
         self._measurement_stop_strategy = measurement_stop_strategy or StableWindowMeasuringStopStrategy(
             window_size=DEFAULT_WINDOW_SIZE,
             stability_percentage=DEFAULT_STABILITY_PERCENTAGE,
@@ -219,7 +220,8 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
                 highest_throughput_results=highest_throughput_results,
             )
         )
-        best = self._activate_fastest(module, device, self._fast_enough(profiled))
+        self._rank(profiled)
+        best = self._activate_first(module, device, profiled)
         log("🎯 Strategy %s execution finished:", self.__class__.__name__, sink=self._sink)
         log(
             "✅ Selected %s for module %s and graph spec %s.",
@@ -232,31 +234,37 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
 
         return best.backend
 
-    def _fast_enough(self, profiled: list[_ProfiledBackend]) -> list[_ProfiledBackend]:
-        """`TorchEagerBackend` and the backends at least `min_speedup` times faster, or all without eager."""
-        eager = next((entry for entry in profiled if isinstance(entry.backend, TorchEagerBackend)), None)
+    def _rank(self, profiled: list[_ProfiledBackend]) -> None:
+        """Sorts `profiled` fastest first, and the backends below `min_speedup` times the fastest eager last."""
+        eager = max(
+            (entry for entry in profiled if isinstance(entry.backend, TorchEagerBackend)),
+            key=attrgetter("throughput"),
+            default=None,
+        )
         if eager is None:
-            return profiled
-        fast_enough = []
+            log("ℹ️ No TorchEagerBackend was profiled, min speedup not applied", sink=self._sink)
+            profiled.sort(key=attrgetter("throughput"), reverse=True)
+            return
+        required = eager.throughput * self._min_speedup
         for entry in profiled:
-            if entry is eager or entry.throughput >= eager.throughput * self._min_speedup:
-                fast_enough.append(entry)
-            else:
+            if entry is not eager and entry.throughput < required:
                 log(
-                    "ℹ️ %s is %.3fx eager, below %.3fx",
+                    "ℹ️ %s is %.4fx eager, below %.4fx",
                     entry.backend.describe(),
                     entry.throughput / eager.throughput,
                     self._min_speedup,
                     sink=self._sink,
                 )
-        return fast_enough
+        profiled.sort(
+            key=lambda entry: (entry is eager or entry.throughput >= required, entry.throughput), reverse=True
+        )
 
-    def _activate_fastest(
+    def _activate_first(
         self, module: nn.Module, device: torch.device, profiled: list[_ProfiledBackend]
     ) -> _ProfiledBackend:
-        """Activates the fastest profiled backend. A rebuild can fail where the profiled build passed."""
+        """Returns the first entry of `profiled` whose backend activates. A rebuild can fail where the build passed."""
         error: Exception | None = None
-        for candidate in sorted(profiled, key=attrgetter("throughput"), reverse=True):
+        for candidate in profiled:
             # A later build or activation can move `module`.
             # `OpenVINOBackend` and `TorchAOBackend` offload it to CPU unless `offload_module=False`.
             # `activate` rebuilds `candidate.backend` on the weights `module` holds now.

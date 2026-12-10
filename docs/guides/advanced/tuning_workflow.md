@@ -218,10 +218,12 @@ strategy = tt.HighestThroughputStrategy([
 4. Profile throughput for each backend given `max_batch_size`
 5. Return backend with the highest throughput
 
-When `TorchEagerBackend` is among the backends, another backend wins only at `min_speedup` times its throughput (default 1.01).
+When `TorchEagerBackend` is among the profiled backends, another backend wins only at `min_speedup` times the throughput of eager (default 1.01).
 A backend that measures within noise of eager often costs memory, such as the pool of an XPU graph.
+A slower backend is tried only when eager fails to activate.
+Each throughput is the highest one the backend reached, at any batch size.
 
-**Use Case**: When performance is critical and you want the absolute fastest backend.
+**Use Case**: When performance is critical and you want the fastest backend.
 
 ### 5. Backend Building and Validation
 

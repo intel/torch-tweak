@@ -3,6 +3,7 @@
 """Contract of `NoCorrectBackendError`, the same for every strategy."""
 
 import gc
+import time
 import weakref
 from collections.abc import Callable
 
@@ -11,6 +12,7 @@ import torch
 
 from tests.toy_backends import BuildFailsBackend, SleepBackend
 from tests.toy_models.torch_models import INPUT_SIZE, ToyTorchModel
+from torch_tweak.torch.backend import TorchEagerBackend
 from torch_tweak.torch.tune_strategy import (
     FirstWinsStrategy,
     HighestThroughputStrategy,
@@ -60,6 +62,17 @@ class _KeepsStateAndFailsReactivate(_KeepsStateAndFails):
         raise RuntimeError("Reactivate failed")
 
 
+class _SlowEagerFailsReactivate(TorchEagerBackend):
+    """Ten times slower than `SleepBackend`, so `_KeepsStateAndFailsReactivate` activates first."""
+
+    def _infer(self, *args, **kwargs):
+        time.sleep(1e-2)
+        return super()._infer(*args, **kwargs)
+
+    def activate(self):
+        raise RuntimeError("Reactivate failed")
+
+
 def _first_wins():
     return FirstWinsStrategy(backends=[BuildFailsBackend(RuntimeError), BuildFailsBackend(MemoryError)])
 
@@ -83,6 +96,12 @@ STRATEGIES_WITH_FAILED_STATE = [
         lambda keep: HighestThroughputStrategy(backends=[_KeepsStateAndFailsReactivate(keep)]),
         id="highest_throughput_reactivate",
     ),
+    pytest.param(
+        lambda keep: HighestThroughputStrategy(
+            backends=[_KeepsStateAndFailsReactivate(keep), _SlowEagerFailsReactivate()]
+        ),
+        id="highest_throughput_reactivate_with_eager",
+    ),
     pytest.param(lambda keep: OneBackendStrategy(_KeepsStateAndFailsBuild(keep)), id="one_backend"),
 ]
 
@@ -99,9 +118,11 @@ def no_garbage_collection(monkeypatch):
 def _tune(strategy, device, cache_dir):
     strategy.enable_find_max_batch_size(False)
     strategy.enable_correctness_check(False)
-    model = ToyTorchModel()
-    sample = torch.zeros(1, INPUT_SIZE)
-    return strategy.tune(model, "test", model.graph_spec(batch_sizes=[1]), [((sample,), {})], device, cache_dir)
+    model = ToyTorchModel().to(device)
+    sample = torch.zeros(1, INPUT_SIZE, device=device)
+    return strategy.tune(
+        model, "test", model.graph_spec(batch_sizes=[1], device=device), [((sample,), {})], device, cache_dir
+    )
 
 
 @pytest.mark.parametrize("make_strategy", STRATEGIES)
