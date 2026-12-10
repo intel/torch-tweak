@@ -230,7 +230,8 @@ Each backend is a small state machine that enforces safe usage:
 - `ACTIVE` → `INACTIVE`: `deactivate()` releases resources and empties the XPU cache.
   It also resets torch.compile state for the whole process and collects garbage, except inside
   `torch_tweak.torch.utils.memory.keep_process_state()`.
-  `OnlineTunedModule` tunes and switches shapes inside it, since it shares the process with other compiled code.
+  `OnlineTunedModule` tunes, switches shapes, and runs `tune_pending` inside it, since it shares the process with
+  other compiled code.
 - `INACTIVE` → `ACTIVE`: `activate()` restores the backend for inference.
 - `CHECKPOINT_LOADED` → `ACTIVE` or `DEPLOYED`: A backend created from a checkpoint can be activated for tinkering or
   deployed for final use.
@@ -335,6 +336,14 @@ Set the class attribute `requires_original_module` to `True` when the backend ke
 Set `output_tolerance` when the backend changes the results on purpose, for example by quantizing or by computing in a
 lower precision. The correctness check then allows that difference from the module outputs, relative to their largest
 magnitude. The default is `0.0`, which keeps the tolerance of the output dtype.
+
+Override `check_available(device)` to raise `BackendUnavailableError` when the backend cannot run on that device in
+this process, for example when a driver feature is missing. Strategies then skip it without building it and log the
+reason once per process.
+
+Set `holds_weight_copy` to `True` when the active backend holds its own copy of the module weights on the device.
+`OnlineTunedModule` then keeps at most `max_active_weight_copies` such backends active, and with its default strategy
+lets at most that many shapes select one. The default is `False`.
 
 For serialization with `tt.load` and `tt.save`, the `to_dict` and `from_dict` methods are used. Anything placed in the dictionary will be saved and restored as a checkpoint. Path objects will be copied to the checkpoints folder and can be used by a backend in the `_deploy` method.
 
