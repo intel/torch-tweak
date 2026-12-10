@@ -182,21 +182,23 @@ def _run_profiling_batch_size(
 
             if measurement_stop_strategy.update_and_should_stop(get_inference_events(new_entries)):
                 break
-    except torch.OutOfMemoryError:
+    except torch.OutOfMemoryError as error:
+        # `str(error)` here and below, because a record whose args hold `error` keeps its frames alive.
         logger.warning(
-            "Out of memory error while profiling %s with backend %s and batch size %d",
+            "Out of memory error while profiling %s with backend %s and batch size %d: %s",
             model_name,
             backend_details,
             batch_size,
+            str(error),
         )
         return None
-    except Exception as e:
+    except Exception as error:
         logger.warning(
             "Error while profiling %s with backend %s and batch size %d: %s",
             model_name,
             backend_details,
             batch_size,
-            e,
+            str(error),
         )
         raise
 

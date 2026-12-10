@@ -12,7 +12,7 @@ import pytest
 import torch
 from torch.utils.data import Dataset
 
-from tests.toy_backends import SleepBackend
+from tests.toy_backends import BuildFailsBackend, SleepBackend
 from tests.utilities.helpers import requires_xpu
 from torch_tweak.torch import tuning
 from torch_tweak.torch.dataloader import DataLoaderFactory
@@ -297,3 +297,26 @@ def test_failed_reactivation_lets_the_next_module_tune(torch_device):
     assert failing.state == ModuleState.PASSTHROUGH
     assert later.state == ModuleState.TUNED
     torch.testing.assert_close(later(sample), eager, rtol=1e-4, atol=1e-5)
+
+
+def test_ignored_module_failure_logs_the_traceback_as_text_without_frames(torch_device, caplog):
+    """A record holding `exc_info` keeps the failed frames and the device tensors they reference."""
+    model = torch.nn.Linear(2, 1, bias=False).to(torch_device)
+    module = TunableModule(
+        model,
+        "fails-to-build",
+        strategy=OneBackendStrategy(BuildFailsBackend(ValueError)).enable_find_max_batch_size(False),
+    )
+    sample = torch.tensor([[1.0, 2.0]], device=torch_device)
+
+    # tune() replaces the root handlers, so caplog listens on the tuning logger itself.
+    tuning.logger.addHandler(caplog.handler)
+    try:
+        tune(module, [sample], batch_sizes=[1], device=torch_device, ignore_failing_modules=True)
+    finally:
+        tuning.logger.removeHandler(caplog.handler)
+
+    (failure,) = [record for record in caplog.records if "`fails-to-build` failed" in record.getMessage()]
+    assert failure.levelno == logging.ERROR
+    assert failure.exc_info is None
+    assert "ValueError: Build failed" in failure.getMessage()

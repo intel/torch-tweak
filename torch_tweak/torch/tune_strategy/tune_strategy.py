@@ -164,11 +164,12 @@ class TuneStrategy(ABC):
                 except CorrectnessValueError:
                     pass
                 except CorrectnessMismatchError as error:
+                    # `str(error)`, because a record whose args hold `error` keeps its frames alive.
                     self._logger.warning(
                         "Module %s gives different outputs for the same inputs, so backend outputs are not compared "
                         "with it. NaN, infinity, and shape checks still run. %s",
                         name,
-                        error,
+                        str(error),
                     )
                     return None
         return outputs

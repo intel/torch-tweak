@@ -6,6 +6,7 @@
 """Main tune function."""
 
 import shutil
+import traceback
 from collections.abc import Callable, Iterable
 from logging import getLogger
 from pathlib import Path
@@ -129,7 +130,8 @@ def record_and_tune_registered_modules(
                 raise
 
             # If ignore_failing_modules is True, we use original forward for this module and continue tuning the next module.
-            logger.info("⚠️ Tuning module: `%s` failed", module.name)
+            # A handler that keeps log records would keep exc_info frames and the device memory they reference.
+            logger.error("⚠️ Tuning module: `%s` failed:\n%s", module.name, traceback.format_exc())
             module.enable_passthrough()
             continue
 

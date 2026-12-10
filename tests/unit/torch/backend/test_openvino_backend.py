@@ -16,6 +16,7 @@ import shutil
 import subprocess  # nosec B404
 import sys
 import uuid
+from pathlib import Path
 from types import FunctionType, SimpleNamespace
 from typing import Any
 
@@ -452,6 +453,35 @@ def test_openvino_backend_keeps_the_root_logger_level_after_a_failed_conversion(
         backend_build(OpenVINOBackend(), _Opaque(), [sample], tmp_path, torch_device)
 
     assert logging.getLogger().level == logging.INFO
+
+
+def test_failed_conversion_logs_the_error_message_as_text(caplog, tmp_path, torch_device):
+    """A record whose args hold the exception keeps its frames and the device tensors they reference."""
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+
+    with caplog.at_level(logging.ERROR), pytest.raises(OpConversionFailure):
+        backend_build(OpenVINOBackend(), _Opaque(), [sample], tmp_path, torch_device)
+
+    (record,) = [record for record in caplog.records if "Failed to convert model" in record.getMessage()]
+    assert isinstance(record.args[0], str)
+
+
+def test_failed_removal_of_an_incomplete_ir_logs_the_error_message_as_text(caplog, tmp_path, torch_device, monkeypatch):
+    """A record whose args hold the exception keeps its frames and the device tensors they reference."""
+
+    def serialize_into_a_directory(_model, xml_path, _bin_path):
+        # `Path.unlink` on a directory raises IsADirectoryError.
+        Path(xml_path).mkdir()
+        raise RuntimeError("Disk full")
+
+    monkeypatch.setattr(ov_model_converter, "serialize", serialize_into_a_directory)
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+
+    with caplog.at_level(logging.INFO), pytest.raises(RuntimeError, match="Disk full"):
+        backend_build(OpenVINOBackend(), nn.Linear(2, 1), [sample], tmp_path, torch_device)
+
+    (record,) = [record for record in caplog.records if "Failed to remove incomplete IR" in record.getMessage()]
+    assert isinstance(record.args[1], str)
 
 
 class _VarPositionalAndKeywordOnlyModel(nn.Module):
