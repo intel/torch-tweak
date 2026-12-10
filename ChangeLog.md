@@ -5,6 +5,16 @@ SPDX-License-Identifier: Apache-2.0
 
 # Changelog
 
+## Unreleased
+
+**Fixes**:
+- fix(dataloader): a dataset of `(args, kwargs)` samples keeps each positional argument apart
+  and batches every sample of the batch. Before, the collator stacked the positional arguments
+  of the first sample into one tensor, raised on arguments of different shapes or on a sample
+  without positional arguments, and dropped the other samples of the batch.
+  Samples of different shapes in one batch now raise, as other samples do; use `DynamicShapeDataset` for them.
+  So do samples with another number of positional arguments or other keywords than the first sample of the batch
+
 ## 0.5.1
 
 **Features**:

@@ -91,6 +91,60 @@ def test_simple_mapping_strings():
     assert len(kwargs["input"]) == 4
 
 
+def test_args_kwargs_sample_batches_each_positional_argument():
+    dataset = [((torch.zeros(3, 4), torch.ones(3)), {})]
+
+    _, args, _ = simulate_tuning_loop(dataset, batch_sizes=[1])[0]
+
+    assert [arg.shape for arg in args] == [(1, 3, 4), (1, 3)]
+
+
+def test_args_kwargs_sample_keeps_positional_arguments_of_one_shape_apart():
+    dataset = [((torch.zeros(2), torch.ones(2)), {})]
+
+    _, args, _ = simulate_tuning_loop(dataset, batch_sizes=[1])[0]
+
+    assert len(args) == 2
+    torch.testing.assert_close(args[1], torch.tensor([[1.0, 1.0]]))
+
+
+def test_args_kwargs_samples_fill_the_batch_of_a_positional_argument():
+    dataset = [((torch.tensor([1.0]),), {}), ((torch.tensor([3.0]),), {})]
+
+    _, args, _ = simulate_tuning_loop(dataset, batch_sizes=[2])[0]
+
+    torch.testing.assert_close(args[0], torch.tensor([[1.0], [3.0]]))
+
+
+def test_args_kwargs_samples_fill_the_batch_of_a_keyword_argument():
+    dataset = [((), {"t": torch.tensor([2.0])}), ((), {"t": torch.tensor([4.0])})]
+
+    _, _, kwargs = simulate_tuning_loop(dataset, batch_sizes=[2])[0]
+
+    torch.testing.assert_close(kwargs["t"], torch.tensor([[2.0], [4.0]]))
+
+
+def test_args_kwargs_sample_rejects_args_that_are_a_tensor():
+    dataset = [(torch.zeros(2, 3), {})]
+
+    with pytest.raises(ValueError, match=r"Sample 0 of the batch is not \(args, kwargs\)"):
+        simulate_tuning_loop(dataset, batch_sizes=[1])
+
+
+def test_args_kwargs_samples_reject_another_number_of_positional_arguments_in_one_batch():
+    dataset = [((), {"t": torch.tensor([1.0])}), ((torch.tensor([9.0]),), {"t": torch.tensor([2.0])})]
+
+    with pytest.raises(ValueError, match="Sample 1 of the batch has 1 positional arguments"):
+        simulate_tuning_loop(dataset, batch_sizes=[2])
+
+
+def test_args_kwargs_samples_reject_other_keywords_in_one_batch():
+    dataset = [((), {"t": torch.tensor([1.0])}), ((), {"s": torch.tensor([2.0])})]
+
+    with pytest.raises(ValueError, match=r"keywords \['s'\], sample 0 has 0 and \['t'\]"):
+        simulate_tuning_loop(dataset, batch_sizes=[2])
+
+
 def test_resnet_dataset_synthetic():
     synthetic_dataset = [
         {
