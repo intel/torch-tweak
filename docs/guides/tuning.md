@@ -257,9 +257,13 @@ It takes them as they are after the first call with each new shape, so a scale t
 Any other value, such as a callable, a path, or a set, counts as one placeholder.
 The digest covers the shapes, the device type, the strategy description and the descriptions of its candidate backends.
 A later process with the same model key and digest builds that backend without tuning.
-It compares that backend with the module output of the first call with each shape.
-On a mismatch it removes the published backend and tunes again.
-A change in a placeholder value is caught only when it changes that output.
+Next to the backend, the publisher keeps `canary.pt`: the input tensors of its first call with the shapes, and the module output for them.
+The later process runs its module on those inputs first, and compares the output with the recorded one.
+The tolerance is a few units in the last place of each output dtype, tighter than the one of a backend.
+It then compares the built backend with the module output of the first call with each shape.
+On a mismatch of either it removes the published backend and tunes again.
+A selection published without `canary.pt` is tuned again once.
+A change in a placeholder value is caught only when it changes the output for those inputs by more than that tolerance.
 Give such a module another `name` when that value changes.
 A module that gives another output for the same input is not compared, nor is one whose strategy has the correctness check disabled.
 OpenVINO compiles the IR published there instead of converting the module again.

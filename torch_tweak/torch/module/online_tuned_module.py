@@ -6,6 +6,7 @@ import enum
 import hashlib
 import itertools
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -19,6 +20,7 @@ from typing import Any
 import numpy as np
 import torch
 import torch.nn as nn
+from torch.utils._pytree import tree_flatten, tree_unflatten
 
 try:
     import fcntl
@@ -44,6 +46,7 @@ from torch_tweak.utils.permissions import secure_file, secure_mkdir
 logger = getLogger(__name__)
 
 SELECTED_BACKEND_FILE = "selected_backend.txt"
+CANARY_FILE = "canary.pt"
 PRIVATE_DIR_PREFIX = "private-"
 PRIVATE_DIR_LOCK = ".lock"
 LINKED_FILE_MIN_BYTES = 1 << 20
@@ -130,6 +133,75 @@ def _remove_abandoned_private_dirs(parent: Path) -> None:
             continue
         logger.info("Removing the private directory of an ended process: %s", path)
         _remove_private_dir(path, descriptor)
+
+
+def _canary_tolerance(dtype: torch.dtype) -> float:
+    """The difference two runs of one module may show: a few units in the last place of `dtype`."""
+    return 4 * torch.finfo(dtype).eps
+
+
+def _tensors(tree: Any) -> list[torch.Tensor]:
+    return [leaf for leaf in tree_flatten(tree)[0] if isinstance(leaf, torch.Tensor)]
+
+
+def _on_cpu(tensor: torch.Tensor) -> torch.Tensor:
+    """A copy that owns its storage, so saving it does not write the tensor it was sliced from."""
+    return tensor.detach().cpu().clone(memory_format=torch.contiguous_format)
+
+
+def _write_canary(path: Path, canary: dict[str, list[torch.Tensor]]) -> None:
+    """Writes the tensors as a length, a JSON header of their dtypes and shapes, and their bytes.
+
+    Reading it runs no unpickler, so a file that another process or host changed cannot run code.
+    """
+    header = {name: [[str(tensor.dtype), list(tensor.shape)] for tensor in tensors] for name, tensors in canary.items()}
+    encoded = json.dumps(header).encode()
+    with open(path, "wb") as file:
+        file.write(len(encoded).to_bytes(8, "little") + encoded)
+        for tensors in canary.values():
+            for tensor in tensors:
+                file.write(tensor.reshape(-1).view(torch.uint8).numpy())
+    secure_file(path)
+
+
+def _read_canary(path: Path) -> dict[str, list[torch.Tensor]]:
+    """Reads what `_write_canary` wrote.
+
+    Raises:
+        ValueError: The file is not a canary of the right form.
+    """
+    data = path.read_bytes()
+    try:
+        size = int.from_bytes(data[:8], "little")
+        header = json.loads(data[8 : 8 + size])
+        offset = 8 + size
+        canary = {}
+        for name in ("inputs", "outputs"):
+            canary[name] = []
+            for dtype_name, shape in header[name]:
+                dtype = getattr(torch, dtype_name.removeprefix("torch."), None)
+                if not isinstance(dtype, torch.dtype) or min(shape, default=0) < 0:
+                    raise ValueError(f"{name} entry {dtype_name}{shape} is not a tensor")
+                nbytes = math.prod(shape) * dtype.itemsize
+                if offset + nbytes > len(data):
+                    raise ValueError(f"{name} entry {dtype_name}{shape} is past the end of the file")
+                buffer = bytearray(data[offset : offset + nbytes])
+                tensor = torch.frombuffer(buffer, dtype=dtype) if nbytes else torch.empty(0, dtype=dtype)
+                canary[name].append(tensor.reshape(shape))
+                offset += nbytes
+        if offset != len(data):
+            raise ValueError("the file has bytes after the last tensor")
+    except (KeyError, TypeError, RuntimeError, json.JSONDecodeError) as error:
+        raise ValueError(f"{path} is not a canary") from error
+    return canary
+
+
+def _canary_outputs_match(expected: list[torch.Tensor], actual: list[torch.Tensor]) -> bool:
+    try:
+        check_outputs_match(expected, actual, tolerance_of=_canary_tolerance, name="canary")
+    except CorrectnessMismatchError:
+        return False
+    return True
 
 
 def _shapes_key(metadata: SampleMetadata) -> Hashable:
@@ -346,16 +418,21 @@ class OnlineTunedModule:
         graph_dir = self._private_dir / graph_spec.name
         secure_mkdir(graph_dir)
         published = self._published_dir(key)
+        canary = None
         if published is not None:
             backend = self._restore(published, graph_spec, sample, output, graph_dir)
             if backend is not None:
                 return backend
+            try:
+                canary = self._canary(sample)
+            except RuntimeError:
+                logger.warning("Recording the canary of %s failed. It is not published.", self._name, exc_info=True)
         backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
         self._raise_if_moved(backend)
-        if published is not None:
+        if canary is not None:
             try:
-                _publish(graph_dir / backend.key(), backend.key(), published)
-            except OSError:
+                _publish(graph_dir / backend.key(), backend.key(), published, canary)
+            except (OSError, RuntimeError):
                 logger.warning("Publishing %s to %s failed", backend.describe(), published, exc_info=True)
         return backend
 
@@ -397,8 +474,9 @@ class OnlineTunedModule:
     ) -> Backend | None:
         """Builds the backend published for these shapes, or returns None to tune them again.
 
-        The restored backend must match `output` of the module, since `<model>` does not cover every attribute
-        that `forward` reads. A published OpenVINO IR keeps the `forward` of the process that converted it.
+        `<model>` does not cover every attribute that `forward` reads, and a published OpenVINO IR keeps the
+        `forward` of the process that converted it. So the module must give the outputs that the publisher
+        recorded for its inputs, and the restored backend must match `output` of the module.
         """
         selected = published / SELECTED_BACKEND_FILE
         if not selected.exists():
@@ -408,6 +486,9 @@ class OnlineTunedModule:
             if candidate.key() == backend_key:
                 break
         else:
+            return None
+        if not self._canary_matches(published, sample):
+            shutil.rmtree(published, ignore_errors=True)
             return None
         backend = deepcopy(candidate)
         backend_dir = graph_dir / backend_key
@@ -439,6 +520,46 @@ class OnlineTunedModule:
                 return None
         logger.info("Restored %s from %s", backend.describe(), published)
         return backend
+
+    def _canary(self, sample: tuple[tuple, dict]) -> dict[str, list[torch.Tensor]]:
+        """The tensors of `sample` and what the module gives for them, for a later process to compare with."""
+        inputs = [_on_cpu(tensor) for tensor in _tensors(sample)]
+        return {"inputs": inputs, "outputs": self._replay(sample, inputs)}
+
+    def _replay(self, sample: tuple[tuple, dict], inputs: list[torch.Tensor]) -> list[torch.Tensor]:
+        """Runs the module on `sample` with its tensors replaced by `inputs`, and returns the output tensors."""
+        leaves, spec = tree_flatten(sample)
+        replacements = iter(inputs)
+        leaves = [
+            next(replacements).to(leaf.device, copy=True) if isinstance(leaf, torch.Tensor) else leaf for leaf in leaves
+        ]
+        args, kwargs = tree_unflatten(leaves, spec)
+        with torch.no_grad():
+            return [_on_cpu(tensor) for tensor in _tensors(self._module(*args, **kwargs))]
+
+    def _canary_matches(self, published: Path, sample: tuple[tuple, dict]) -> bool:
+        """Whether the module gives the outputs that the publisher recorded for its inputs.
+
+        The publisher recorded them with a run after its first call, so a module that calibrates itself on the first
+        call of each shape is in the same state. The tolerance is that of two runs of one module, tighter than the
+        one of a backend. A module that differs from itself, such as one with random outputs, has no outputs to
+        compare, so it matches.
+        """
+        try:
+            canary = _read_canary(published / CANARY_FILE)
+        except (OSError, ValueError) as error:
+            logger.warning("Cannot read the canary of %s, so it is not restored: %s", published, error)
+            return False
+        inputs = canary["inputs"]
+        if len(inputs) != len(_tensors(sample)):
+            return False
+        replayed = self._replay(sample, inputs)
+        if _canary_outputs_match(canary["outputs"], replayed):
+            return True
+        if _canary_outputs_match(replayed, self._replay(sample, inputs)):
+            logger.warning("The module of %s does not give the outputs recorded for %s", self._name, published)
+            return False
+        return True
 
     def _differs_between_calls(self, sample: tuple[tuple, dict], output: Any) -> bool:
         """Whether the module gives an output other than `output` for `sample` again."""
@@ -551,11 +672,12 @@ def _link_or_copy(source: str, target: str) -> None:
     shutil.copy2(source, target)
 
 
-def _publish(backend_dir: Path, backend_key: str, published: Path) -> None:
+def _publish(backend_dir: Path, backend_key: str, published: Path, canary: dict) -> None:
     """Publishes the build directory of the selected backend once, with a single rename.
 
     A published directory never changes, since other processes read the IR in it when they activate a backend.
     The first process to publish wins, and later ones drop their copy.
+    `canary` is saved next to the backend, for `OnlineTunedModule._canary_matches`.
     """
     secure_mkdir(published.parent)
     staging = Path(tempfile.mkdtemp(dir=published.parent))
@@ -565,6 +687,7 @@ def _publish(backend_dir: Path, backend_key: str, published: Path) -> None:
             shutil.copytree(backend_dir, target, copy_function=_link_or_copy)
         else:
             secure_mkdir(target)
+        _write_canary(staging / CANARY_FILE, canary)
         selected = staging / SELECTED_BACKEND_FILE
         selected.write_text(backend_key, encoding="utf-8")
         secure_file(selected)
