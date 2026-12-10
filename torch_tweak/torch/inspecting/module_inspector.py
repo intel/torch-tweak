@@ -43,6 +43,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cache, wraps
 from logging import getLogger
+from types import MethodType
 from typing import Any
 
 import torch
@@ -63,6 +64,26 @@ EXTRA_PATH_SEGMENTS = 4
 DEFAULT_INSPECT_DEBUG = False
 
 DEFAULT_INSPECT_DEBUG_RAISE = False
+
+_NOT_IN_DICT = object()
+
+
+@dataclass
+class _Tracking:
+    """Whether a forward wrapper records calls. A wrapper kept elsewhere calls the original once it is off."""
+
+    on: bool = False
+
+
+@dataclass
+class _WrappedForward:
+    """The `forward` of one module before `ModuleInspector` wrapped it, and the wrapper it set."""
+
+    original: Callable
+    wrapper: MethodType
+    # The `forward` in the `__dict__` of the module, or `_NOT_IN_DICT` when its class provides it.
+    held: Any
+    tracking: _Tracking
 
 
 @dataclass
@@ -135,7 +156,7 @@ class ModuleInspector:
         if depth < 0:
             raise ValueError(f"Expected depth >= 0, got {depth}")
         self._module_info: dict[Any, ModuleInfo] = {}
-        self._original_forward: dict[Any, Any] = {}
+        self._original_forward: dict[Any, _WrappedForward] = {}
         self._inspected_objects: set = set()  # Track objects that have been inspected
         self._depth = depth
         # Depth is known only after execution, so traversal is bounded by the object path.
@@ -167,8 +188,22 @@ class ModuleInspector:
 
     def restore_forward_methods(self) -> None:
         """Stop tracking execution. Collected module info stays available to `get_modules`."""
-        for module, original_forward in self._original_forward.items():
-            module.forward = original_forward
+        for module, wrapped in reversed(self._original_forward.items()):
+            wrapped.tracking.on = False
+            if vars(module).get("forward") is wrapped.wrapper:
+                if wrapped.held is not _NOT_IN_DICT:
+                    module.forward = wrapped.held
+                    continue
+                try:
+                    del module.forward
+                except AttributeError:
+                    # A `forward` property with a setter that stores into `__dict__` but no deleter.
+                    module.forward = wrapped.original
+            elif self._forward_is(module, wrapped.wrapper):
+                # A descriptor or `__setattr__` stored the wrapper outside `__dict__`, as `torch.jit.TracedModule` does.
+                module.forward = wrapped.original
+            # Otherwise the module replaced or removed the wrapper, as `kernels` does when it kernelizes again, or
+            # rejected it.
         self._original_forward.clear()
 
     @property
@@ -333,13 +368,16 @@ class ModuleInspector:
             return
 
         original_forward = module.forward
-        self._original_forward[module] = original_forward
+        tracking = _Tracking()
 
         def _debug_run(module_info: ModuleInfo, exec_parent: ModuleInfo, depth: int = 0):
             if _get_inspect_debug():
                 logger.debug("%-75s from %s", " " * depth * 2 + module_info.object_path + "()", exec_parent.object_path)
 
-        def wrapped_forward(*args, **kwargs):
+        def wrapped_forward(_module, /, *args, **kwargs):
+            # A hook added during inspection, as by Accelerate, can keep the wrapper after restore.
+            if not tracking.on:
+                return original_forward(*args, **kwargs)
             module_info = self._module_info[module]
 
             execution_parent_module = ModuleInfo(name="root", module=None, object_path="root")
@@ -386,7 +424,26 @@ class ModuleInspector:
 
             return output
 
-        module.forward = wrapped_forward
+        # The HF kernels library reads `forward.__func__`, so `forward` must stay a bound method.
+        wrapper = MethodType(wrapped_forward, module)
+        held = vars(module).get("forward", _NOT_IN_DICT)
+        # Recorded first: a `__setattr__` or a setter can store the wrapper and then raise.
+        self._original_forward[module] = _WrappedForward(original_forward, wrapper, held, tracking)
+        module.forward = wrapper
+        tracking.on = True
+
+    @staticmethod
+    def _forward_is(module: torch.nn.Module, wrapper: MethodType) -> bool:
+        """Whether `module.forward` is `wrapper`, or `wrapper` bound again by a getter. A getter that raises counts as not."""
+        try:
+            current = module.forward
+        except Exception:
+            return False
+        return current is wrapper or (
+            type(current) is MethodType
+            and current.__func__ is wrapper.__func__
+            and current.__self__ is wrapper.__self__
+        )
 
     @cache
     @staticmethod
