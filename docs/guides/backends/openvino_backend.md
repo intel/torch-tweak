@@ -75,6 +75,8 @@ The compiled model takes up to as much disk as the IR, 4.9 GB for that UNet.
 A new IR replaces it, and a checkpoint leaves it out, since it fits only the device that compiled it.
 On CPU, loading takes as long as compiling: 1.06 s and 1.05 s for the SD1.5 UNet on a Xeon w9-3575X.
 `cache_compiled=True` keeps the compiled model on CPU too, and `cache_compiled=False` keeps it on neither device.
+The backend does not offer the OpenVINO cache mode that leaves the weights out of the compiled model.
+On an Arc B580, the SD1.5 UNet loads from such a cache in 2.8 to 5.1 s and compiles in 2.8 to 3.5 s, so `cache_compiled=False` saves the same disk at no extra cost.
 
 ## Custom Operators
 
