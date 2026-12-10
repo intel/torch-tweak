@@ -342,7 +342,8 @@ this process, for example when a driver feature is missing. Strategies then skip
 reason once per process.
 
 Set `holds_weight_copy` to `True` when the active backend holds its own copy of the module weights on the device.
-`OnlineTunedModule` then keeps at most `max_active_weight_copies` such backends active. The default is `False`.
+`OnlineTunedModule` then keeps at most `max_active_weight_copies` such backends active, and with its default strategy
+lets at most that many shapes select one. The default is `False`.
 
 For serialization with `tt.load` and `tt.save`, the `to_dict` and `from_dict` methods are used. Anything placed in the dictionary will be saved and restored as a checkpoint. Path objects will be copied to the checkpoints folder and can be used by a backend in the `_deploy` method.
 

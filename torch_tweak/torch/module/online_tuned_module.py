@@ -15,6 +15,7 @@ from collections.abc import Generator, Hashable
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import cached_property
 from logging import getLogger
 from pathlib import Path
 from time import monotonic
@@ -51,18 +52,20 @@ PRIVATE_DIR_LOCK = ".lock"
 LINKED_FILE_MIN_BYTES = 1 << 20
 
 
-def borrowed_module_strategy(device: torch.device) -> HighestThroughputStrategy:
+def borrowed_module_strategy(device: torch.device, *, weight_copies: bool = True) -> HighestThroughputStrategy:
     """Measures every default backend for `device` and keeps the fastest, without moving the module.
 
     OpenVINO keeps the module on its device after conversion, so the backends tuned for other shapes keep
     pointing at the weights.
     It also reuses the IR that an earlier process converted for the same weights and shapes.
+    `weight_copies=False` leaves out the backends that hold their own copy of the weights, such as OpenVINO.
     """
     backends = [
         OpenVINOBackend(OpenVINOBackendConfig(offload_module=False, reuse_ir=True))
         if isinstance(backend, OpenVINOBackend)
         else backend
         for backend in default_backends(device)
+        if weight_copies or not backend.holds_weight_copy
     ]
     strategy = HighestThroughputStrategy(backends=backends)
     strategy.enable_find_max_batch_size(False)
@@ -220,6 +223,9 @@ class OnlineTunedModule:
     The backends of at most `max_active_shapes` shapes stay active, the least recently used is deactivated first.
     Of the backends that hold their own copy of the weights, such as OpenVINO, at most `max_active_weight_copies`
     stay active.
+    With the default strategy, a new shape chooses among the other backends once `max_active_weight_copies` shapes
+    have selected such a backend, so that limit never deactivates one weight copy to activate another.
+    Those shapes hold their places in the limit until `reset`, also when they do not come back.
     A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not
     decide which backend wins, and an XPU graph never replays weights that a candidate moved and moved back.
     A backend that fails to activate drops its shape and deactivates the other backends.
@@ -250,6 +256,8 @@ class OnlineTunedModule:
     `<shapes>` also covers the device type, the strategy and the descriptions of the candidate backends this process
     can run, so a process that cannot run a candidate, such as OpenVINO on an XPU without Level Zero interop,
     publishes and restores apart.
+    With the default strategy, the candidates of a shape also depend on the weight copies the earlier shapes
+    selected, so a process that meets the shapes in another order tunes them again.
     A later process with the same model builds the published backend for those shapes and skips tuning.
     A new instance also removes the private directories of processes that ended without removing them.
     It tells them apart with `flock`, so processes on different hosts share the cache only on a file system
@@ -300,7 +308,10 @@ class OnlineTunedModule:
                 memory pool. Lower it when the owner of the module runs out of device memory, or when
                 "Activating the backend failed" is logged.
             max_active_weight_copies: Active backends that hold their own copy of the weights, such as OpenVINO.
-                Shapes past it compile their backend again on every switch. Raise it when the device has room.
+                With the default strategy, it is also the most shapes that select such a backend until `reset`.
+                With another strategy, a shape past it deactivates the copy of another shape to activate its own,
+                which compiles it again.
+                Raise it when the device has room for more copies.
             tune_on_call: True restores or tunes a new shape inside the call that meets it.
                 False runs `module` for a new shape, keeps one copy of its inputs, and returns.
                 `tune_pending` restores or tunes that shape later, and until then its calls run `module`.
@@ -329,6 +340,7 @@ class OnlineTunedModule:
                 f"Every parameter and buffer must be on {self._device} before tuning. Not on it: {misplaced[:3]}"
             )
         self._strategy = strategy or borrowed_module_strategy(self._device)
+        self._strategy_is_default = strategy is None
         self._backends: dict[Hashable, Backend] = {}
         # Least recently used first. A key is present only while its backend is active.
         self._active: OrderedDict[Hashable, Backend] = OrderedDict()
@@ -342,6 +354,7 @@ class OnlineTunedModule:
         # The context of the first call of each shape `tune_pending` tuned, under which its backend activates again.
         self._contexts: dict[Hashable, _CallContext] = {}
         self._warned_full = False
+        self._warned_weight_copy_switch = False
         self._create_private_dir()
 
     @property
@@ -458,6 +471,7 @@ class OnlineTunedModule:
             self._pending.clear()
             self._contexts.clear()
             self._warned_full = False
+            self._warned_weight_copy_switch = False
             self._model_key = None
         self._private_dir = None
         try:
@@ -558,6 +572,15 @@ class OnlineTunedModule:
         for active_key in list(self._active):
             self._deactivate(active_key)
 
+    def _warn_weight_copy_switch(self) -> None:
+        if not self._warned_weight_copy_switch:
+            self._warned_weight_copy_switch = True
+            logger.warning(
+                "%s deactivates the weight copy of one shape to activate another, and compiles again on each switch."
+                " Raise max_active_weight_copies, or pass a strategy without such backends.",
+                self._name,
+            )
+
     def _warn_full(self) -> None:
         if not self._warned_full:
             self._warned_full = True
@@ -602,6 +625,7 @@ class OnlineTunedModule:
         """Activates the backend of `key` after evicting the least recently used ones. False when it fails."""
         if backend.holds_weight_copy:
             while sum(active.holds_weight_copy for active in self._active.values()) >= self._max_active_weight_copies:
+                self._warn_weight_copy_switch()
                 self._deactivate(next(k for k, active in self._active.items() if active.holds_weight_copy))
         while len(self._active) >= self._max_active_shapes:
             self._deactivate(next(iter(self._active)))
@@ -654,13 +678,14 @@ class OnlineTunedModule:
             self._create_private_dir()
         graph_dir = self._private_dir / graph_spec.name
         secure_mkdir(graph_dir)
-        available = self._strategy.available_backends(self._device)
+        strategy = self._strategy_for_new_shape()
+        available = strategy.available_backends(self._device)
         published = self._published_dir(key, available)
         if published is not None:
             backend = self._restore(published, available, graph_spec, sample, graph_dir)
             if backend is not None:
                 return backend
-        backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
+        backend = strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
         self._raise_if_moved(backend)
         # `_restore` finds only the keys of `available`, and the tune can select a backend whose check failed for it.
         if published is not None and backend.key() in {candidate.key() for candidate in available}:
@@ -669,6 +694,20 @@ class OnlineTunedModule:
             except OSError:
                 logger.warning("Publishing %s to %s failed", backend.describe(), published, exc_info=True)
         return backend
+
+    def _strategy_for_new_shape(self) -> TuneStrategy:
+        """Leaves out the weight-copy backends of the default strategy once `max_active_weight_copies` shapes use one.
+
+        A further shape with such a backend would deactivate another to activate, and compile again on every switch.
+        """
+        weight_copies = sum(backend.holds_weight_copy for backend in self._backends.values())
+        if self._strategy_is_default and weight_copies >= self._max_active_weight_copies:
+            return self._strategy_without_copies
+        return self._strategy
+
+    @cached_property
+    def _strategy_without_copies(self) -> TuneStrategy:
+        return borrowed_module_strategy(self._device, weight_copies=False)
 
     def _published_dir(self, key: Hashable, available: list[Backend]) -> Path | None:
         """The directory shared by every process for this model, shapes, device type, strategy and `available`.

@@ -280,6 +280,75 @@ def test_weight_copy_limit_deactivates_the_least_recently_used_copy():
     assert [backend.is_active for backend in online.backends.values()] == [True, True, False]
 
 
+class FastWeightCopyBackend(FastBackend):
+    holds_weight_copy = True
+
+    def key(self) -> str:
+        return "FastWeightCopyBackend"
+
+
+def test_default_strategy_selects_a_weight_copy_for_one_shape(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling")
+
+    online(rows(1))
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_default_strategy_selects_weight_copies_up_to_their_limit(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling", max_active_weight_copies=2)
+
+    online(rows(1))
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "FastWeightCopyBackend"]
+
+
+def test_switching_weight_copies_of_a_passed_strategy_is_logged_once(caplog):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([AlwaysWeightCopyBackend()]))
+    online(rows(1))
+    online(rows(2))
+
+    online(rows(1))
+    online(rows(2))
+
+    assert caplog.text.count("compiles again on each switch") == 1
+
+
+def test_switching_weight_copies_is_logged_again_after_reset(caplog):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([AlwaysWeightCopyBackend()]))
+    online(rows(1))
+    online(rows(2))
+    online(rows(1))
+    online.reset()
+    online(rows(1))
+    online(rows(2))
+
+    online(rows(1))
+
+    assert caplog.text.count("compiles again on each switch") == 2
+
+
+def test_published_weight_copy_is_not_restored_past_the_limit(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    OnlineTunedModule(doubling(), "doubling")(rows(2))
+    online = OnlineTunedModule(doubling(), "doubling")
+    online(rows(1))
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
 class RecordsActiveBackends(torch.nn.Module):
     """Doubles its input and records which backends of `online` are active during each call."""
 

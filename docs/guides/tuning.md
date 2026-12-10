@@ -258,7 +258,10 @@ The backends of up to `max_active_shapes` shapes (default 4) stay active, and th
 Alternating between active shapes does not activate their backends again.
 Each active XPU graph keeps its own memory pool. Lower `max_active_shapes` when the rest of the pipeline runs out of device memory, or when the log shows "Activating the backend failed", which drops that shape until `reset()`.
 Backends that hold their own copy of the weights, such as OpenVINO, are also limited by `max_active_weight_copies` (default 1).
-With that default, two shapes that both selected such a backend compile it again on every switch. Raise the limit when the device has room for more copies of the weights.
+With the default strategy, once that many shapes have selected such a backend, a new shape chooses among the other backends, so this limit never deactivates one copy to activate another.
+Those shapes hold their places in the limit until `reset()`, also when they do not come back, so run a one-off call such as a warm-up inside `untuned()`.
+With a strategy you pass, a shape past the limit deactivates the copy of another shape to activate its own, which compiles it again, and the log says so the first time.
+Raise the limit when the device has room for more copies of the weights. Each OpenVINO copy of the SDXL UNet takes about 5 GiB.
 A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not decide which backend wins.
 A backend that fails to activate also deactivates the others.
 A deactivated shape activates its backend again on its next call, which can record or compile it again.
@@ -274,6 +277,7 @@ The selected backend is then published once to `<cache dir>/<name>/<model key>/<
 The model key covers every weight value, `repr(module)`, and the library and hardware versions.
 The digest covers the shapes, the device type, the strategy description and the descriptions of the candidate backends this process can run.
 A process that cannot run a candidate, such as OpenVINO on XPU without LEO, publishes and restores under another digest.
+With the default strategy, the candidates of a shape also depend on the weight copies the earlier shapes selected, so a process that meets the shapes in another order tunes them again.
 A later process with the same model key and digest builds that backend without tuning.
 A call inside `untuned()` does not build it. The next call outside the block does.
 OpenVINO compiles the IR published there instead of converting the module again.
