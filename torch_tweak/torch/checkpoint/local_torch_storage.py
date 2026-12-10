@@ -39,7 +39,8 @@ class LocalTorchStorage(Storage):
             base_folder: The base folder to store the checkpoints.
             compress_checkpoint: Whether to compress the checkpoint folder. Compressing also performs sha hash of the checkpoint folder.
             overwrite_checkpoint_on_tune: Whether to overwrite the checkpoint folder on tuning. Otherwise raises exception
-                if the checkpoint folder already exists.
+                if the checkpoint folder already exists. A folder that holds files a checkpoint does not write raises
+                either way.
             remove_checkpoint_after_tune: Whether to remove the checkpoint folder after tuning.
             sha_type: The SHA type to use for hashing. Must be either "256" or "512".
             strict_environment: Whether loading a compressed checkpoint tuned in another environment raises

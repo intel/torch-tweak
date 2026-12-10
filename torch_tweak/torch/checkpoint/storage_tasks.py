@@ -6,10 +6,13 @@
 
 import hashlib
 import logging
+import os
+import re
 import shutil
 import zipfile
 from abc import ABC, abstractmethod
 from collections import OrderedDict
+from collections.abc import Iterator
 from itertools import count
 from pathlib import Path
 from typing import Any, Literal
@@ -22,6 +25,7 @@ from torch_tweak.utils.permissions import secure_file, secure_mkdir, secure_tree
 
 TT_EXTENSION = ".tt"
 STATE_DICT_FILE = "state_dict.pt"
+CHECKPOINT_MARKER_FILE = ".torch_tweak_checkpoint"
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +190,74 @@ class TorchLoadTask(LoadTask):
         return state_dict
 
 
+_BACKEND_ARTIFACT_NAME = re.compile(r"\d+_.+")
+_SHA_SUMS_NAME = re.compile(r".+_sha(256|512)_sums\.txt")
+
+
+def _is_checkpoint_folder(path: Path) -> bool:
+    """Whether `path` is an empty folder, or holds only files that the save tasks write.
+
+    The folder must also hold `CHECKPOINT_MARKER_FILE`, or `STATE_DICT_FILE` and a SHA sums file for a folder made
+    before `MakeFolderTask` wrote the marker.
+    """
+    if not path.is_dir():
+        return False
+    entries = {child.name for child in path.iterdir()}
+    if not entries:
+        return True
+    if not all(
+        name in (CHECKPOINT_MARKER_FILE, STATE_DICT_FILE)
+        or _SHA_SUMS_NAME.fullmatch(name)
+        or _BACKEND_ARTIFACT_NAME.fullmatch(name)
+        for name in entries
+    ):
+        return False
+    return CHECKPOINT_MARKER_FILE in entries or (
+        STATE_DICT_FILE in entries and any(_SHA_SUMS_NAME.fullmatch(name) for name in entries)
+    )
+
+
+def _not_a_checkpoint_folder_error(path: Path, advice: str) -> FileExistsError:
+    return FileExistsError(f"{path} already exists and is not a Torch Tweak checkpoint folder. {advice}")
+
+
+def _artifact_paths(state_dict: dict) -> Iterator[Path]:
+    for nested_dict in CopyBackendArtifactsTask._iter_nested_dicts(state_dict):
+        yield from (value for value in nested_dict.values() if isinstance(value, Path))
+
+
+def _is_in_folder(artifact: Path, folder: Path) -> bool:
+    """Whether copying `artifact` reads anything through `folder`.
+
+    Every symlink met on the way is followed one step at a time: on the path of `artifact`, on the path a symlink
+    points to, and under every directory that is copied. A directory that is only passed through is not scanned.
+    """
+    # Path.resolve() raises RuntimeError on a symlink loop before Python 3.13.
+    target = Path(os.path.realpath(folder))
+    pending = [(artifact.absolute(), True)]
+    if artifact.suffix == ".xml":
+        pending.append((artifact.with_suffix(".bin").absolute(), True))
+    seen_paths: set[tuple[Path, bool]] = set()
+    seen_dirs: set[Path] = set()
+    while pending:
+        path, copied = pending.pop()
+        if (path, copied) in seen_paths:
+            continue
+        seen_paths.add((path, copied))
+        prefix = Path(path.anchor)
+        for part in path.parts[1:]:
+            prefix = prefix / part
+            if Path(os.path.realpath(prefix)).is_relative_to(target):
+                return True
+            if prefix.is_symlink():
+                pending.append((Path(os.path.realpath(prefix.parent)) / os.readlink(prefix), False))
+        resolved = Path(os.path.realpath(path))
+        if copied and resolved.is_dir() and resolved not in seen_dirs:
+            seen_dirs.add(resolved)
+            pending.extend((entry, True) for entry in path.rglob("*") if entry.is_symlink())
+    return False
+
+
 class MakeFolderTask(SaveTask):
     """Task to make a folder."""
 
@@ -193,18 +265,28 @@ class MakeFolderTask(SaveTask):
         """Initialize the task.
 
         Args:
-            overwrite: Whether to overwrite the folder if it already exists.
+            overwrite: Whether to replace a checkpoint folder that already exists. A folder that holds other files
+                is never removed.
         """
         self.overwrite = overwrite
 
     def save(self, path: Path, state_dict: dict) -> None:
         """Make a folder."""
         if path.exists():
-            if self.overwrite:
-                shutil.rmtree(path)
-            else:
+            if not self.overwrite:
                 raise FileExistsError(f"Folder {path} already exists")
+            if path.is_symlink() or not _is_checkpoint_folder(path):
+                raise _not_a_checkpoint_folder_error(path, "Use another checkpoint name, or remove that path.")
+            if inside := next((p for p in _artifact_paths(state_dict) if _is_in_folder(p, path)), None):
+                raise ValueError(
+                    f"The module reads its backend artifact {inside} from {path}, so saving to {path} would delete it. "
+                    "Save the checkpoint under another name."
+                )
+            shutil.rmtree(path)
         secure_mkdir(path)
+        marker = path / CHECKPOINT_MARKER_FILE
+        marker.touch()
+        secure_file(marker)
 
 
 class RemoveFolderTask(SaveTask):
@@ -442,6 +524,8 @@ class UnzipLoadTask(LoadTask):
 
         Raises:
             FileNotFoundError: If the zip file does not exist.
+            FileExistsError: If the folder exists and is not a checkpoint folder that `MakeFolderTask` would
+                replace.
             IncompatibleCheckpointError: If the checkpoint has another format version,
                 or was tuned in another environment and ``strict_environment`` is set.
         """
@@ -460,6 +544,10 @@ class UnzipLoadTask(LoadTask):
             )
             if not check_checkpoint_valid(path):
                 with zipfile.ZipFile(fp, "r") as zip_fp:
+                    if path.exists() and not _is_checkpoint_folder(path):
+                        raise _not_a_checkpoint_folder_error(
+                            path, f"Move that folder so the checkpoint can be extracted from {zip_path}."
+                        )
                     _safe_extract_zip(zip_fp, path)
         logger.info("✅ Checkpoint extracted")
         return {}
