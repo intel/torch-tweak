@@ -20,6 +20,7 @@ import torch.nn as nn
 from torch_tweak.torch.checkpoint.storage_tasks import is_weights_only_safe
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
+from torch_tweak.torch.utils.device import get_device
 from torch_tweak.torch.utils.memory import free_device_memory
 from torch_tweak.torch.utils.xpu import assert_is_available
 from torch_tweak.utils.hashing import hash_string
@@ -285,9 +286,17 @@ class Backend(ABC):
         if self.state != BackendState.CHECKPOINT_LOADED:
             raise RuntimeError(f"Cannot deploy backend {self.name}, backend should be loaded from a checkpoint")
 
+        if device is not None:
+            self._assert_device(torch.device(device))
+        tuning_device = self._device
         self._set_device(device)
+        if device is not None and tuning_device is not None:
+            self._move_from(get_device(tuning_device))
         self._deploy()
         self.state = BackendState.DEPLOYED
+
+    def _move_from(self, tuning_device: torch.device):  # noqa: B027 - most backends hold nothing to move
+        """Adapts what the backend loaded from a checkpoint tuned on `tuning_device` to the device it deploys on."""
 
     def infer(self, *args: Any, **kwargs: Any) -> Any:
         """Run inference with the given arguments.

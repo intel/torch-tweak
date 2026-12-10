@@ -15,6 +15,8 @@ from tests.toy_models.torch_models import ToyComplexPipeline, ToyPipeline, ToyTo
 from tests.utilities.helpers import requires_xpu
 from torch_tweak.torch.backend.torch_eager import TorchEagerBackend
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackend
+from torch_tweak.torch.backend.torchao_backend import TorchAOBackend
+from torch_tweak.torch.backend.xpu_graph_backend import XPUGraphBackend
 from torch_tweak.torch.checkpoint.local_torch_storage import LocalTorchStorage
 from torch_tweak.torch.checkpoint.torch_checkpoint import TorchCheckpoint
 from torch_tweak.torch.module.tunable_module import TunableModule
@@ -140,6 +142,100 @@ class _PipelineWithLayerList(ToyPipeline):
 def test_tune_save_load_whole_model(model_factory, sample, backend, checkpoint):
     """Test tuning, saving and loading a whole model wrapped in a single TunableModule."""
     _tune_save_load_helper(model_factory, sample, lambda model: _wrap_whole_model(model, backend), checkpoint)
+
+
+@requires_xpu
+@pytest.mark.parametrize(
+    ("backend", "atol"),
+    [
+        pytest.param(TorchInductorBackend(), 1e-3, id="torch_inductor"),
+        pytest.param(TorchEagerBackend(), 1e-3, id="torch_eager"),
+        pytest.param(TorchAOBackend(), 5e-2, id="torchao"),
+    ],
+)
+@pytest.mark.parametrize(("tuned_on", "loaded_on"), [("xpu", "cpu"), ("cpu", "xpu")])
+def test_a_device_map_moves_a_tuned_module_to_another_device(backend, atol, tuned_on, loaded_on, checkpoint):
+    torch.manual_seed(0)
+    model = ToyTorchModel().to(tuned_on)
+    sample = model.sample().to(tuned_on)
+    test_data = sample.repeat(10, 1)
+    with torch.no_grad():
+        expected = model(test_data).cpu()
+    strategy = OneBackendStrategy(backend).enable_find_max_batch_size(False)
+    wrapped_model = TunableModule(model, "demo-simple", strategy=strategy)
+    tune(wrapped_model, sample, batch_sizes=[1, 2], device=tuned_on)
+    checkpoint.save(wrapped_model, "checkpoint.tt")
+
+    loaded = checkpoint.load(ToyTorchModel().to(tuned_on), "checkpoint.tt", device_map={"": torch.device(loaded_on)})
+
+    with torch.no_grad():
+        preds = loaded(test_data.to(loaded_on))
+    assert preds.device.type == loaded_on
+    torch.testing.assert_close(preds.cpu(), expected, rtol=1e-3, atol=atol)
+
+
+@requires_xpu
+def test_a_torch_eager_module_loaded_without_a_device_map_stays_where_it_is(checkpoint):
+    torch.manual_seed(0)
+    model = ToyTorchModel().xpu()
+    sample = model.sample().xpu()
+    strategy = OneBackendStrategy(TorchEagerBackend()).enable_find_max_batch_size(False)
+    wrapped_model = TunableModule(model, "demo-simple", strategy=strategy)
+    tune(wrapped_model, sample, batch_sizes=[1, 2], device=sample.device)
+    checkpoint.save(wrapped_model, "checkpoint.tt")
+
+    loaded = checkpoint.load(ToyTorchModel(), "checkpoint.tt")
+
+    with torch.no_grad():
+        assert loaded(sample.cpu().repeat(2, 1)).device.type == "cpu"
+
+
+class _PackedLengths(torch.nn.Module):
+    """Takes `lengths` on CPU, as `pack_padded_sequence` requires."""
+
+    def __init__(self):
+        super().__init__()
+        self.linear = torch.nn.Linear(4, 4)
+
+    def forward(self, x, lengths):
+        packed = torch.nn.utils.rnn.pack_padded_sequence(self.linear(x), lengths, batch_first=True)
+        return packed.data.sum(dim=0)
+
+
+@requires_xpu
+def test_a_module_tuned_on_cpu_with_a_cpu_argument_loads_onto_xpu(checkpoint):
+    torch.manual_seed(0)
+    model = _PackedLengths()
+    x = torch.rand(2, 3, 4)
+    lengths = torch.tensor([3, 2])
+    with torch.no_grad():
+        expected = model(x, lengths)
+    strategy = OneBackendStrategy(TorchInductorBackend()).enable_find_max_batch_size(False)
+    wrapped_model = TunableModule(model, "packed", strategy=strategy)
+    with torch.no_grad():
+        wrapped_model(x, lengths)
+    wrapped_model.tune(device=torch.device("cpu"))
+    checkpoint.save(wrapped_model, "checkpoint.tt")
+
+    loaded = checkpoint.load(_PackedLengths(), "checkpoint.tt", device_map={"": torch.device("xpu")})
+
+    with torch.no_grad():
+        preds = loaded(x.xpu(), lengths)
+    torch.testing.assert_close(preds.cpu(), expected, rtol=1e-3, atol=1e-3)
+
+
+@requires_xpu
+def test_a_device_map_to_a_device_the_backend_does_not_support_raises(checkpoint):
+    torch.manual_seed(0)
+    model = ToyTorchModel().xpu()
+    sample = model.sample().xpu()
+    strategy = OneBackendStrategy(XPUGraphBackend()).enable_find_max_batch_size(False)
+    wrapped_model = TunableModule(model, "demo-simple", strategy=strategy)
+    tune(wrapped_model, sample, batch_sizes=[1, 2], device=sample.device)
+    checkpoint.save(wrapped_model, "checkpoint.tt")
+
+    with pytest.raises(ValueError, match="Device cpu is not supported by the backend XPUGraphBackend"):
+        checkpoint.load(ToyTorchModel().xpu(), "checkpoint.tt", device_map={"": torch.device("cpu")})
 
 
 @requires_xpu

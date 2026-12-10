@@ -129,6 +129,10 @@ class TorchEagerBackend(Backend):
         """Deactivates runner."""
         pass
 
+    def _move_from(self, tuning_device: torch.device):
+        """Moves the module."""
+        self._orig_module.to(self._device)
+
     def _deploy(self):
         """Deploys the backend."""
         pass
