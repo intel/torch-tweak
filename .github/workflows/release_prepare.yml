@@ -72,50 +72,77 @@ jobs:
           import os
           import re
           import subprocess
+          import sys
           from pathlib import Path
 
           version = os.environ["VERSION"]
-          # Include all RC changes again when preparing the final release.
-          previous_tag = subprocess.check_output(
-              ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*rc*"],
-              text=True,
-          ).strip()
-          history = subprocess.check_output(
-              ["git", "log", "--reverse", "--format=%s%x1f%b%x1e", f"{previous_tag}..HEAD"],
-              text=True,
-          )
-          sections = {"Breaking changes": [], "Features": [], "Fixes": []}
-          for commit in history.split("\x1e"):
-              if not commit.strip():
-                  continue
-              subject, body = commit.strip("\n").split("\x1f", 1)
-              match = re.fullmatch(r"(\w+)(?:\(([^)]+)\))?(!)?: (.+)", subject)
-              if not match:
-                  continue
-              kind, scope, breaking, _ = match.groups()
-              if scope in {"ci", "docs", "tests", "build"}:
-                  continue
-              if breaking or re.search(r"^BREAKING[ -]CHANGE:", body, re.MULTILINE):
-                  section = "Breaking changes"
-              elif kind in {"feat", "perf"}:
-                  section = "Features"
-              elif kind in {"fix", "security"}:
-                  section = "Fixes"
+          candidate_tags = [
+              tag
+              for tag in subprocess.check_output(
+                  ["git", "tag", "--list", f"v{version}rc*"],
+                  text=True,
+              ).splitlines()
+              if re.fullmatch(rf"v{re.escape(version)}rc[0-9]+", tag)
+          ]
+          final_after_rc = bool(candidate_tags)
+          if final_after_rc:
+              candidate_tag = max(candidate_tags, key=lambda tag: int(tag.rsplit("rc", 1)[1]))
+              candidate_commit = subprocess.check_output(
+                  ["git", "rev-parse", f"{candidate_tag}^{{}}"],
+                  text=True,
+              ).strip()
+              head_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+              if candidate_commit != head_commit:
+                  sys.stdout.write(
+                      f"::warning::Changes have landed since {candidate_tag}; perhaps we should do another RC?\n"
+                  )
+                  changelog_base = candidate_tag
               else:
-                  continue
-              sections[section].append(f"- {subject}\n")
+                  changelog_base = None
+          else:
+              changelog_base = subprocess.check_output(
+                  ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*rc*"],
+                  text=True,
+              ).strip()
 
-          changelog = Path("ChangeLog.md")
-          text = changelog.read_text(encoding="utf-8")
-          if re.search(rf"^## {re.escape(version)}$", text, re.MULTILINE):
-              raise SystemExit(f"ChangeLog.md already contains version {version}")
-          heading = re.search(r"^## ", text, re.MULTILINE)
-          if heading is None:
-              raise SystemExit("Cannot find the previous release in ChangeLog.md")
-          entry = f"## {version}\n\n<!-- Draft: curate these entries before merging; see RELEASE_STEPS.md. -->\n\n"
-          for section, bullets in sections.items():
-              if bullets:
-                  entry += f"**{section}**:\n" + "".join(bullets) + "\n"
+          if changelog_base is not None:
+              history = subprocess.check_output(
+                  ["git", "log", "--reverse", "--format=%s%x1f%b%x1e", f"{changelog_base}..HEAD"],
+                  text=True,
+              )
+              sections = {"Breaking changes": [], "Features": [], "Fixes": []}
+              for commit in history.split("\x1e"):
+                  if not commit.strip():
+                      continue
+                  subject, body = commit.strip("\n").split("\x1f", 1)
+                  match = re.fullmatch(r"(\w+)(?:\(([^)]+)\))?(!)?: (.+)", subject)
+                  if not match:
+                      continue
+                  kind, scope, breaking, _ = match.groups()
+                  if scope in {"ci", "docs", "tests", "build"}:
+                      continue
+                  if breaking or re.search(r"^BREAKING[ -]CHANGE:", body, re.MULTILINE):
+                      section = "Breaking changes"
+                  elif kind in {"feat", "perf"}:
+                      section = "Features"
+                  elif kind in {"fix", "security"}:
+                      section = "Fixes"
+                  else:
+                      continue
+                  sections[section].append(f"- {subject}\n")
+
+              changelog = Path("ChangeLog.md")
+              text = changelog.read_text(encoding="utf-8")
+              if re.search(rf"^## {re.escape(version)}$", text, re.MULTILINE):
+                  raise SystemExit(f"ChangeLog.md already contains version {version}")
+              heading = re.search(r"^## ", text, re.MULTILINE)
+              if heading is None:
+                  raise SystemExit("Cannot find the previous release in ChangeLog.md")
+              entry = f"## {version}\n\n<!-- Draft: curate these entries before merging; see RELEASE_STEPS.md. -->\n\n"
+              for section, bullets in sections.items():
+                  if bullets:
+                      entry += f"**{section}**:\n" + "".join(bullets) + "\n"
+              changelog.write_text(text[: heading.start()] + entry + text[heading.start() :], encoding="utf-8")
 
 
           def replace_once(path, pattern, replacement):
@@ -131,7 +158,6 @@ jobs:
           replace_once(Path("CITATION.cff"), r'^version: .*$', f'version: "{version}"')
           today = datetime.datetime.now(datetime.UTC).date().isoformat()
           replace_once(Path("CITATION.cff"), r'^date-released: .*$', f"date-released: {today}")
-          changelog.write_text(text[: heading.start()] + entry + text[heading.start() :], encoding="utf-8")
           PY
 
       - name: Regenerate all lockfiles
@@ -157,7 +183,7 @@ jobs:
           commit-message: "chore: release v${{ inputs.version }}"
           title: "chore: release v${{ inputs.version }}"
           sign-commits: true
-          sign-off: true
+          signoff: true
           draft: true
           add-paths: |
             pyproject.toml
@@ -170,21 +196,22 @@ jobs:
             ## Prepare release v${{ inputs.version }}
 
             Updates all fallback versions, regenerates the core and example lockfiles,
-            updates the citation version and UTC date, and drafts a changelog from
-            conventional commits since the previous stable release.
+            updates the citation version and UTC date, and drafts a changelog when
+            needed. After an RC, the changelog only covers changes since that RC.
 
             Follow [RELEASE_STEPS.md](${{ github.server_url }}/${{ github.repository }}/blob/main/RELEASE_STEPS.md) before merging:
             - [ ] Review all changes since the previous release, including changes
               whose commit titles were not included automatically.
-            - [ ] Curate the changelog: keep only user-visible changes, one or two lines
-              per bullet; explain migrations and major-version API changes.
-              Remove the draft comment.
+            - [ ] If this PR adds a changelog draft, keep only user-visible changes,
+              one or two lines per bullet; explain migrations and major-version API
+              changes, and remove the draft comment.
             - [ ] Review dependency changes from the freshly resolved lockfiles.
             - [ ] Verify CI, packaging, and the intended package version.
 
             After merging, create, verify, and push the signed `v${{ inputs.version }}`
-            tag on the merged commit, then follow the publishing steps.
-            This workflow does not create tags or publish a release.
+            tag the merged PR, then follow the publishing steps.
+
+            **This workflow does not create tags or publish a release to PyPi.**
 
       - name: Link release PR
         env:
