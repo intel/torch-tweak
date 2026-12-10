@@ -25,9 +25,10 @@ logger = getLogger(__name__)
 # Maps a tensor axis to its batch multiplier. The axis holds multiplier * batch_size elements.
 BatchAxes = dict[int, int]
 
-# Two eager runs of Flux on the same inputs differ by a mean of 0.025 and a max of 3.07.
-# Replay differs from eager by a mean of 0.031 and a max of 3.01.
-# A replay of stale inputs differs by a mean of 0.92.
+# In units of the tolerance of each element, two eager runs of the SD 1.5 UNet in bf16 on the same inputs differ by
+# a mean of 0.052 and a max of 0.84, and replay differs from eager by a mean of 0.053 and a max of 0.52.
+# Over 7600 replays, each against two eager runs on a B70, replay reaches 2.1 times their mean and 2.9 times their max.
+# A replay of stale inputs differs by a mean of 41.
 EAGER_NOISE_FACTOR = 4
 
 
@@ -646,18 +647,37 @@ def _assert_close(actual: Any, expected: Any, rerun: Any) -> None:
             _assert_tensor_close(got_tensor, ref_tensor, rerun_tensor)
 
 
-def _mean_and_max_distance(a: torch.Tensor, b: torch.Tensor) -> tuple[float, float]:
-    """Mean and maximum of abs(a - b) over the elements that are not NaN."""
-    distance = (a.float() - b.float()).abs()
-    return distance.nanmean().item(), distance.masked_fill(distance.isnan(), 0).amax().item()
+def _has_non_finite_of(tensor: torch.Tensor, ref: torch.Tensor) -> bool:
+    """Whether `tensor` has the NaN of `ref` and its infinities with their signs, and no other."""
+    infinite = ref.isinf()
+    return (
+        torch.equal(tensor.isnan(), ref.isnan())
+        and torch.equal(tensor.isinf(), infinite)
+        and torch.equal(tensor[infinite], ref[infinite])
+    )
+
+
+def _mean_and_max_distance(a: torch.Tensor, b: torch.Tensor, tolerance: torch.Tensor) -> tuple[float, float]:
+    """Mean and maximum of abs(a - b) / tolerance over the elements where `a` and `b` are finite.
+
+    Zero for both when no element is finite in both.
+    """
+    finite = a.isfinite() & b.isfinite()
+    if not finite.any():
+        return 0.0, 0.0
+    distance = (a[finite] - b[finite]).abs() / tolerance[finite]
+    return distance.mean().item(), distance.amax().item()
 
 
 def _assert_tensor_close(got: Any, ref: torch.Tensor, rerun: torch.Tensor) -> None:
     """Raises when one replay tensor is too far from its eager tensor.
 
     When rerun, a second eager run, differs from ref, the module is not deterministic.
-    Replay then passes when it has NaN exactly where ref has NaN, and its mean and maximum distances to ref
-    are at most EAGER_NOISE_FACTOR times those of rerun.
+    Any difference counts, since rerun can pass the tolerance while a replay of the same noise fails it.
+    Replay then passes when replay and rerun have the NaN and the infinities of ref in the same places, and the
+    mean and maximum distances of replay to ref are at most EAGER_NOISE_FACTOR times those of rerun.
+    Each distance is in units of the tolerance of its element, so noise in a large element does not hide an error
+    in a small one. Noise that overflows passes nothing.
     A replay that ignores its new inputs lands as far from ref as the output of another input.
     A replay wrong in a few elements stays close in the mean and fails the maximum.
     """
@@ -668,12 +688,22 @@ def _assert_tensor_close(got: Any, ref: torch.Tensor, rerun: torch.Tensor) -> No
         return
     if (
         ref.is_floating_point()
-        and torch.equal(got.isnan(), ref.isnan())
-        and not torch.allclose(rerun, ref, rtol=rtol, atol=atol, equal_nan=True)
+        and rerun.dtype == ref.dtype
+        and rerun.shape == ref.shape
+        and _has_non_finite_of(got, ref)
+        and _has_non_finite_of(rerun, ref)
     ):
-        replay_mean, replay_max = _mean_and_max_distance(got, ref)
-        noise_mean, noise_max = _mean_and_max_distance(rerun, ref)
-        if replay_mean <= EAGER_NOISE_FACTOR * noise_mean and replay_max <= EAGER_NOISE_FACTOR * noise_max:
+        precision = torch.promote_types(ref.dtype, torch.float32)
+        got, ref, rerun = got.to(precision), ref.to(precision), rerun.to(precision)
+        tolerance = atol + rtol * ref.abs()
+        noise_mean, noise_max = _mean_and_max_distance(rerun, ref, tolerance)
+        replay_mean, replay_max = _mean_and_max_distance(got, ref, tolerance)
+        if (
+            0 < noise_max < float("inf")
+            and noise_mean < float("inf")
+            and replay_mean <= EAGER_NOISE_FACTOR * noise_mean
+            and replay_max <= EAGER_NOISE_FACTOR * noise_max
+        ):
             return
     if got.is_floating_point() or got.is_complex():
         difference = (got - ref).abs().max().item()
