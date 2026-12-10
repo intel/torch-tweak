@@ -371,6 +371,10 @@ class Backend(ABC):
         """Activates backend.
 
         After activating, the backend should be ready to do inference.
+        When it raises, it must leave nothing that a later `_activate` relies on, since
+        `OnlineTunedModule` activates again after a failure.
+        It must keep the addresses of the module parameters and buffers, since an active XPU graph of
+        another shape keeps reading them.
         """
         pass
 

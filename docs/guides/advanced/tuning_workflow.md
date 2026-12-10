@@ -325,7 +325,7 @@ To write a custom backend, extend the `Backend` base class and `BackendConfig` d
 - `to_dict()` - Serializes backend state; includes `Path` objects for artifacts to bundle in checkpoints.
 - `from_dict()` - Reconstructs a backend instance from the serialized state.
 - `_build()` - Builds backend artifacts for a specific module/graph and returns a ready backend.
-- `_activate()` - Loads/initializes the backend for inference after it was inactive or checkpoint-loaded.
+- `_activate()` - Loads/initializes the backend for inference after it was inactive or checkpoint-loaded. When it raises, it must leave nothing that a later `_activate()` relies on, since `OnlineTunedModule` activates once more after a failure. It must keep the addresses of the module parameters and buffers, since an active XPU graph of another shape keeps reading them.
 - `_deactivate()` - Releases runtime resources and makes the backend inactive.
 - `_deploy()` - Finalizes the backend for deployment; after this it cannot change state.
 - `_infer()` - Executes inference with the backend for the provided inputs.

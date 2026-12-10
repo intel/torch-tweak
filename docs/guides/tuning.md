@@ -256,11 +256,14 @@ Blocks nest, and a block covers one `OnlineTunedModule`.
 
 The backends of up to `max_active_shapes` shapes (default 4) stay active, and the least recently used shape is deactivated first.
 Alternating between active shapes does not activate their backends again.
-Each active XPU graph keeps its own memory pool. Lower `max_active_shapes` when the rest of the pipeline runs out of device memory, or when the log shows "Activating the backend failed", which drops that shape until `reset()`.
+Each active XPU graph keeps its own memory pool. Lower `max_active_shapes` when the rest of the pipeline runs out of device memory, or when the log shows "Lower max_active_shapes".
 Backends that hold their own copy of the weights, such as OpenVINO, are also limited by `max_active_weight_copies` (default 1).
-With that default, two shapes that both selected such a backend compile it again on every switch. Raise the limit when the device has room for more copies of the weights.
+With that default, two shapes that both selected such a backend compile it again on every switch. Raise the limit when the device has room for more copies of the weights, and lower it when the log shows "or max_active_weight_copies".
 A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not decide which backend wins.
-A backend that fails to activate also deactivates the others.
+A backend that fails to activate next to other active backends deactivates them and activates once more, unless one of them stays active.
+A backend that fails alone drops its shape.
+A call that raises `torch.OutOfMemoryError` next to other active backends, in a backend or in the module, deactivates them and runs once more, unless one of them stays active.
+A `forward` that changes the module state or its inputs repeats the changes made before the error.
 A deactivated shape activates its backend again on its next call, which can record or compile it again.
 `forward` must not replace a parameter or buffer, since an active graph of another shape keeps reading the replaced one.
 Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
