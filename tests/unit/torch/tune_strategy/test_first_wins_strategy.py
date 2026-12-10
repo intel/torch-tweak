@@ -5,6 +5,7 @@
 # NOTE: This file has been modified by Intel Corporation.
 """Unit tests for FirstWinsStrategy."""
 
+import logging
 from typing import cast
 from unittest.mock import MagicMock
 
@@ -18,13 +19,15 @@ from tests.toy_backends import (
     MemoryProbeBackend,
     OffsetBackend,
     SleepBackend,
+    UnavailableBackend,
 )
 from tests.toy_models.torch_models import ToyTorchModel, toy_on_xpu
 from tests.utilities.helpers import requires_xpu, tune_identity
 from torch_tweak.torch import TunableModule, tune
-from torch_tweak.torch.backend import Backend
+from torch_tweak.torch.backend import Backend, XPUGraphBackend
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.tunable_module import ModuleState
+from torch_tweak.torch.tune_strategy import tune_strategy
 from torch_tweak.torch.tune_strategy.first_wins_strategy import FirstWinsStrategy
 from torch_tweak.torch.tune_strategy.tune_strategy import NoCorrectBackendError
 
@@ -259,5 +262,69 @@ def test_backend_whose_output_differs_from_the_module_is_skipped(torch_device, t
     strategy = FirstWinsStrategy([OffsetBackend(1.0), SleepBackend(sleep_time=1e-2)])
 
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
+
+    assert selected.name == "SleepBackend with sleep time 0.01"
+
+
+def test_unavailable_backend_is_skipped(torch_device, tmp_path):
+    strategy = FirstWinsStrategy([UnavailableBackend(), SleepBackend(sleep_time=1e-2)])
+
+    selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
+
+    assert selected.name == "SleepBackend with sleep time 0.01"
+
+
+def test_unavailable_backend_is_warned_once_per_process(torch_device, tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(tune_strategy, "_warned_unavailable", set())
+    caplog.set_level(logging.WARNING)
+    sample = torch.tensor([[1.0, 3.0]], device=torch_device)
+    tune_identity(FirstWinsStrategy([UnavailableBackend(), SleepBackend()]), torch_device, tmp_path / "1", sample)
+
+    tune_identity(FirstWinsStrategy([UnavailableBackend(), SleepBackend()]), torch_device, tmp_path / "2", sample)
+
+    assert caplog.text.count("No Level Zero interop in this process") == 1
+
+
+def test_unavailable_backend_warning_holds_no_exception(torch_device, tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(tune_strategy, "_warned_unavailable", set())
+    caplog.set_level(logging.WARNING)
+    strategy = FirstWinsStrategy([UnavailableBackend(), SleepBackend()])
+
+    tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
+
+    assert [arg for record in caplog.records for arg in record.args if isinstance(arg, BaseException)] == []
+
+
+class _CheckFailsBackend(SleepBackend):
+    def check_available(self, device):
+        raise RuntimeError("Probe failed")
+
+
+def test_backend_whose_check_fails_otherwise_is_built_and_reports_the_error(torch_device, tmp_path):
+    strategy = FirstWinsStrategy([_CheckFailsBackend()])
+
+    with pytest.raises(NoCorrectBackendError) as raised:
+        tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
+
+    assert str(raised.value.__cause__) == "RuntimeError: Probe failed"
+
+
+class _OverriddenCandidatesStrategy(FirstWinsStrategy):
+    def candidate_backends(self, device):
+        return [SleepBackend(sleep_time=1e-2)]
+
+
+def test_tuning_tries_the_backends_of_an_overridden_candidate_backends(torch_device, tmp_path):
+    strategy = _OverriddenCandidatesStrategy([BuildFailsBackend(RuntimeError)])
+
+    selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
+
+    assert selected.name == "SleepBackend with sleep time 0.01"
+
+
+def test_backend_for_another_device_type_is_skipped(tmp_path):
+    strategy = FirstWinsStrategy([XPUGraphBackend(), SleepBackend(sleep_time=1e-2)])
+
+    selected = tune_identity(strategy, torch.device("cpu"), tmp_path, torch.tensor([[1.0, 3.0]]))
 
     assert selected.name == "SleepBackend with sleep time 0.01"

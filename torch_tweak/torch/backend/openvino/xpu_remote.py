@@ -15,13 +15,15 @@ from collections.abc import Mapping
 import openvino as ov
 import torch
 
+from torch_tweak.torch.backend.backend import BackendUnavailableError
+
 LEVEL_ZERO_INTEROP_MISSING = (
     "OpenVINO on XPU needs the Intel GPU driver to run OpenCL on Level Zero (cl_intel_level_zero_interop). "
     "On Battlemage, start the process with EnableLEO=1. On newer GPUs, update the GPU driver."
 )
 
 
-class LevelZeroInteropError(RuntimeError):
+class LevelZeroInteropError(BackendUnavailableError):
     """The Intel GPU driver cannot share PyTorch XPU memory with OpenVINO."""
 
 
@@ -171,13 +173,17 @@ def _opencl_context(device: torch.device) -> int:
     return context
 
 
+def assert_level_zero_interop(device: torch.device) -> None:
+    """Raises ``LevelZeroInteropError`` when OpenVINO cannot read and write the memory of the XPU ``device`` in place."""
+    _opencl().clReleaseContext(_opencl_context(device))
+
+
 def has_level_zero_interop(device: torch.device) -> bool:
     """Returns whether OpenVINO can read and write the memory of the XPU ``device`` in place."""
     try:
-        context = _opencl_context(device)
+        assert_level_zero_interop(device)
     except LevelZeroInteropError:
         return False
-    _opencl().clReleaseContext(context)
     return True
 
 
