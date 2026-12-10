@@ -57,7 +57,7 @@ def test_describe(mock_backend):
     strategy.enable_correctness_check(False)
     assert (
         strategy.describe()
-        == "name: Highest Throughput Strategy\ndescription: evaluate all backends, return backend with highest throughput\nbackends:\n  mock_backend\n  mock_backend"
+        == "name: Highest Throughput Strategy\ndescription: evaluate all backends, return backend with highest throughput\nmin speedup over eager: 1.01\nbackends:\n  mock_backend\n  mock_backend"
     )
 
 
@@ -242,6 +242,40 @@ def test_tune_fails_with_the_last_error_when_no_backend_reactivates(torch_device
         strategy.tune(model, "test", model.graph_spec(batch_sizes=[1]), [((sample,), {})], torch_device, tmp_path)
 
     assert str(raised.value.__cause__) == "RuntimeError: Reactivate failed"
+
+
+class SlowEagerBackend(TorchEagerBackend):
+    def _infer(self, *args, **kwargs):
+        time.sleep(1e-2)
+        return super()._infer(*args, **kwargs)
+
+
+def select_against_slow_eager(torch_device, tmp_path, **kwargs) -> Backend:
+    strategy = HighestThroughputStrategy(backends=[SleepBackend(sleep_time=1e-3), SlowEagerBackend()], **kwargs)
+    strategy.enable_find_max_batch_size(False)
+    strategy.enable_correctness_check(False)
+    model = ToyTorchModel().to(torch_device)
+    sample = torch.zeros(1, INPUT_SIZE, device=torch_device)
+    return strategy.tune(
+        model, "test", model.graph_spec(batch_sizes=[1], device=torch_device), [((sample,), {})], torch_device, tmp_path
+    )
+
+
+def test_backend_faster_than_eager_by_min_speedup_is_selected(torch_device, tmp_path):
+    selected = select_against_slow_eager(torch_device, tmp_path)
+
+    assert isinstance(selected, SleepBackend)
+
+
+def test_eager_is_selected_over_a_backend_below_min_speedup(torch_device, tmp_path):
+    selected = select_against_slow_eager(torch_device, tmp_path, min_speedup=1000.0)
+
+    assert isinstance(selected, SlowEagerBackend)
+
+
+def test_min_speedup_below_one_is_rejected():
+    with pytest.raises(ValueError, match="got 0.5"):
+        HighestThroughputStrategy(min_speedup=0.5)
 
 
 class TolerantOffsetBackend(OffsetBackend):

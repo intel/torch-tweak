@@ -21,7 +21,7 @@ from typing import Any
 import torch
 import torch.nn as nn
 
-from torch_tweak.torch.backend import Backend
+from torch_tweak.torch.backend import Backend, TorchEagerBackend
 from torch_tweak.torch.config import (
     DEFAULT_STABILITY_PERCENTAGE,
     DEFAULT_THROUGHPUT_BACKOFF_LIMIT,
@@ -74,14 +74,22 @@ class _ProfiledBackend:
     batch_size: int
 
 
+DEFAULT_MIN_SPEEDUP = 1.01
+
+
 class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
-    """Searches and selects the backend with the highest throughput."""
+    """Searches and selects the backend with the highest throughput.
+
+    When `TorchEagerBackend` is among the profiled backends, another backend wins only at `min_speedup` times its
+    throughput.
+    """
 
     def __init__(
         self,
         backends: Iterable[Backend] | None = None,
         measurement_stop_strategy: MeasuringStopStrategy | None = None,
         profiling_stop_strategy: ProfilingStopStrategy | None = None,
+        min_speedup: float = DEFAULT_MIN_SPEEDUP,
         **kwargs: Any,
     ):
         """Initializes strategy.
@@ -90,10 +98,15 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
             backends: List of backends to tune. Without it, `default_backends(device)` for the tuning device.
             measurement_stop_strategy: Measurement stop strategy.
             profiling_stop_strategy: Profiling stop strategy.
+            min_speedup: The throughput of another backend over that of `TorchEagerBackend` at which it wins.
+                A backend that measures within noise of eager often costs memory, such as the pool of an XPU graph.
             kwargs: Additional arguments for the parent class
         """
         super().__init__(**kwargs)
+        if min_speedup < 1:
+            raise ValueError(f"min_speedup must be at least 1, got {min_speedup}")
         self._backends = backends
+        self._min_speedup = min_speedup
         self._measurement_stop_strategy = measurement_stop_strategy or StableWindowMeasuringStopStrategy(
             window_size=DEFAULT_WINDOW_SIZE,
             stability_percentage=DEFAULT_STABILITY_PERCENTAGE,
@@ -206,7 +219,7 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
                 highest_throughput_results=highest_throughput_results,
             )
         )
-        best = self._activate_fastest(module, device, profiled)
+        best = self._activate_fastest(module, device, self._fast_enough(profiled))
         log("🎯 Strategy %s execution finished:", self.__class__.__name__, sink=self._sink)
         log(
             "✅ Selected %s for module %s and graph spec %s.",
@@ -218,6 +231,25 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
         log("   Batch size: %s, throughput: %.2f samples/s", best.batch_size, best.throughput, sink=self._sink)
 
         return best.backend
+
+    def _fast_enough(self, profiled: list[_ProfiledBackend]) -> list[_ProfiledBackend]:
+        """`TorchEagerBackend` and the backends at least `min_speedup` times faster, or all without eager."""
+        eager = next((entry for entry in profiled if isinstance(entry.backend, TorchEagerBackend)), None)
+        if eager is None:
+            return profiled
+        fast_enough = []
+        for entry in profiled:
+            if entry is eager or entry.throughput >= eager.throughput * self._min_speedup:
+                fast_enough.append(entry)
+            else:
+                log(
+                    "ℹ️ %s is %.3fx eager, below %.3fx",
+                    entry.backend.describe(),
+                    entry.throughput / eager.throughput,
+                    self._min_speedup,
+                    sink=self._sink,
+                )
+        return fast_enough
 
     def _activate_fastest(
         self, module: nn.Module, device: torch.device, profiled: list[_ProfiledBackend]
@@ -263,6 +295,7 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
         return [
             "name: Highest Throughput Strategy",
             "description: evaluate all backends, return backend with highest throughput",
+            f"min speedup over eager: {self._min_speedup}",
             "backends:",
             *[f"  {backend}" for backend in backends],
         ]

@@ -16,7 +16,7 @@ Torch Tweak provides three built-in strategies:
 
 - **OneBackendStrategy**: Uses a single specified backend
 - **FirstWinsStrategy**: Tries backends in order, uses the first that succeeds
-- **HighestThroughputStrategy**: Profiles all backends, selects the fastest
+- **HighestThroughputStrategy**: Profiles all backends, selects the fastest. Another backend beats Torch Eager only when at least `min_speedup` (default 1.01) times faster
 
 ## Default Strategy
 

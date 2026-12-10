@@ -218,6 +218,9 @@ strategy = tt.HighestThroughputStrategy([
 4. Profile throughput for each backend given `max_batch_size`
 5. Return backend with the highest throughput
 
+When `TorchEagerBackend` is among the backends, another backend wins only at `min_speedup` times its throughput (default 1.01).
+A backend that measures within noise of eager often costs memory, such as the pool of an XPU graph.
+
 **Use Case**: When performance is critical and you want the absolute fastest backend.
 
 ### 5. Backend Building and Validation
@@ -386,6 +389,7 @@ Next, you can see the Highest Throughput Strategy builds backends one by one:
 2026-02-04 13:32:38,343 - INFO -   strategy:
 2026-02-04 13:32:38,343 - INFO -     name: Highest Throughput Strategy
 2026-02-04 13:32:38,343 - INFO -     description: evaluate all backends, return backend with highest throughput
+2026-02-04 13:32:38,343 - INFO -     min speedup over eager: 1.01
 2026-02-04 13:32:38,343 - INFO -     backends:
 2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend()
 2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(use_dynamo=False)

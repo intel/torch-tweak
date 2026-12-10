@@ -54,6 +54,7 @@ def test_default_strategy_on_cpu_measures_inductor_openvino_and_eager():
     assert strategy.describe().splitlines() == [
         "name: Highest Throughput Strategy",
         "description: evaluate all backends, return backend with highest throughput",
+        "min speedup over eager: 1.01",
         "backends:",
         "  TorchInductorBackend()",
         "  OpenVINOBackend()",
