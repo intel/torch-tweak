@@ -20,12 +20,33 @@ As a helper, we use in this guide this variable:
 1. Make sure remotes are up-to-date on your machine (`git remote update`).
 1. Make changes for the release.
 1. Do the PR.
-1. After PR is merged create a new tag based on the latest commit - it should follow the format:
+1. After the PR is merged, create a new tag on the latest commit - it should follow the format:
   `v<major>.<minor>.<patch>` (e.g., `v0.1.0`).
 1. Push the tag to the repository.
 1. Create a new GitHub release using the tag created in the previous step.
 
-## Make a release locally
+## Prepare a release PR
+
+### Using GitHub Actions
+
+To simplify the process you can run **Prepare release** from the **Actions**
+tab on `main`. Its only input is `version`, without the `v` prefix, for example
+`0.1.0` or `0.1.0rc1`. The version must not already have a release tag.
+
+The workflow opens a draft PR from `rel-v<VERSION>` to `main`. It prepares release
+versions and metadata and drafts a changelog when needed. The section below describes
+the steps for a manual release and how to review the PR. Running this workflow again
+updates the same branch and PR - **but please note** - it overrides any changes done
+on the PR (it starts from `main` again).
+
+The changelog draft groups conventional `feat`/`perf` and `fix`/`security` commits,
+plus breaking changes, since the latest reachable stable release tag. CI, docs,
+tests, and build scopes are excluded.
+
+This workflow only prepares the PR. After merging, follow the signing, tagging,
+publishing, and announcement steps below. It does not create a tag or publish packages.
+
+### Manually on your machine
 
 Prepare changes for the release:
 - Update remotes
@@ -64,16 +85,20 @@ Prepare changes for the release:
   - Make sure packaging workflow builds properly (you can check that on your fork)
   - Verify if version is set properly in the package
 - Do the Pull Request
-- Once the PR is merged, do the tag locally and verify if it's properly signed:
-  - `git remote update`
-  - `git tag -a -s -m "Version $VERSION" v$VERSION`
-  - `git verify-tag v$VERSION`
 
 ## Publish changes
 
-- Push `main` branch and the new tag
+- Once the PR is merged, tag its commit and verify the tag is properly signed:
+  - `git remote update`
+  - `git switch -C main origin/main`
+  - `git tag -a -s -m "Version $VERSION" v$VERSION`
+  - `git verify-tag v$VERSION`
+- Push the new tag
   - `git push origin v$VERSION --dry-run`
   - Note `--dry-run` in the above command - before actual push, make sure you're using the right remote!
+- Once the tag is pushed, run `release.yml` workflow from the new tag to publish it
+  - Firstly publish it to testPyPi and verify if workflow passed,
+  - If the release is good, publish it once more, this time to PyPi
 
 ## Announce release
 
