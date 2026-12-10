@@ -6,22 +6,32 @@
 
 import hashlib
 import logging
+import os
 import shutil
+import stat
+import tempfile
 import zipfile
+import zlib
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from itertools import count
-from pathlib import Path
-from typing import Any, Literal
+from pathlib import Path, PurePosixPath
+from typing import Any, BinaryIO, Literal
 
 import torch
 
 from torch_tweak.torch.checkpoint.checkpoint_header import read_header, tuning_environment, write_header
 from torch_tweak.torch.utils.path_utils import format_file_size, get_file_size
-from torch_tweak.utils.permissions import secure_file, secure_mkdir, secure_tree
+from torch_tweak.utils.permissions import SECURE_DIR_MODE, SECURE_FILE_MODE, secure_file, secure_mkdir, secure_tree
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 TT_EXTENSION = ".tt"
 STATE_DICT_FILE = "state_dict.pt"
+EXTRACTION_PREFIX = ".tt-extract-"
 
 logger = logging.getLogger(__name__)
 
@@ -449,31 +459,90 @@ class UnzipLoadTask(LoadTask):
         if not zip_path.exists():
             raise FileNotFoundError(f"Checkpoint file not found: {zip_path}")
 
-        file_size = get_file_size(zip_path)
-        logger.info("🔄 Extracting checkpoint from: %s [%s]", path, format_file_size(file_size))
-
         with zip_path.open("rb") as fp:
             read_header(
                 fp,
                 tuning_environment() if self.environment is None else self.environment,
                 strict=self.strict_environment,
             )
-            if not check_checkpoint_valid(path):
-                with zipfile.ZipFile(fp, "r") as zip_fp:
+            # A process that extracts holds the lock exclusively, so no other process checks or extracts meanwhile.
+            locked = _lock(fp, zip_path, shared=True)
+            with zipfile.ZipFile(fp, "r") as zip_fp:
+                extracted = _is_extracted(zip_fp, path)
+                if not extracted and locked:
+                    # flock drops the shared lock before it takes the exclusive one, so another process may extract.
+                    _lock(fp, zip_path, shared=False)
+                    extracted = _is_extracted(zip_fp, path)
+                if extracted:
+                    _secure_members(zip_fp, path)
+                    logger.info("✅ Checkpoint already extracted in %s", path)
+                else:
+                    logger.info(
+                        "🔄 Extracting checkpoint from: %s [%s]", zip_path, format_file_size(get_file_size(zip_path))
+                    )
                     _safe_extract_zip(zip_fp, path)
-        logger.info("✅ Checkpoint extracted")
+                    logger.info("✅ Checkpoint extracted")
         return {}
 
 
+def _lock(fp: BinaryIO, zip_path: Path, shared: bool) -> bool:
+    """Locks the open archive `fp` until it is closed. False when the platform or the file system cannot lock it."""
+    if fcntl is None:
+        return False
+    try:
+        fcntl.flock(fp.fileno(), fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+    except OSError:
+        logger.warning("Cannot lock %s. Each process that loads it may extract it again.", zip_path)
+        return False
+    return True
+
+
 def _safe_extract_zip(zip_fp: zipfile.ZipFile, target_path: Path) -> None:
-    """Safe extract zip file by resolving paths to avoid zip slip."""
+    """Extracts `zip_fp` into `target_path`, replacing each file with a rename.
+
+    A process that maps an old file keeps reading it, while truncating the file in place makes it crash with SIGBUS.
+    An extraction that fails keeps the old files of the entries it did not reach.
+    """
     target = target_path.resolve()
     for member in zip_fp.infolist():
         member_path = (target / member.filename).resolve()
-        if not member_path.is_relative_to(target):
-            raise ValueError(f"Zip slip detected: {member_path} is outside of {target}")
-    zip_fp.extractall(target)
-    secure_tree(target)
+        if not _is_canonical(member) or not member_path.is_relative_to(target):
+            raise ValueError(f"Zip slip detected: {member.filename} is outside of {target}")
+    for member in zip_fp.infolist():
+        member_path = target / PurePosixPath(member.filename)
+        if member.is_dir():
+            member_path.mkdir(parents=True, exist_ok=True)
+            continue
+        member_path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(dir=member_path.parent, prefix=EXTRACTION_PREFIX)
+        try:
+            with os.fdopen(descriptor, "wb") as out, zip_fp.open(member) as source:
+                shutil.copyfileobj(source, out)
+            os.replace(temporary, member_path)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
+    # Only the entries: another process that loads without a lock may rename its temporary files meanwhile.
+    _secure_members(zip_fp, target)
+
+
+def _secure_members(zip_fp: zipfile.ZipFile, path: Path) -> None:
+    """Gives the folders and files of `zip_fp` in `path` the modes of an extraction, changing only those that differ.
+
+    A checkpoint whose modes cannot change, such as one on a read-only file system, keeps them and loads.
+    """
+    modes = {path: SECURE_DIR_MODE}
+    # `_is_extracted` and `_safe_extract_zip` admit only canonical names, so no parent leaves `path`.
+    for member in zip_fp.infolist():
+        member_path = path / member.filename
+        modes[member_path] = SECURE_DIR_MODE if member.is_dir() else SECURE_FILE_MODE
+        modes.update((parent, SECURE_DIR_MODE) for parent in member_path.parents if parent.is_relative_to(path))
+    for member_path, mode in modes.items():
+        if stat.S_IMODE(member_path.stat().st_mode) != mode:
+            try:
+                member_path.chmod(mode)
+            except OSError as e:
+                logger.warning("⚠️ Cannot change the mode of %s: %s", member_path, e)
 
 
 def torch_load_checkpoint(path: Path) -> dict:
@@ -535,24 +604,54 @@ def get_sha_sums_path(path: Path, sha_type: Literal["256", "512"] = "256") -> Pa
 
 
 def check_checkpoint_valid(path: Path) -> bool:
-    """Check if the checkpoint is valid.
+    """Check whether the folder `path` holds every file of the archive next to it.
 
     Args:
-        path: The path to the checkpoint.
+        path: The path to the checkpoint folder.
 
     Returns:
-        bool: True if the checkpoint is valid, False otherwise.
-        Checkpoint is valid if there is sha file aside path and inside path are the same.
+        bool: True if each file of the archive is a file in `path` with the same size and CRC-32.
     """
-    if not path.exists():
-        return False  # there is no unzipped folder
+    zip_path = path.with_name(path.name + TT_EXTENSION)
+    if not zip_path.is_file():
+        return False
+    with zipfile.ZipFile(zip_path, "r") as zip_fp:
+        return _is_extracted(zip_fp, path)
 
-    # Try both SHA-256 and SHA-512 files
-    for sha_type in ["256", "512"]:
-        aside_sha_path = path.parent / f"sha{sha_type}_sums.txt"
-        inside_sha_path = path / f"sha{sha_type}_sums.txt"
 
-        if aside_sha_path.exists() and inside_sha_path.exists():
-            return aside_sha_path.read_text(encoding="utf-8") == inside_sha_path.read_text(encoding="utf-8")
+def _is_extracted(zip_fp: zipfile.ZipFile, path: Path) -> bool:
+    """Whether each entry of the archive `zip_fp` is in `path`, a file with the same size and CRC-32 as in the archive."""
+    if not path.is_dir():
+        return False
+    # Path.resolve() raises RuntimeError on a symlink loop before Python 3.13.
+    folder = Path(os.path.realpath(path))
+    try:
+        for member in zip_fp.infolist():
+            member_path = Path(os.path.realpath(path / member.filename))
+            if not _is_canonical(member) or not member_path.is_relative_to(folder):
+                return False
+            if member.is_dir():
+                if not member_path.is_dir():
+                    return False
+            elif (
+                not member_path.is_file()
+                or member_path.stat().st_size != member.file_size
+                or _crc32(member_path) != member.CRC
+            ):
+                return False
+    except OSError:
+        return False
+    return True
 
-    return False
+
+def _is_canonical(member: zipfile.ZipInfo) -> bool:
+    name = PurePosixPath(member.filename)
+    return bool(name.parts) and not name.is_absolute() and ".." not in name.parts
+
+
+def _crc32(path: Path) -> int:
+    crc = 0
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            crc = zlib.crc32(chunk, crc)
+    return crc

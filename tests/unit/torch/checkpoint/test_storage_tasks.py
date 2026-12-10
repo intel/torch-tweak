@@ -8,6 +8,8 @@ import dataclasses
 import os
 import shutil
 import stat
+import threading
+import zipfile
 from collections import OrderedDict, namedtuple
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,8 +18,10 @@ import pytest
 import torch
 
 from tests.toy_models.torch_models import ToyTorchModel
+from torch_tweak.torch.checkpoint.checkpoint_header import write_header
 from torch_tweak.torch.checkpoint.storage_tasks import (
     _WEIGHTS_ONLY_SAFE_LEAF_TYPES,
+    EXTRACTION_PREFIX,
     STATE_DICT_FILE,
     TT_EXTENSION,
     CopyBackendArtifactsTask,
@@ -36,6 +40,11 @@ from torch_tweak.torch.checkpoint.storage_tasks import (
     torch_load_checkpoint,
 )
 from torch_tweak.utils.permissions import SECURE_DIR_MODE, SECURE_FILE_MODE
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 
 @contextmanager
@@ -485,65 +494,395 @@ def test_check_checkpoint_valid_no_sha_sums_files(tmp_path):
     assert result is False
 
 
-def test_check_checkpoint_valid_only_aside_sha_sums(tmp_path):
-    """Test check_checkpoint_valid with only aside sha_sums file."""
+def _write_archive(path: Path, files: dict[str, str]) -> None:
+    with path.with_name(path.name + TT_EXTENSION).open("wb") as fp:
+        write_header(fp, {})
+        with zipfile.ZipFile(fp, "w") as zip_fp:
+            for name, content in files.items():
+                zip_fp.writestr(name, content)
+
+
+def test_check_checkpoint_valid_no_archive(tmp_path):
     test_dir = tmp_path / "test_checkpoint"
     test_dir.mkdir()
+    get_sha_sums_path(test_dir).write_text("test_content")
 
-    # Create only the aside sha_sums file
-    aside_sha_sums_file = tmp_path / "sha256_sums.txt"
-    aside_sha_sums_file.write_text("test_content")
-
-    result = check_checkpoint_valid(test_dir)
-    assert result is False
+    assert check_checkpoint_valid(test_dir) is False
 
 
-def test_check_checkpoint_valid_only_inside_sha_sums(tmp_path):
-    """Test check_checkpoint_valid with only inside sha_sums file."""
+def test_check_checkpoint_valid_same_files(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    (test_dir / "1_openvino").mkdir(parents=True)
+    (test_dir / "1_openvino" / "model.bin").write_text("weights")
+    _write_archive(test_dir, {"1_openvino/": "", "1_openvino/model.bin": "weights"})
+
+    assert check_checkpoint_valid(test_dir) is True
+
+
+def test_check_checkpoint_valid_a_missing_file(tmp_path):
     test_dir = tmp_path / "test_checkpoint"
     test_dir.mkdir()
+    (test_dir / "state_dict.pt").write_text("state")
+    _write_archive(test_dir, {"state_dict.pt": "state", "weights.bin": "weights"})
 
-    # Create only the inside sha_sums file
-    inside_sha_sums_file = test_dir / "sha256_sums.txt"
-    inside_sha_sums_file.write_text("test_content")
+    assert check_checkpoint_valid(test_dir) is False
 
-    result = check_checkpoint_valid(test_dir)
-    assert result is False
+
+def test_check_checkpoint_valid_a_file_with_other_content_of_the_same_size(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    test_dir.mkdir()
+    (test_dir / "weights.bin").write_text("content2")
+    _write_archive(test_dir, {"weights.bin": "content1"})
+
+    assert check_checkpoint_valid(test_dir) is False
+
+
+def test_check_checkpoint_valid_a_symlink_to_a_file_outside(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    test_dir.mkdir()
+    (tmp_path / "outside.bin").write_text("weights")
+    (test_dir / "weights.bin").symlink_to(tmp_path / "outside.bin")
+    _write_archive(test_dir, {"weights.bin": "weights"})
+
+    assert check_checkpoint_valid(test_dir) is False
+
+
+def _save_compressed(path: Path, weights: bytes, sha_type: str = "256") -> None:
+    path.mkdir(parents=True)
+    (path / STATE_DICT_FILE).write_bytes(weights)
+    ShaSumsSaveTask(sha_type=sha_type).save(path, {})
+    ZipSaveTask(environment={}).save(path, {})
 
 
 @pytest.mark.parametrize("sha_type", ["256", "512"])
-def test_check_checkpoint_valid_matching_sha_sums_files(tmp_path, sha_type):
-    """Test check_checkpoint_valid with matching sha_sums files."""
+def test_loading_an_extracted_checkpoint_does_not_extract_it_again(tmp_path, sha_type):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"weights", sha_type)
+    os.utime(test_dir / STATE_DICT_FILE, (1, 1))
+    before = (test_dir / STATE_DICT_FILE).stat()
+
+    assert check_checkpoint_valid(test_dir) is True
+    assert UnzipLoadTask(environment={}).load(test_dir) == {}
+    after = (test_dir / STATE_DICT_FILE).stat()
+    assert (after.st_ino, after.st_mtime) == (before.st_ino, before.st_mtime)
+
+
+def test_loading_extracts_a_replaced_archive(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"v1")
+    other_dir = tmp_path / "other" / "test_checkpoint"
+    _save_compressed(other_dir, b"v2")
+    shutil.copy(other_dir.with_name(other_dir.name + TT_EXTENSION), test_dir.with_name(test_dir.name + TT_EXTENSION))
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert (test_dir / STATE_DICT_FILE).read_bytes() == b"v2"
+
+
+def test_loading_extracts_a_file_changed_after_extraction_again(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"v1")
+    (test_dir / STATE_DICT_FILE).write_bytes(b"v2")
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert (test_dir / STATE_DICT_FILE).read_bytes() == b"v1"
+
+
+def test_loading_secures_an_extracted_checkpoint(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"weights")
+    test_dir.chmod(0o777)
+    (test_dir / STATE_DICT_FILE).chmod(0o666)
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert file_mode(test_dir) == SECURE_DIR_MODE
+    assert file_mode(test_dir / STATE_DICT_FILE) == SECURE_FILE_MODE
+
+
+def test_loading_secures_the_subfolders_of_an_extracted_checkpoint(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _write_archive(test_dir, {"subdir/weights.bin": "weights"})
+    UnzipLoadTask(environment={}).load(test_dir)
+    (test_dir / "subdir").chmod(0o755)
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert file_mode(test_dir / "subdir") == SECURE_DIR_MODE
+
+
+def test_loading_keeps_the_modes_it_cannot_change(tmp_path, monkeypatch):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"weights")
+    (test_dir / STATE_DICT_FILE).chmod(0o644)
+
+    def read_only(self, mode):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(Path, "chmod", read_only)
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert file_mode(test_dir / STATE_DICT_FILE) == 0o644
+
+
+def test_loading_an_entry_with_dot_dot_keeps_the_modes_outside(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir(mode=0o755)
+    outside.chmod(0o755)
+    test_dir = tmp_path / "test_checkpoint"
+    (test_dir / "subdir").mkdir(parents=True)
+    (test_dir / "weights.bin").write_text("weights")
+    _write_archive(test_dir, {"subdir/../../outside/../test_checkpoint/weights.bin": "weights"})
+
+    with pytest.raises(ValueError, match="Zip slip"):
+        UnzipLoadTask(environment={}).load(test_dir)
+
+    assert file_mode(outside) == 0o755
+
+
+@pytest.mark.skipif(fcntl is None, reason="needs fcntl")
+def test_loading_waits_for_another_load_of_the_same_checkpoint(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"weights")
+    loader = threading.Thread(target=UnzipLoadTask(environment={}).load, args=(test_dir,))
+
+    with test_dir.with_name(test_dir.name + TT_EXTENSION).open("rb") as other_load:
+        fcntl.flock(other_load.fileno(), fcntl.LOCK_EX)
+        loader.start()
+        loader.join(timeout=0.5)
+        waited = loader.is_alive()
+    loader.join(timeout=10)
+
+    assert waited
+    assert not loader.is_alive()
+
+
+def test_check_checkpoint_valid_a_missing_empty_folder(tmp_path):
     test_dir = tmp_path / "test_checkpoint"
     test_dir.mkdir()
+    (test_dir / "state_dict.pt").write_text("state")
+    _write_archive(test_dir, {"state_dict.pt": "state", "empty/": ""})
 
-    # Create both sha files with matching content
-    aside_sha_file = tmp_path / f"sha{sha_type}_sums.txt"
-    inside_sha_file = test_dir / f"sha{sha_type}_sums.txt"
-    test_content = "test_content"
-
-    aside_sha_file.write_text(test_content)
-    inside_sha_file.write_text(test_content)
-
-    result = check_checkpoint_valid(test_dir)
-    assert result is True
+    assert check_checkpoint_valid(test_dir) is False
 
 
-@pytest.mark.parametrize("sha_type", ["256", "512"])
-def test_check_checkpoint_valid_different_sha_sums_files(tmp_path, sha_type):
-    """Test check_checkpoint_valid with different sha_sums files."""
+def test_check_checkpoint_valid_a_folder_entry_that_is_a_symlink_to_a_folder_outside(tmp_path):
     test_dir = tmp_path / "test_checkpoint"
     test_dir.mkdir()
+    (tmp_path / "outside").mkdir()
+    (test_dir / "1_openvino").symlink_to(tmp_path / "outside", target_is_directory=True)
+    _write_archive(test_dir, {"1_openvino/": ""})
 
-    # Create both sha files with different content
-    aside_sha_file = tmp_path / f"sha{sha_type}_sums.txt"
-    inside_sha_file = test_dir / f"sha{sha_type}_sums.txt"
+    assert check_checkpoint_valid(test_dir) is False
 
-    aside_sha_file.write_text("content1")
-    inside_sha_file.write_text("content2")
 
-    result = check_checkpoint_valid(test_dir)
-    assert result is False
+def test_loading_leaves_the_old_file_of_a_running_model_unchanged(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"v1")
+    os.link(test_dir / STATE_DICT_FILE, tmp_path / "mapped_by_a_running_model")
+    other_dir = tmp_path / "other" / "test_checkpoint"
+    _save_compressed(other_dir, b"v2")
+    shutil.copy(other_dir.with_name(other_dir.name + TT_EXTENSION), test_dir.with_name(test_dir.name + TT_EXTENSION))
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert (test_dir / STATE_DICT_FILE).read_bytes() == b"v2"
+    assert (tmp_path / "mapped_by_a_running_model").read_bytes() == b"v1"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_loading_extracts_a_file_that_cannot_be_read_again(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"v1")
+    (test_dir / STATE_DICT_FILE).chmod(0o200)
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert (test_dir / STATE_DICT_FILE).read_bytes() == b"v1"
+    assert file_mode(test_dir / STATE_DICT_FILE) == SECURE_FILE_MODE
+
+
+def test_loading_an_extracted_checkpoint_with_secure_modes_changes_no_mode(tmp_path, monkeypatch):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"weights")
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    def fail_chmod(*args, **kwargs):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(Path, "chmod", fail_chmod)
+
+    assert UnzipLoadTask(environment={}).load(test_dir) == {}
+
+
+@pytest.mark.skipif(fcntl is None, reason="needs fcntl")
+def test_loading_extracts_when_the_file_system_cannot_lock(tmp_path, monkeypatch):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"v1")
+    shutil.rmtree(test_dir)
+
+    def fail_flock(*args):
+        raise OSError(9, "Bad file descriptor")
+
+    monkeypatch.setattr(fcntl, "flock", fail_flock)
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert (test_dir / STATE_DICT_FILE).read_bytes() == b"v1"
+
+
+@pytest.mark.skipif(fcntl is None, reason="needs fcntl")
+def test_loading_an_extracted_checkpoint_does_not_wait_for_another_load_that_checks_it(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"weights")
+    loader = threading.Thread(target=UnzipLoadTask(environment={}).load, args=(test_dir,))
+
+    with test_dir.with_name(test_dir.name + TT_EXTENSION).open("rb") as other_load:
+        fcntl.flock(other_load.fileno(), fcntl.LOCK_SH)
+        loader.start()
+        loader.join(timeout=10)
+        finished = not loader.is_alive()
+
+    assert finished
+
+
+def test_a_failed_extraction_keeps_the_old_files_it_did_not_reach(tmp_path, monkeypatch):
+    test_dir = tmp_path / "test_checkpoint"
+    test_dir.mkdir()
+    (test_dir / "a.bin").write_text("old a")
+    (test_dir / "b.bin").write_text("old b")
+    _write_archive(test_dir, {"a.bin": "new a", "b.bin": "new b"})
+    zip_open = zipfile.ZipFile.open
+
+    def fail_on_b(self, member, *args, **kwargs):
+        if getattr(member, "filename", member) == "b.bin":
+            raise OSError("No space left on device")
+        return zip_open(self, member, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", fail_on_b)
+
+    with pytest.raises(OSError, match="No space left on device"):
+        UnzipLoadTask(environment={}).load(test_dir)
+
+    assert (test_dir / "a.bin").read_text() == "new a"
+    assert (test_dir / "b.bin").read_text() == "old b"
+    assert [p.name for p in test_dir.iterdir() if p.name.startswith(EXTRACTION_PREFIX)] == []
+
+
+def test_loading_rejects_an_absolute_entry_before_it_changes_a_file(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    test_dir.mkdir()
+    (test_dir / "legacy.bin").write_text("user")
+    _write_archive(test_dir, {"legacy.bin": "new", str(test_dir / "legacy.bin"): "new"})
+
+    with pytest.raises(ValueError, match="Zip slip"):
+        UnzipLoadTask(environment={}).load(test_dir)
+
+    assert (test_dir / "legacy.bin").read_text() == "user"
+
+
+def test_loading_creates_the_empty_folders_of_the_archive(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _write_archive(test_dir, {"weights.bin": "weights", "empty/": ""})
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert (test_dir / "empty").is_dir()
+
+
+def test_loading_renames_each_file_from_a_temporary_file_in_its_folder(tmp_path, monkeypatch):
+    test_dir = tmp_path / "test_checkpoint"
+    _write_archive(test_dir, {"weights.bin": "weights", "subdir/more.bin": "more"})
+    renames = []
+    replace = os.replace
+
+    def record(source, destination):
+        renames.append((Path(source), Path(destination)))
+        replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", record)
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert len(renames) == 2
+    for source, destination in renames:
+        assert source.parent == destination.parent
+        assert source.name.startswith(".tt-extract-")
+
+
+def test_extraction_keeps_the_mode_of_a_file_that_is_not_in_the_archive(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    test_dir.mkdir()
+    other = test_dir / ".tt-extract-other"
+    other.write_text("other")
+    other.chmod(0o644)
+    _write_archive(test_dir, {"weights.bin": "weights"})
+
+    UnzipLoadTask(environment={}).load(test_dir)
+
+    assert file_mode(other) == 0o644
+
+
+def test_loading_rejects_an_entry_named_dot(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _write_archive(test_dir, {".": "body"})
+
+    with pytest.raises(ValueError, match="Zip slip"):
+        UnzipLoadTask(environment={}).load(test_dir)
+
+    assert not test_dir.exists()
+
+
+def test_loading_extracts_into_a_folder_whose_parent_is_read_only(tmp_path):
+    parent = tmp_path / "parent"
+    test_dir = parent / "test_checkpoint"
+    _save_compressed(test_dir, b"weights")
+    (test_dir / STATE_DICT_FILE).write_bytes(b"changed")
+    parent.chmod(0o555)
+
+    try:
+        UnzipLoadTask(environment={}).load(test_dir)
+    finally:
+        parent.chmod(0o755)
+
+    assert (test_dir / STATE_DICT_FILE).read_bytes() == b"weights"
+
+
+def test_loading_rejects_an_entry_with_dot_dot_before_it_changes_a_file(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    (test_dir / "subdir").mkdir(parents=True)
+    (test_dir / "legacy.bin").write_text("user")
+    _write_archive(test_dir, {"legacy.bin": "new", "subdir/../legacy.bin": "new"})
+
+    with pytest.raises(ValueError, match="Zip slip"):
+        UnzipLoadTask(environment={}).load(test_dir)
+
+    assert (test_dir / "legacy.bin").read_text() == "user"
+
+
+@pytest.mark.skipif(fcntl is None, reason="needs fcntl")
+def test_loading_waits_for_another_load_that_extracts_and_keeps_its_files(tmp_path):
+    test_dir = tmp_path / "test_checkpoint"
+    _save_compressed(test_dir, b"weights")
+    shutil.rmtree(test_dir)
+    results = []
+    loader = threading.Thread(target=lambda: results.append(UnzipLoadTask(environment={}).load(test_dir)))
+
+    with test_dir.with_name(test_dir.name + TT_EXTENSION).open("rb") as other_load:
+        fcntl.flock(other_load.fileno(), fcntl.LOCK_SH)
+        loader.start()
+        loader.join(timeout=0.5)
+        extracted_while_checked = test_dir.exists()
+        with zipfile.ZipFile(other_load) as zip_fp:
+            zip_fp.extractall(test_dir)
+        inode = (test_dir / STATE_DICT_FILE).stat().st_ino
+    loader.join(timeout=10)
+
+    assert not extracted_while_checked
+    assert results == [{}]
+    assert (test_dir / STATE_DICT_FILE).stat().st_ino == inode
 
 
 @pytest.mark.parametrize("sha_type", ["256", "512"])
