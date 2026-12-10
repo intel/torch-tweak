@@ -1517,6 +1517,28 @@ def test_restored_ir_of_another_forward_is_not_served():
     torch.testing.assert_close(actual, torch.tensor([[24.0, 30.0]]))
 
 
+class Clipping(torch.nn.Module):
+    """Doubles, then clips at `clip`."""
+
+    def __init__(self, clip):
+        super().__init__()
+        self.linear = doubling()
+        self.clip = clip
+
+    def forward(self, x):
+        return self.linear(x).clamp(max=self.clip)
+
+
+def test_a_later_module_with_a_clip_that_the_first_input_does_not_reach_serves_its_own_clip():
+    OnlineTunedModule(Clipping(10.0), "clipping", strategy=ir_reusing_strategy())(torch.tensor([[0.1, 0.2]]))
+    later = OnlineTunedModule(Clipping(1.0), "clipping", strategy=ir_reusing_strategy())
+    later(torch.tensor([[0.1, 0.2]]))
+
+    actual = later(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[1.0, 1.0]]))
+
+
 def test_published_ir_of_another_forward_is_replaced():
     OnlineTunedModule(Scaling(1.0), "scaling", strategy=ir_reusing_strategy())(torch.tensor([[1.0, 3.0]]))
     OnlineTunedModule(Scaling(3.0), "scaling", strategy=ir_reusing_strategy())(torch.tensor([[1.0, 3.0]]))
