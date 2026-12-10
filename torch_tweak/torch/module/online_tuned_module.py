@@ -30,6 +30,7 @@ from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendC
 from torch_tweak.torch.checkpoint.checkpoint_header import tuning_environment
 from torch_tweak.torch.config import torch_tweak_cache_dir
 from torch_tweak.torch.module.graph_spec import GraphSpec
+from torch_tweak.torch.module.output_capturing import call_and_check_collected_outputs
 from torch_tweak.torch.module.sample_metadata import CHECKPOINTABLE_VALUE_TYPES, SampleMetadata
 from torch_tweak.torch.module.tunable_module import sanitize_model_name
 from torch_tweak.torch.task.correctness import CorrectnessMismatchError, check_outputs_match
@@ -187,6 +188,7 @@ class OnlineTunedModule:
     When no backend of `strategy` runs a shape, or its backend fails to activate again, the call still returns
     the module output. The error is logged, and later calls with that shape run `module` without a backend.
     So do calls whose inputs cannot be copied, and calls with a non-tensor input that cannot be hashed.
+    So do calls with a shape whose first call added to the `hidden_states` or `attentions` that transformers collects.
     Any other error from tuning reaches the caller, and the next call with that shape tunes again.
 
     Not thread safe: call it from one thread at a time.
@@ -294,12 +296,24 @@ class OnlineTunedModule:
             return backend.infer(*args, **kwargs)
         if key in self._failed:
             return self._module(*args, **kwargs)
+        return self._run_and_tune(key, inputs, args, kwargs)
+
+    def _run_and_tune(self, key: Hashable, inputs: SampleMetadata, args: tuple, kwargs: dict) -> Any:
+        """Runs the module on the first call with new shapes and tunes a backend for them."""
         try:
             sample = deepcopy((args, kwargs))
         except Exception:
             self._mark_failed(key, "Copying the inputs")
             return self._module(*args, **kwargs)
-        output = self._module(*args, **kwargs)
+        output, adds_to_collected_outputs = call_and_check_collected_outputs(lambda: self._module(*args, **kwargs))
+        if adds_to_collected_outputs:
+            logger.warning(
+                "%s adds to the `hidden_states` or `attentions` that transformers collects for the caller, and a "
+                "backend does not run the hooks that do it. This shape runs the module without a backend.",
+                self._name,
+            )
+            self._failed.add(key)
+            return output
         self._deactivate_active()
         graph_spec = GraphSpec(
             name=str(next(self._graph_names)),
