@@ -521,7 +521,7 @@ def _list_that_contains_itself():
         lambda: functools.partial(torch.mul, 2),
         lambda: {"a", "b"},
         lambda: logging.getLogger("tests.scaled"),
-        lambda: Path("/tmp/run"),
+        lambda: Path("models/unet"),
         lambda: _ListWithAddress([1.0]),
         lambda: {"helper": object()},
         _list_that_contains_itself,
