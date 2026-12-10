@@ -3003,12 +3003,22 @@ Each new non-tensor value tunes apart, so pass a value that changes on every cal
 The backends run under <code>torch.no_grad</code>, so use <code>OnlineTunedModule</code> for inference.
 The module stays on its device and keeps its <code>forward</code>.
 All its parameters and buffers must already be on the device.
-Call <code>reset()</code> after the owner changes the weights in any way: moves them, replaces them, or patches their values in place. A backend serves the weights it was built on.</p>
+Call <code>reset()</code> after the owner changes the weights in any way: moves them, replaces them, or patches their values in place. A backend serves the weights it was built on.
+Call it also after the owner changes an attribute that <code>forward</code> reads, such as a scale or a mode.</p>
 <p>Each instance tunes in a private directory under <code>&lt;cache dir&gt;/&lt;name&gt;/</code>, which <code>reset()</code> and the end of the process remove.
-The selected backend is then published once to <code>&lt;cache dir&gt;/&lt;name&gt;/&lt;model key&gt;/&lt;digest&gt;/</code> and never changes there.
+The selected backend is then published once to <code>&lt;cache dir&gt;/&lt;name&gt;/&lt;model key&gt;/&lt;digest&gt;/</code>.
 The model key covers every weight value, <code>repr(module)</code>, and the library and hardware versions.
+It also covers, in every submodule, the training mode, the buffers that <code>state_dict()</code> leaves out, and the attributes that hold a number, a string, an enum, a dtype, a tensor, a NumPy array, or a list, tuple, or dict of those.
+It also covers the config of a diffusers or transformers model, such as <code>center_input_sample</code> or <code>output_attentions</code>, without the directory the weights came from.
+It takes them as they are after the first call with each new shape, so a scale that <code>forward</code> calibrates on that call counts too.
+Any other value, such as a callable, a path, or a set, counts as one placeholder.
 The digest covers the shapes, the device type, the strategy description and the descriptions of its candidate backends.
 A later process with the same model key and digest builds that backend without tuning.
+It compares that backend with the module output of the first call with each shape.
+On a mismatch it removes the published backend and tunes again.
+A change in a placeholder value is caught only when it changes that output.
+Give such a module another <code>name</code> when that value changes.
+A module that gives another output for the same input is not compared, nor is one whose strategy has the correctness check disabled.
 OpenVINO compiles the IR published there instead of converting the module again.</p>
 <h2 id="dry-run-mode">Dry Run Mode</h2>
 <p>You can run tuning in dry-run mode. It records samples of data, detects batch and dynamic axes, and detects graphs of execution but does not call the actual backend to tune. This allows debugging if everything is working as expected.</p>
