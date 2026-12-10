@@ -259,7 +259,9 @@ class TuneStrategy(ABC):
                     self._logger.warning("%s cannot run on %s and is skipped: %s", backend.describe(), device, reason)
                 continue
             except Exception:
-                pass
+                self._logger.debug(
+                    "Checking %s failed. Its build reports the error.", backend.describe(), exc_info=True
+                )
             available.append(backend)
         return available, last_error
 
