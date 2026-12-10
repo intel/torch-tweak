@@ -307,6 +307,7 @@ class TunableModule(wrapt.CallableObjectProxy):
         device = device or self._self_device or torch.device("cpu")
 
         recording = cast(RecordingModule, self._self_wrapper)
+        self._check_dtypes_match_the_recording(recording, dry_run)
         backends: OrderedDict[SampleMetadata, Backend] = OrderedDict()
         strategies = self._get_strategies_for_graph_specs(strategy, recording.graph_specs, device)
 
@@ -348,6 +349,20 @@ class TunableModule(wrapt.CallableObjectProxy):
                 self._self_wrapper = tuned
             finally:
                 recording.cleanup()
+
+    def _check_dtypes_match_the_recording(self, recording: RecordingModule, dry_run: bool) -> None:
+        """Raises, or warns in a dry run, when a parameter or buffer changed dtype since the recorded calls."""
+        if not (dtype_changes := recording.dtype_changes()):
+            return
+        message = (
+            f"TunableModule: '{self._self_name}' cannot be tuned. Its parameters or buffers do not have the dtype "
+            f"they had in the recorded calls, so a backend built on them would not match those calls: "
+            f"{dtype_changes[0]}. A diffusers pipeline that upcasts the VAE to float32 only for decoding does "
+            "this. Keep the module in one dtype across calls to tune it."
+        )
+        if not dry_run:
+            raise ValueError(message)
+        logger.warning(message)
 
     def _create_graph_cache_dir(self, graph_spec: GraphSpec) -> Path:
         """Create a cache directory for the graph."""

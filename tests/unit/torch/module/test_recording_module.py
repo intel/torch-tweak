@@ -4,8 +4,6 @@
 # NOTE: This file has been modified by Intel Corporation.
 """Unit test for recording module."""
 
-from unittest.mock import Mock
-
 import pytest
 import torch
 
@@ -14,15 +12,18 @@ from torch_tweak.torch.config import TorchTweakConfig
 from torch_tweak.torch.module.recording_module import RecordingModule
 
 
+class _FirstArgument(torch.nn.Module):
+    def forward(self, *args, **kwargs):
+        return args[0]
+
+
 def recording_module(strict_mode):
     config = TorchTweakConfig()
     config.max_num_samples_stored = 10
     config.min_num_samples = 2
     config.strict_mode = strict_mode
 
-    module = Mock(spec=torch.nn.Module)
-    module.__call__ = lambda *args, **kwargs: args[0]
-    return RecordingModule(module, "test-module", config)
+    return RecordingModule(_FirstArgument(), "test-module", config)
 
 
 @pytest.mark.parametrize("strict_mode", [True, False])
