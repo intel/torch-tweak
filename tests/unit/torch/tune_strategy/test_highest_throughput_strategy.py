@@ -12,8 +12,10 @@ import pytest
 import torch
 
 from tests.toy_backends import (
+    LEVEL_ZERO_OUT_OF_DEVICE_MEMORY,
     AllocateThenFailBackend,
     BuildFailsBackend,
+    DeviceFailsBackend,
     MemoryProbeBackend,
     OffsetBackend,
     OffsetOnLargeInputBackend,
@@ -38,6 +40,7 @@ from torch_tweak.torch.tune_strategy.extension import TuneStrategyFindMaxBatchSi
 from torch_tweak.torch.tune_strategy.highest_throughput_strategy import HighestThroughputStrategy
 from torch_tweak.torch.tune_strategy.tune_strategy import NoCorrectBackendError
 from torch_tweak.torch.tuning import tune
+from torch_tweak.torch.utils.xpu import DeviceFailedError
 
 
 @pytest.fixture
@@ -242,6 +245,36 @@ def test_tune_fails_with_the_last_error_when_no_backend_reactivates(torch_device
         strategy.tune(model, "test", model.graph_spec(batch_sizes=[1]), [((sample,), {})], torch_device, tmp_path)
 
     assert str(raised.value.__cause__) == "RuntimeError: Reactivate failed"
+
+
+def test_device_failure_in_the_correctness_check_stops_the_tune(torch_device, tmp_path):
+    strategy = HighestThroughputStrategy(backends=[DeviceFailsBackend(), SleepBackend(sleep_time=1e-2)])
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
+
+
+def test_device_failure_while_profiling_stops_the_tune(torch_device, tmp_path):
+    strategy = HighestThroughputStrategy(backends=[DeviceFailsBackend(), SleepBackend(sleep_time=1e-2)])
+    strategy.enable_correctness_check(False)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
+
+
+class ReactivateFailsOnTheDeviceBackend(ReactivateFailsBackend):
+    def _activate(self):
+        raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
+def test_device_failure_in_the_reactivation_stops_the_tune(torch_device, tmp_path):
+    strategy = HighestThroughputStrategy(
+        backends=[ReactivateFailsOnTheDeviceBackend(sleep_time=1e-5), SleepBackend(sleep_time=1e-2)]
+    )
+    strategy.enable_correctness_check(False)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
 
 class TolerantOffsetBackend(OffsetBackend):

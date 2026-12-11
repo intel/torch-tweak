@@ -11,7 +11,15 @@ import pytest
 import torch
 
 from torch_tweak.torch.utils import xpu
-from torch_tweak.torch.utils.xpu import assert_is_available, auto_device, is_available, synchronize
+from torch_tweak.torch.utils.xpu import (
+    DeviceFailedError,
+    assert_is_available,
+    auto_device,
+    is_available,
+    raise_if_device_failed,
+    stop_on_device_failure,
+    synchronize,
+)
 
 requires_xpu = pytest.mark.skipif(not is_available(), reason="XPU is not available")
 
@@ -107,3 +115,96 @@ def test_auto_device_is_cpu_without_an_intel_gpu_or_an_xpu_build(mocker, tmp_pat
     mocker.patch.object(xpu, "DRM_DIR", tmp_path)
 
     assert auto_device() == torch.device("cpu")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "level_zero backend failed with error: 39 (UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY)",
+        "level_zero backend failed with error: 40 (UR_RESULT_ERROR_OUT_OF_RESOURCES)",
+        "level_zero backend failed with error: 20 (UR_RESULT_ERROR_DEVICE_LOST)",
+    ],
+)
+def test_runtime_failure_is_a_device_failure(message):
+    with pytest.raises(DeviceFailedError, match=re.escape(message)):
+        raise_if_device_failed(RuntimeError(message))
+
+
+def test_runtime_failure_that_caused_another_error_is_a_device_failure():
+    wrapper = ValueError("Build failed")
+    wrapper.__cause__ = RuntimeError("level_zero backend failed with error: 39 (UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY)")
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        raise_if_device_failed(wrapper)
+
+
+def test_runtime_failure_handled_by_an_error_with_another_cause_is_a_device_failure():
+    try:
+        try:
+            raise RuntimeError("level_zero backend failed with error: 39 (UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY)")
+        except RuntimeError:
+            raise ValueError("Build failed") from LookupError("No kernel")
+    except ValueError as error:
+        wrapper = error
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        raise_if_device_failed(wrapper)
+
+
+def test_device_failure_that_caused_another_error_is_raised_with_its_message():
+    wrapper = ValueError("Build failed")
+    wrapper.__cause__ = DeviceFailedError("The XPU runtime failed")
+
+    with pytest.raises(DeviceFailedError) as raised:
+        raise_if_device_failed(wrapper)
+
+    assert str(raised.value) == "The XPU runtime failed"
+    assert raised.value.__cause__ is wrapper
+
+
+def test_stop_on_device_failure_raises_a_device_failure():
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_DEVICE_LOST"), stop_on_device_failure():
+        raise RuntimeError("level_zero backend failed with error: 20 (UR_RESULT_ERROR_DEVICE_LOST)")
+
+
+def test_stop_on_device_failure_passes_other_errors_unchanged():
+    error = RuntimeError("Infer failed")
+
+    with pytest.raises(RuntimeError) as raised, stop_on_device_failure():
+        raise error
+
+    assert raised.value is error
+
+
+class UnprintableError(Exception):
+    def __str__(self):
+        raise ValueError("Cannot print")
+
+
+def test_stop_on_device_failure_passes_an_error_that_cannot_be_printed_unchanged():
+    error = UnprintableError()
+
+    with pytest.raises(UnprintableError) as raised, stop_on_device_failure():
+        raise error
+
+    assert raised.value is error
+
+
+def test_device_failure_is_raised_again_as_it_is():
+    error = DeviceFailedError("The XPU runtime failed")
+
+    with pytest.raises(DeviceFailedError) as raised:
+        raise_if_device_failed(error)
+
+    assert raised.value is error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("Infer failed"),
+        torch.OutOfMemoryError("XPU out of memory. Tried to allocate 512.00 MiB."),
+    ],
+)
+def test_other_errors_are_not_device_failures(error):
+    assert raise_if_device_failed(error) is None

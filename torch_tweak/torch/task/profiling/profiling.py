@@ -23,7 +23,7 @@ from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.task.profiling.config import ProfilingConfig
 from torch_tweak.torch.task.profiling.events import ProfilingResultEvent, get_inference_events
 from torch_tweak.torch.task.profiling.metrics import get_throughput
-from torch_tweak.torch.utils.xpu import synchronize
+from torch_tweak.torch.utils.xpu import raise_if_device_failed, synchronize
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +147,7 @@ def _profile(
         )
 
     except Exception as e:
+        raise_if_device_failed(e)
         # A larger batch size failing ends the search. The sizes measured before it stand.
         status = ProfilingResult.Status.SUCCESS if throughput_per_batch_size else ProfilingResult.Status.FAILURE
         return ProfilingResult(status=status, error=e, throughput_per_batch_size=throughput_per_batch_size)
@@ -183,6 +184,7 @@ def _run_profiling_batch_size(
             if measurement_stop_strategy.update_and_should_stop(get_inference_events(new_entries)):
                 break
     except torch.OutOfMemoryError as error:
+        raise_if_device_failed(error)
         # `str(error)` here and below, because a record whose args hold `error` keeps its frames alive.
         logger.warning(
             "Out of memory error while profiling %s with backend %s and batch size %d: %s",

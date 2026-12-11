@@ -40,6 +40,7 @@ from torch_tweak.torch.tune_strategy.tune_strategy import TuneStrategy
 from torch_tweak.torch.utils.compile import RecompileLimitError
 from torch_tweak.torch.utils.memory import keep_process_state
 from torch_tweak.torch.utils.module import get_module_device, tensor_digest, weights_fingerprint
+from torch_tweak.torch.utils.xpu import is_device_failure, raise_if_device_failed, stop_on_device_failure
 from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
 logger = getLogger(__name__)
@@ -193,6 +194,9 @@ class OnlineTunedModule:
     the module output. The error is logged, and later calls with that shape run `module` without a backend.
     So do calls whose inputs cannot be copied, and calls with a non-tensor input that cannot be hashed.
     Any other error from tuning reaches the caller, and the next call with that shape tunes again.
+    A failure of the XPU runtime reaches the caller as `DeviceFailedError` instead of running `module`,
+    since the next work on the device can hang the process. When copying the inputs, tuning, or activating fails that
+    way, later calls with that shape run `module` without a backend.
 
     Not thread safe: call it from one thread at a time.
     """
@@ -244,7 +248,7 @@ class OnlineTunedModule:
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         """Runs the backend tuned for these shapes. New shapes run `module` and, outside `untuned`, are then tuned."""
-        with keep_process_state():
+        with keep_process_state(), stop_on_device_failure():
             return self._call(args, kwargs)
 
     @contextmanager
@@ -272,11 +276,15 @@ class OnlineTunedModule:
         The next call that tunes or restores a shape creates a new private directory.
         An error from deactivating the active backend or from removing the directory is logged and not raised,
         so a caller can reset while it handles another exception. The tuned shapes are dropped either way.
+        A failure of the XPU runtime while deactivating raises `DeviceFailedError`, and the directory is left to the
+        finalizer. After any `DeviceFailedError`, the next work on the device can hang, including this reset.
+        Start a new process instead.
         """
         try:
             with keep_process_state():
                 self._deactivate_active()
-        except Exception:
+        except Exception as error:
+            raise_if_device_failed(error)
             logger.warning("Deactivating the backend failed for %s", self._name, exc_info=True)
         finally:
             self._active = None
@@ -295,6 +303,7 @@ class OnlineTunedModule:
             key = _shapes_key(inputs)
             backend = self._backends.get(key)
         except TypeError as error:
+            raise_if_device_failed(error)
             error_kind = (type(error), str(error))
             if error_kind not in self._warned_unkeyed:
                 logger.warning(
@@ -309,17 +318,22 @@ class OnlineTunedModule:
                 self._deactivate_active()
                 try:
                     backend.activate()
-                except Exception:
+                except Exception as error:
                     del self._backends[key]
+                    self._raise_if_device_failed(key, error)
                     self._mark_failed(key, "Activating the backend")
                     return self._module(*args, **kwargs)
                 self._active = backend
             return backend.infer(*args, **kwargs)
         if self._untuned_depth or key in self._failed:
             return self._module(*args, **kwargs)
+        return self._run_and_tune(key, inputs, args, kwargs)
+
+    def _run_and_tune(self, key: Hashable, inputs: SampleMetadata, args: tuple, kwargs: dict) -> Any:
         try:
             sample = deepcopy((args, kwargs))
-        except Exception:
+        except Exception as error:
+            self._raise_if_device_failed(key, error)
             self._mark_failed(key, "Copying the inputs")
             return self._module(*args, **kwargs)
         output = self._module(*args, **kwargs)
@@ -331,11 +345,19 @@ class OnlineTunedModule:
         )
         try:
             backend = self._restore_or_tune(key, graph_spec, sample, output)
-        except NoCorrectBackendError:
+        except Exception as error:
+            self._raise_if_device_failed(key, error)
+            if not isinstance(error, NoCorrectBackendError):
+                raise
             self._mark_failed(key, "Every backend")
         else:
             self._active = self._backends[key] = backend
         return output
+
+    def _raise_if_device_failed(self, key: Hashable, error: Exception) -> None:
+        if is_device_failure(error):
+            self._failed.add(key)
+            raise_if_device_failed(error)
 
     def _mark_failed(self, key: Hashable, step: str) -> None:
         logger.warning(
@@ -395,7 +417,8 @@ class OnlineTunedModule:
         if self._weights_key is None:
             try:
                 self._weights_key = _weights_key(self._module)
-            except Exception:
+            except Exception as error:
+                raise_if_device_failed(error)
                 logger.warning("Cannot fingerprint %s. Its selections are not published.", self._name, exc_info=True)
                 self._weights_key = ""
         if not self._weights_key:
@@ -403,7 +426,8 @@ class OnlineTunedModule:
         # `forward` can write settings on the first call of each shape, such as a scale it calibrates.
         try:
             settings = _settings(self._module)
-        except Exception:
+        except Exception as error:
+            raise_if_device_failed(error)
             logger.warning(
                 "Cannot fingerprint the settings of %s for this shape. It is not published.", self._name, exc_info=True
             )
@@ -438,6 +462,7 @@ class OnlineTunedModule:
             shutil.copytree(published / backend_key, backend_dir, copy_function=_link_or_copy)
             backend.build(self._module, graph_spec, [sample], self._device, backend_dir)
         except Exception as error:
+            raise_if_device_failed(error)
             logger.warning("Restoring %s from %s failed, tuning again", backend.describe(), published, exc_info=True)
             shutil.rmtree(backend_dir, ignore_errors=True)
             # The limit counts the compilations of this process, so the published files still serve other processes.
@@ -448,6 +473,7 @@ class OnlineTunedModule:
         try:
             self._strategy.check_correctness(backend, self._name, graph_spec, [sample], [output])
         except Exception as error:
+            raise_if_device_failed(error)
             if not isinstance(error, CorrectnessMismatchError) or not self._differs_between_calls(sample, output):
                 logger.warning(
                     "%s restored from %s does not match the module, tuning again",

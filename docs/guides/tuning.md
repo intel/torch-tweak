@@ -260,6 +260,11 @@ Each new non-tensor value tunes apart, so pass a value that changes on every cal
 The backends run under `torch.no_grad`, so use `OnlineTunedModule` for inference.
 The module stays on its device and keeps its `forward`.
 All its parameters and buffers must already be on the device.
+
+A failure of the XPU runtime, such as `UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY`, raises `DeviceFailedError` from the call.
+The next work on that device can hang, so a server restarts the worker instead of serving the next request.
+An ordinary `torch.OutOfMemoryError` from the allocator is not such a failure.
+
 Call `reset()` after the owner changes the weights in any way: moves them, replaces them, or patches their values in place. A backend serves the weights it was built on.
 Call it also after the owner changes an attribute that `forward` reads, such as a scale or a mode.
 

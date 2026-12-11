@@ -24,7 +24,13 @@ from torch_tweak.torch.module.tensor_spec import InfoLevel
 from torch_tweak.torch.module.tunable_module import ModuleState, TunableModule
 from torch_tweak.torch.module_registry import MODULE_REGISTRY
 from torch_tweak.torch.utils.device import get_device
-from torch_tweak.torch.utils.xpu import assert_is_available, auto_device, synchronize
+from torch_tweak.torch.utils.xpu import (
+    assert_is_available,
+    auto_device,
+    raise_if_device_failed,
+    stop_on_device_failure,
+    synchronize,
+)
 from torch_tweak.utils.logging import libraries_logging, setup_logging
 from torch_tweak.utils.timer import Timer
 from torch_tweak.utils.trace import annotate
@@ -77,6 +83,7 @@ def tune(
         disable_external_logging: If True, libraries logging will be suppressed.
         clear_cache: If True, the cache will be cleared before tuning.
         ignore_failing_modules: If True, failing modules will be ignored and tuning will continue.
+            A failure of the XPU runtime still raises `DeviceFailedError`, since the next work on the device can hang.
 
     Note:
         Max batch size is limited by specified batch_size.
@@ -86,7 +93,7 @@ def tune(
     if clear_cache:
         remove_cache_dir()
 
-    with libraries_logging(disable_external_logging):
+    with libraries_logging(disable_external_logging), stop_on_device_failure():
         record_and_tune_registered_modules(
             func,
             samples_generator(dataset, validate_and_normalize_batch_sizes(batch_sizes), max_num_batches_per_batch_size),
@@ -124,7 +131,8 @@ def record_and_tune_registered_modules(
         logger.info("🎯 Tuning module: `%s` (all graphs)", module.name)
         try:
             module.tune(device=device, dry_run=dry_run, offload=offload)
-        except Exception:
+        except Exception as error:
+            raise_if_device_failed(error)
             # If ignore_failing_modules is False, we will raise the error and stop tuning.
             if not ignore_failing_modules:
                 raise
@@ -196,11 +204,14 @@ def load(
         disable_external_logging: If True, libraries logging will be suppressed.
 
     If storage is not provided, a default storage will be used. Check save function for more details.
+
+    Raises:
+        DeviceFailedError: When the XPU runtime fails. The next work on the device can hang the process.
     """
     # Setup logging
     setup_logging(format_string=LOG_FORMAT)
 
-    with libraries_logging(disable_external_logging):
+    with libraries_logging(disable_external_logging), stop_on_device_failure():
         checkpoint = TorchCheckpoint(storage or LocalTorchStorage())
 
         # Measure loading time

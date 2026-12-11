@@ -20,9 +20,23 @@ import pytest
 import torch
 import torch._dynamo.testing
 
-from tests.toy_backends import BuildFailsBackend, OffloadingBackend, OffsetBackend, SleepBackend
+from tests.toy_backends import (
+    LEVEL_ZERO_OUT_OF_DEVICE_MEMORY,
+    BuildFailsBackend,
+    DeviceFailsBackend,
+    OffloadingBackend,
+    OffsetBackend,
+    SleepBackend,
+)
 from tests.utilities.helpers import requires_leo, requires_xpu
-from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
+from torch_tweak.torch import (
+    DeviceFailedError,
+    FirstWinsStrategy,
+    HighestThroughputStrategy,
+    NoCorrectBackendError,
+    OneBackendStrategy,
+    OnlineTunedModule,
+)
 from torch_tweak.torch.backend import TorchInductorBackend
 from torch_tweak.torch.backend.openvino import (
     OpenVINOBackend,
@@ -988,6 +1002,161 @@ def test_failed_activation_returns_the_module_output():
     torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
 
 
+def test_device_failure_in_tuning_reaches_the_caller():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(backends=[DeviceFailsBackend()]))
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[1.0, 3.0]]))
+
+
+def test_shape_whose_tuning_failed_on_the_device_runs_the_module():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(backends=[DeviceFailsBackend()]))
+    with pytest.raises(DeviceFailedError):
+        online(torch.tensor([[1.0, 3.0]]))
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
+class HashFailsOnTheDevice:
+    def __hash__(self):
+        raise TypeError("Cannot hash") from RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
+def test_device_failure_while_keying_the_inputs_reaches_the_caller():
+    online = OnlineTunedModule(WithOption(), "option", strategy=sleep_strategy(), device=torch.device("cpu"))
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([1.0, 3.0]), option=HashFailsOnTheDevice())
+
+
+def out_of_device_memory(*args, **kwargs):
+    raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
+@pytest.mark.parametrize("fingerprint", ["_weights_key", "_settings"])
+def test_device_failure_while_fingerprinting_reaches_the_caller(monkeypatch, fingerprint):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    monkeypatch.setattr(online_tuned_module, fingerprint, out_of_device_memory)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[1.0, 3.0]]))
+
+    assert online.backends == {}
+
+
+class FailsOnTheDeviceFromTheSecondCall(torch.nn.Linear):
+    calls = 0
+
+    def forward(self, x):
+        self.calls += 1
+        if self.calls > 1:
+            raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+        return super().forward(x)
+
+
+def test_device_failure_in_the_reference_outputs_reaches_the_caller():
+    strategy = sleep_strategy()
+    strategy.enable_correctness_check(True)
+    online = OnlineTunedModule(FailsOnTheDeviceFromTheSecondCall(2, 2, bias=False), "fails", strategy=strategy)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[1.0, 3.0]]))
+
+
+class FailsOnTheDeviceOnceSet(torch.nn.Linear):
+    fails = False
+
+    def forward(self, x):
+        if self.fails:
+            raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+        return super().forward(x)
+
+
+def test_device_failure_in_the_module_reaches_the_caller():
+    module = FailsOnTheDeviceOnceSet(2, 2, bias=False)
+    online = OnlineTunedModule(module, "fails", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    module.fails = True
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+
+def test_device_failure_in_a_tuned_backend_reaches_the_caller():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    (backend,) = online.backends.values()
+    backend.infer = out_of_device_memory
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[4.0, 5.0]]))
+
+
+class TuneRaisesNoCorrectBackendStrategy(HighestThroughputStrategy):
+    def tune(self, module, name, graph_spec, data, device, cache_dir):
+        raise NoCorrectBackendError("No backend") from RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
+def test_device_failure_behind_no_correct_backend_reaches_the_caller():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=TuneRaisesNoCorrectBackendStrategy())
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[1.0, 3.0]]))
+
+
+def test_device_failure_while_copying_the_inputs_reaches_the_caller(monkeypatch):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    monkeypatch.setattr(online_tuned_module, "deepcopy", out_of_device_memory)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[1.0, 3.0]]))
+
+
+def test_shape_whose_inputs_failed_to_copy_on_the_device_runs_the_module(monkeypatch):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    monkeypatch.setattr(online_tuned_module, "deepcopy", out_of_device_memory)
+    with pytest.raises(DeviceFailedError):
+        online(torch.tensor([[1.0, 3.0]]))
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
+class ActivationFailsOnTheDeviceBackend(ActivationFailsBackend):
+    def _activate(self):
+        if self.fails:
+            raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
+def test_device_failure_in_the_activation_reaches_the_caller():
+    strategy = sleep_strategy(backends=[ActivationFailsOnTheDeviceBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    first, _ = online.backends.values()
+    first.fails = True
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[4.0, 5.0]]))
+
+
+def test_shape_whose_activation_failed_on_the_device_runs_the_module(monkeypatch):
+    strategy = sleep_strategy(backends=[ActivationFailsOnTheDeviceBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+    monkeypatch.setattr(ActivationFailsOnTheDeviceBackend, "fails", True)
+    with pytest.raises(DeviceFailedError):
+        online(torch.tensor([[4.0, 5.0]]))
+
+    actual = online(torch.tensor([[2.0, 1.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[4.0, 2.0]]))
+
+
 def test_backend_that_fails_to_activate_is_dropped():
     strategy = sleep_strategy(backends=[ActivationFailsBackend()])
     online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
@@ -1342,6 +1511,16 @@ def test_call_after_reset_with_a_failed_deactivation_restores_the_selection():
     assert [type(backend) for backend in online.backends.values()] == [DeactivationFailsBackend]
 
 
+def test_device_failure_while_resetting_reaches_the_caller():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    (backend,) = online.backends.values()
+    backend.deactivate = out_of_device_memory
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online.reset()
+
+
 def test_reset_in_an_exception_handler_keeps_the_handled_exception():
     online = tuned_with_failing_deactivation()
 
@@ -1619,6 +1798,63 @@ def test_published_selection_that_fails_to_restore_is_removed(tmp_path):
     OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
 
     assert list((tmp_path / "doubling").glob("*/*/selected_backend.txt")) == []
+
+
+class RestoreFailsOnTheDeviceBackend(SleepBackend):
+    """Restores what a `SleepBackend` published and fails its build on the device."""
+
+    def key(self) -> str:
+        return "SleepBackend"
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
+def test_device_failure_in_a_restore_reaches_the_caller():
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy(backends=[RestoreFailsOnTheDeviceBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[1.0, 3.0]]))
+
+
+def test_device_failure_in_a_restore_keeps_the_published_selection(tmp_path):
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = sleep_strategy(backends=[RestoreFailsOnTheDeviceBackend()])
+    with pytest.raises(DeviceFailedError):
+        OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    published = list((tmp_path / "doubling").glob("*/*/selected_backend.txt"))
+
+    assert len(published) == 1
+
+
+class RestoredInferFailsOnTheDeviceBackend(DeviceFailsBackend):
+    """Restores what a `SleepBackend` published and fails every inference on the device."""
+
+    def key(self) -> str:
+        return "SleepBackend"
+
+
+def test_device_failure_in_the_check_of_a_restore_reaches_the_caller():
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = CountingStrategy(backends=[RestoredInferFailsOnTheDeviceBackend()])
+    strategy.enable_find_max_batch_size(False)
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        online(torch.tensor([[1.0, 3.0]]))
+
+
+def test_device_failure_in_the_check_of_a_restore_does_not_tune():
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = CountingStrategy(backends=[RestoredInferFailsOnTheDeviceBackend()])
+    strategy.enable_find_max_batch_size(False)
+    with pytest.raises(DeviceFailedError):
+        OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
 
 
 def test_published_selection_past_the_recompile_limit_of_this_process_is_kept(tmp_path):
