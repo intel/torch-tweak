@@ -2890,7 +2890,7 @@ NOTE: This file has been modified by Intel Corporation.
 <ul>
 <li><strong>OneBackendStrategy</strong>: Uses a single specified backend</li>
 <li><strong>FirstWinsStrategy</strong>: Tries backends in order, uses the first that succeeds</li>
-<li><strong>HighestThroughputStrategy</strong>: Profiles all backends, selects the fastest</li>
+<li><strong>HighestThroughputStrategy</strong>: Profiles all backends, selects the fastest. Another backend beats Torch Eager only when it is at least <code>min_speedup</code> (default 1.01) times faster</li>
 </ul>
 <h2 id="default-strategy">Default Strategy</h2>
 <p>A module without a strategy is tuned with <code>tt.default_strategy(device)</code>.
@@ -3085,7 +3085,8 @@ Without a strategy, tuning on any other device raises <code>ValueError</code>.</
 <li>Runs warmup iterations</li>
 <li>Measures throughput over N iterations</li>
 <li>Records performance metrics</li>
-<li>Selects backend with highest throughput</li>
+<li>Selects the backend with the highest throughput.
+   When <code>TorchEagerBackend</code> is profiled, another backend wins only at <code>min_speedup</code> times the throughput of eager (default 1.01).</li>
 <li>Returns best performing backend</li>
 </ol>
 <h3 id="when-to-use_2">When to Use</h3>

@@ -3074,7 +3074,11 @@ NOTE: This file has been modified by Intel Corporation.
 <li>Profile throughput for each backend given <code>max_batch_size</code></li>
 <li>Return backend with the highest throughput</li>
 </ol>
-<p><strong>Use Case</strong>: When performance is critical and you want the absolute fastest backend.</p>
+<p>When <code>TorchEagerBackend</code> is among the profiled backends, another backend wins only at <code>min_speedup</code> times the throughput of eager (default 1.01).
+A backend that measures within noise of eager often costs memory, such as the pool of an XPU graph.
+A slower backend is tried only when every <code>TorchEagerBackend</code> fails to activate.
+Each throughput is the highest one the backend reached, at any batch size.</p>
+<p><strong>Use Case</strong>: When performance is critical and you want the fastest backend.</p>
 <h3 id="5-backend-building-and-validation">5. Backend Building and Validation</h3>
 <p>A backend represents a different technology for tuning a torch module, e.g., <code>OpenVINO</code>, <code>TorchInductor</code>, and it is used by a strategy. Before it is used, it acts as a blueprint, i.e., it is copied, and each copy is used to build, validate, and activate a particular tuned module. This is done so that it has no side-effects on different modules or graphs.</p>
 <p>Each backend is a small state machine that enforces safe usage:</p>
@@ -3207,60 +3211,61 @@ magnitude. The default is <code>0.0</code>, which keeps the tolerance of the out
 <a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>2026-02-04 13:32:38,343 - INFO -   strategy:
 <a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>2026-02-04 13:32:38,343 - INFO -     name: Highest Throughput Strategy
 <a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>2026-02-04 13:32:38,343 - INFO -     description: evaluate all backends, return backend with highest throughput
-<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>2026-02-04 13:32:38,343 - INFO -     backends:
-<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend()
-<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(use_dynamo=False)
-<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a>2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(performance_hint=THROUGHPUT)
-<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(use_dynamo=False,performance_hint=THROUGHPUT)
-<a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a>2026-02-04 13:32:38,343 - INFO -       TorchAOBackend(quantization_config=Int8WeightOnlyConfig())
-<a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a>2026-02-04 13:32:38,343 - INFO -       TorchInductorBackend(autocast_enabled=True,autocast_dtype=torch.float16)
-<a id="__codelineno-14-14" name="__codelineno-14-14" href="#__codelineno-14-14"></a>2026-02-04 13:32:38,343 - INFO -       TorchEagerBackend()
-<a id="__codelineno-14-15" name="__codelineno-14-15" href="#__codelineno-14-15"></a>2026-02-04 13:32:38,343 - INFO - ⏳ Executing strategy `HighestThroughputStrategy` on module `example-resnet50` (graph: 0)
-<a id="__codelineno-14-16" name="__codelineno-14-16" href="#__codelineno-14-16"></a>2026-02-04 13:32:38,343 - INFO - 🤖 backend: OpenVINOBackend()
-<a id="__codelineno-14-17" name="__codelineno-14-17" href="#__codelineno-14-17"></a>2026-02-04 13:32:38,343 - INFO -     🔄 in progress...please wait
-<a id="__codelineno-14-18" name="__codelineno-14-18" href="#__codelineno-14-18"></a>2026-02-04 13:32:58,024 - INFO -     ✅ backend built
-<a id="__codelineno-14-19" name="__codelineno-14-19" href="#__codelineno-14-19"></a>2026-02-04 13:32:58,030 - INFO -     ✅ backend validated
-<a id="__codelineno-14-20" name="__codelineno-14-20" href="#__codelineno-14-20"></a>2026-02-04 13:32:58,044 - INFO -     ✅ backend profiled - throughput: 10051.17 samples/s, batch size: 4
-<a id="__codelineno-14-21" name="__codelineno-14-21" href="#__codelineno-14-21"></a>2026-02-04 13:32:58,044 - INFO -     🎯 new best throughput for OpenVINOBackend() is 10051.17 samples/s, batch size: 4
-<a id="__codelineno-14-22" name="__codelineno-14-22" href="#__codelineno-14-22"></a>2026-02-04 13:32:58,044 - INFO -     ⏱️ completed in 19.70s
-<a id="__codelineno-14-23" name="__codelineno-14-23" href="#__codelineno-14-23"></a>2026-02-04 13:32:58,044 - INFO - 🤖 backend: OpenVINOBackend(use_dynamo=False)
-<a id="__codelineno-14-24" name="__codelineno-14-24" href="#__codelineno-14-24"></a>2026-02-04 13:32:58,044 - INFO -     🔄 in progress...please wait
-<a id="__codelineno-14-25" name="__codelineno-14-25" href="#__codelineno-14-25"></a>2026-02-04 13:33:14,828 - INFO -     ✅ backend built
-<a id="__codelineno-14-26" name="__codelineno-14-26" href="#__codelineno-14-26"></a>2026-02-04 13:33:14,829 - INFO -     ✅ backend validated
-<a id="__codelineno-14-27" name="__codelineno-14-27" href="#__codelineno-14-27"></a>2026-02-04 13:33:14,843 - INFO -     ✅ backend profiled - throughput: 10624.58 samples/s, batch size: 4
-<a id="__codelineno-14-28" name="__codelineno-14-28" href="#__codelineno-14-28"></a>2026-02-04 13:33:14,843 - INFO -     🎯 new best throughput for OpenVINOBackend(use_dynamo=False) is 10624.58 samples/s, batch size: 4
-<a id="__codelineno-14-29" name="__codelineno-14-29" href="#__codelineno-14-29"></a>2026-02-04 13:33:14,844 - INFO -     ⏱️ completed in 16.80s
-<a id="__codelineno-14-30" name="__codelineno-14-30" href="#__codelineno-14-30"></a>2026-02-04 13:33:14,845 - INFO - 🤖 backend: OpenVINOBackend(performance_hint=THROUGHPUT)
-<a id="__codelineno-14-31" name="__codelineno-14-31" href="#__codelineno-14-31"></a>2026-02-04 13:33:14,845 - INFO -     🔄 in progress...please wait
-<a id="__codelineno-14-32" name="__codelineno-14-32" href="#__codelineno-14-32"></a>2026-02-04 13:33:36,037 - INFO -     ✅ backend built
-<a id="__codelineno-14-33" name="__codelineno-14-33" href="#__codelineno-14-33"></a>2026-02-04 13:33:36,038 - INFO -     ✅ backend validated
-<a id="__codelineno-14-34" name="__codelineno-14-34" href="#__codelineno-14-34"></a>2026-02-04 13:33:36,054 - INFO -     ✅ backend profiled - throughput: 7812.03 samples/s, batch size: 4
-<a id="__codelineno-14-35" name="__codelineno-14-35" href="#__codelineno-14-35"></a>2026-02-04 13:33:36,054 - INFO -     ⏱️ completed in 21.21s
-<a id="__codelineno-14-36" name="__codelineno-14-36" href="#__codelineno-14-36"></a>2026-02-04 13:33:36,056 - INFO - 🤖 backend: OpenVINOBackend(use_dynamo=False,performance_hint=THROUGHPUT)
-<a id="__codelineno-14-37" name="__codelineno-14-37" href="#__codelineno-14-37"></a>2026-02-04 13:33:36,056 - INFO -     🔄 in progress...please wait
-<a id="__codelineno-14-38" name="__codelineno-14-38" href="#__codelineno-14-38"></a>2026-02-04 13:33:55,150 - INFO -     ✅ backend built
-<a id="__codelineno-14-39" name="__codelineno-14-39" href="#__codelineno-14-39"></a>2026-02-04 13:33:55,151 - INFO -     ✅ backend validated
-<a id="__codelineno-14-40" name="__codelineno-14-40" href="#__codelineno-14-40"></a>2026-02-04 13:33:55,167 - INFO -     ✅ backend profiled - throughput: 8096.70 samples/s, batch size: 4
-<a id="__codelineno-14-41" name="__codelineno-14-41" href="#__codelineno-14-41"></a>2026-02-04 13:33:55,167 - INFO -     ⏱️ completed in 19.11s
-<a id="__codelineno-14-42" name="__codelineno-14-42" href="#__codelineno-14-42"></a>2026-02-04 13:33:55,169 - INFO - 🤖 backend: TorchAOBackend(quantization_config=Int8WeightOnlyConfig())
-<a id="__codelineno-14-43" name="__codelineno-14-43" href="#__codelineno-14-43"></a>2026-02-04 13:33:55,169 - INFO -     🔄 in progress...please wait
-<a id="__codelineno-14-44" name="__codelineno-14-44" href="#__codelineno-14-44"></a>2026-02-04 13:34:04,296 - INFO -     ✅ backend built
-<a id="__codelineno-14-45" name="__codelineno-14-45" href="#__codelineno-14-45"></a>2026-02-04 13:34:04,305 - INFO -     ✅ backend validated
-<a id="__codelineno-14-46" name="__codelineno-14-46" href="#__codelineno-14-46"></a>2026-02-04 13:34:10,986 - INFO -     ✅ backend profiled - throughput: 23666.16 samples/s, batch size: 4
-<a id="__codelineno-14-47" name="__codelineno-14-47" href="#__codelineno-14-47"></a>2026-02-04 13:34:10,986 - INFO -     🎯 new best throughput for TorchAOBackend(quantization_config=Int8WeightOnlyConfig()) is 23666.16 samples/s, batch size: 4
-<a id="__codelineno-14-48" name="__codelineno-14-48" href="#__codelineno-14-48"></a>2026-02-04 13:34:10,995 - INFO -     ⏱️ completed in 15.83s
-<a id="__codelineno-14-49" name="__codelineno-14-49" href="#__codelineno-14-49"></a>2026-02-04 13:34:10,995 - INFO - 🤖 backend: TorchInductorBackend(autocast_enabled=True,autocast_dtype=torch.float16)
-<a id="__codelineno-14-50" name="__codelineno-14-50" href="#__codelineno-14-50"></a>2026-02-04 13:34:10,996 - INFO -     🔄 in progress...please wait
-<a id="__codelineno-14-51" name="__codelineno-14-51" href="#__codelineno-14-51"></a>2026-02-04 13:34:24,011 - INFO -     ✅ backend built
-<a id="__codelineno-14-52" name="__codelineno-14-52" href="#__codelineno-14-52"></a>2026-02-04 13:34:24,013 - INFO -     ✅ backend validated
-<a id="__codelineno-14-53" name="__codelineno-14-53" href="#__codelineno-14-53"></a>2026-02-04 13:34:32,533 - INFO -     ✅ backend profiled - throughput: 3637.62 samples/s, batch size: 4
-<a id="__codelineno-14-54" name="__codelineno-14-54" href="#__codelineno-14-54"></a>2026-02-04 13:34:32,533 - INFO -     ⏱️ completed in 21.54s
-<a id="__codelineno-14-55" name="__codelineno-14-55" href="#__codelineno-14-55"></a>2026-02-04 13:34:32,533 - INFO - 🤖 backend: TorchEagerBackend()
-<a id="__codelineno-14-56" name="__codelineno-14-56" href="#__codelineno-14-56"></a>2026-02-04 13:34:32,533 - INFO -     🔄 in progress...please wait
-<a id="__codelineno-14-57" name="__codelineno-14-57" href="#__codelineno-14-57"></a>2026-02-04 13:34:32,536 - INFO -     ✅ backend built
-<a id="__codelineno-14-58" name="__codelineno-14-58" href="#__codelineno-14-58"></a>2026-02-04 13:34:32,538 - INFO -     ✅ backend validated
-<a id="__codelineno-14-59" name="__codelineno-14-59" href="#__codelineno-14-59"></a>2026-02-04 13:34:32,580 - INFO -     ✅ backend profiled - throughput: 2974.79 samples/s, batch size: 4
-<a id="__codelineno-14-60" name="__codelineno-14-60" href="#__codelineno-14-60"></a>2026-02-04 13:34:32,580 - INFO -     ⏱️ completed in 47.56ms
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>2026-02-04 13:32:38,343 - INFO -     min speedup over eager: 1.01
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>2026-02-04 13:32:38,343 - INFO -     backends:
+<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend()
+<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a>2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(use_dynamo=False)
+<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(performance_hint=THROUGHPUT)
+<a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a>2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(use_dynamo=False,performance_hint=THROUGHPUT)
+<a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a>2026-02-04 13:32:38,343 - INFO -       TorchAOBackend(quantization_config=Int8WeightOnlyConfig())
+<a id="__codelineno-14-14" name="__codelineno-14-14" href="#__codelineno-14-14"></a>2026-02-04 13:32:38,343 - INFO -       TorchInductorBackend(autocast_enabled=True,autocast_dtype=torch.float16)
+<a id="__codelineno-14-15" name="__codelineno-14-15" href="#__codelineno-14-15"></a>2026-02-04 13:32:38,343 - INFO -       TorchEagerBackend()
+<a id="__codelineno-14-16" name="__codelineno-14-16" href="#__codelineno-14-16"></a>2026-02-04 13:32:38,343 - INFO - ⏳ Executing strategy `HighestThroughputStrategy` on module `example-resnet50` (graph: 0)
+<a id="__codelineno-14-17" name="__codelineno-14-17" href="#__codelineno-14-17"></a>2026-02-04 13:32:38,343 - INFO - 🤖 backend: OpenVINOBackend()
+<a id="__codelineno-14-18" name="__codelineno-14-18" href="#__codelineno-14-18"></a>2026-02-04 13:32:38,343 - INFO -     🔄 in progress...please wait
+<a id="__codelineno-14-19" name="__codelineno-14-19" href="#__codelineno-14-19"></a>2026-02-04 13:32:58,024 - INFO -     ✅ backend built
+<a id="__codelineno-14-20" name="__codelineno-14-20" href="#__codelineno-14-20"></a>2026-02-04 13:32:58,030 - INFO -     ✅ backend validated
+<a id="__codelineno-14-21" name="__codelineno-14-21" href="#__codelineno-14-21"></a>2026-02-04 13:32:58,044 - INFO -     ✅ backend profiled - throughput: 10051.17 samples/s, batch size: 4
+<a id="__codelineno-14-22" name="__codelineno-14-22" href="#__codelineno-14-22"></a>2026-02-04 13:32:58,044 - INFO -     🎯 new best throughput for OpenVINOBackend() is 10051.17 samples/s, batch size: 4
+<a id="__codelineno-14-23" name="__codelineno-14-23" href="#__codelineno-14-23"></a>2026-02-04 13:32:58,044 - INFO -     ⏱️ completed in 19.70s
+<a id="__codelineno-14-24" name="__codelineno-14-24" href="#__codelineno-14-24"></a>2026-02-04 13:32:58,044 - INFO - 🤖 backend: OpenVINOBackend(use_dynamo=False)
+<a id="__codelineno-14-25" name="__codelineno-14-25" href="#__codelineno-14-25"></a>2026-02-04 13:32:58,044 - INFO -     🔄 in progress...please wait
+<a id="__codelineno-14-26" name="__codelineno-14-26" href="#__codelineno-14-26"></a>2026-02-04 13:33:14,828 - INFO -     ✅ backend built
+<a id="__codelineno-14-27" name="__codelineno-14-27" href="#__codelineno-14-27"></a>2026-02-04 13:33:14,829 - INFO -     ✅ backend validated
+<a id="__codelineno-14-28" name="__codelineno-14-28" href="#__codelineno-14-28"></a>2026-02-04 13:33:14,843 - INFO -     ✅ backend profiled - throughput: 10624.58 samples/s, batch size: 4
+<a id="__codelineno-14-29" name="__codelineno-14-29" href="#__codelineno-14-29"></a>2026-02-04 13:33:14,843 - INFO -     🎯 new best throughput for OpenVINOBackend(use_dynamo=False) is 10624.58 samples/s, batch size: 4
+<a id="__codelineno-14-30" name="__codelineno-14-30" href="#__codelineno-14-30"></a>2026-02-04 13:33:14,844 - INFO -     ⏱️ completed in 16.80s
+<a id="__codelineno-14-31" name="__codelineno-14-31" href="#__codelineno-14-31"></a>2026-02-04 13:33:14,845 - INFO - 🤖 backend: OpenVINOBackend(performance_hint=THROUGHPUT)
+<a id="__codelineno-14-32" name="__codelineno-14-32" href="#__codelineno-14-32"></a>2026-02-04 13:33:14,845 - INFO -     🔄 in progress...please wait
+<a id="__codelineno-14-33" name="__codelineno-14-33" href="#__codelineno-14-33"></a>2026-02-04 13:33:36,037 - INFO -     ✅ backend built
+<a id="__codelineno-14-34" name="__codelineno-14-34" href="#__codelineno-14-34"></a>2026-02-04 13:33:36,038 - INFO -     ✅ backend validated
+<a id="__codelineno-14-35" name="__codelineno-14-35" href="#__codelineno-14-35"></a>2026-02-04 13:33:36,054 - INFO -     ✅ backend profiled - throughput: 7812.03 samples/s, batch size: 4
+<a id="__codelineno-14-36" name="__codelineno-14-36" href="#__codelineno-14-36"></a>2026-02-04 13:33:36,054 - INFO -     ⏱️ completed in 21.21s
+<a id="__codelineno-14-37" name="__codelineno-14-37" href="#__codelineno-14-37"></a>2026-02-04 13:33:36,056 - INFO - 🤖 backend: OpenVINOBackend(use_dynamo=False,performance_hint=THROUGHPUT)
+<a id="__codelineno-14-38" name="__codelineno-14-38" href="#__codelineno-14-38"></a>2026-02-04 13:33:36,056 - INFO -     🔄 in progress...please wait
+<a id="__codelineno-14-39" name="__codelineno-14-39" href="#__codelineno-14-39"></a>2026-02-04 13:33:55,150 - INFO -     ✅ backend built
+<a id="__codelineno-14-40" name="__codelineno-14-40" href="#__codelineno-14-40"></a>2026-02-04 13:33:55,151 - INFO -     ✅ backend validated
+<a id="__codelineno-14-41" name="__codelineno-14-41" href="#__codelineno-14-41"></a>2026-02-04 13:33:55,167 - INFO -     ✅ backend profiled - throughput: 8096.70 samples/s, batch size: 4
+<a id="__codelineno-14-42" name="__codelineno-14-42" href="#__codelineno-14-42"></a>2026-02-04 13:33:55,167 - INFO -     ⏱️ completed in 19.11s
+<a id="__codelineno-14-43" name="__codelineno-14-43" href="#__codelineno-14-43"></a>2026-02-04 13:33:55,169 - INFO - 🤖 backend: TorchAOBackend(quantization_config=Int8WeightOnlyConfig())
+<a id="__codelineno-14-44" name="__codelineno-14-44" href="#__codelineno-14-44"></a>2026-02-04 13:33:55,169 - INFO -     🔄 in progress...please wait
+<a id="__codelineno-14-45" name="__codelineno-14-45" href="#__codelineno-14-45"></a>2026-02-04 13:34:04,296 - INFO -     ✅ backend built
+<a id="__codelineno-14-46" name="__codelineno-14-46" href="#__codelineno-14-46"></a>2026-02-04 13:34:04,305 - INFO -     ✅ backend validated
+<a id="__codelineno-14-47" name="__codelineno-14-47" href="#__codelineno-14-47"></a>2026-02-04 13:34:10,986 - INFO -     ✅ backend profiled - throughput: 23666.16 samples/s, batch size: 4
+<a id="__codelineno-14-48" name="__codelineno-14-48" href="#__codelineno-14-48"></a>2026-02-04 13:34:10,986 - INFO -     🎯 new best throughput for TorchAOBackend(quantization_config=Int8WeightOnlyConfig()) is 23666.16 samples/s, batch size: 4
+<a id="__codelineno-14-49" name="__codelineno-14-49" href="#__codelineno-14-49"></a>2026-02-04 13:34:10,995 - INFO -     ⏱️ completed in 15.83s
+<a id="__codelineno-14-50" name="__codelineno-14-50" href="#__codelineno-14-50"></a>2026-02-04 13:34:10,995 - INFO - 🤖 backend: TorchInductorBackend(autocast_enabled=True,autocast_dtype=torch.float16)
+<a id="__codelineno-14-51" name="__codelineno-14-51" href="#__codelineno-14-51"></a>2026-02-04 13:34:10,996 - INFO -     🔄 in progress...please wait
+<a id="__codelineno-14-52" name="__codelineno-14-52" href="#__codelineno-14-52"></a>2026-02-04 13:34:24,011 - INFO -     ✅ backend built
+<a id="__codelineno-14-53" name="__codelineno-14-53" href="#__codelineno-14-53"></a>2026-02-04 13:34:24,013 - INFO -     ✅ backend validated
+<a id="__codelineno-14-54" name="__codelineno-14-54" href="#__codelineno-14-54"></a>2026-02-04 13:34:32,533 - INFO -     ✅ backend profiled - throughput: 3637.62 samples/s, batch size: 4
+<a id="__codelineno-14-55" name="__codelineno-14-55" href="#__codelineno-14-55"></a>2026-02-04 13:34:32,533 - INFO -     ⏱️ completed in 21.54s
+<a id="__codelineno-14-56" name="__codelineno-14-56" href="#__codelineno-14-56"></a>2026-02-04 13:34:32,533 - INFO - 🤖 backend: TorchEagerBackend()
+<a id="__codelineno-14-57" name="__codelineno-14-57" href="#__codelineno-14-57"></a>2026-02-04 13:34:32,533 - INFO -     🔄 in progress...please wait
+<a id="__codelineno-14-58" name="__codelineno-14-58" href="#__codelineno-14-58"></a>2026-02-04 13:34:32,536 - INFO -     ✅ backend built
+<a id="__codelineno-14-59" name="__codelineno-14-59" href="#__codelineno-14-59"></a>2026-02-04 13:34:32,538 - INFO -     ✅ backend validated
+<a id="__codelineno-14-60" name="__codelineno-14-60" href="#__codelineno-14-60"></a>2026-02-04 13:34:32,580 - INFO -     ✅ backend profiled - throughput: 2974.79 samples/s, batch size: 4
+<a id="__codelineno-14-61" name="__codelineno-14-61" href="#__codelineno-14-61"></a>2026-02-04 13:34:32,580 - INFO -     ⏱️ completed in 47.56ms
 </code></pre></div>
 <p>Finally the winning backend is presented:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>2026-02-04 13:34:32,580 - INFO - 🎯 Strategy HighestThroughputStrategy execution finished:
