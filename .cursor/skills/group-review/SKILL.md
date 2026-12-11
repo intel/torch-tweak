@@ -43,12 +43,18 @@ The user may name other models or another number of reviewers. Their choice wins
    - Agree: fix it, and add a test that fails without the fix. Revert the fix once to see the test fail.
    - Disagree: write the reason. Evidence beats argument: a reproduction, the line that already handles it, or the same behavior on `main`.
    - Out of scope: behavior that `main` already has belongs in its own pull request. Say which.
+   - Synthetic: a case that no real model, caller, or test in the repository has.
+     Weigh the lines its fix adds against the harm. Prefer a line under Limits.
 3. **Self-review.** Read the whole diff with `python-review`. Fix. Read it again. Stop when a pass finds nothing new.
 4. **Test.** Run the targeted tests, then the full unit suite once per round. Run the docs build when docs changed.
 5. **Ask.** Send every reviewer the decisions and ask for a review of the whole change, not only the delta.
 6. **Repeat** from step 1.
 
 Stop when, in one round, every reviewer reports no new finding and the main agent's self-review finds nothing.
+
+When two rounds in a row find only synthetic cases, stop the rounds and ask the user.
+Findings that keep coming for one design say that the design is correct only when it is complete.
+Offer a simpler design, such as a check of the result, next to listing the cases under Limits.
 
 Start the reviewers once, in the first round.
 In every later round, resume the same reviewers so they keep their context.
