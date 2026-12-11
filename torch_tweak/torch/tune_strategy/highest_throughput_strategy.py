@@ -82,7 +82,8 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
     """Searches and selects the backend with the highest throughput.
 
     When `TorchEagerBackend` is among the profiled backends, another backend ranks above it only at `min_speedup` times
-    the throughput of the fastest `TorchEagerBackend`. A slower backend is tried only when eager fails to activate.
+    the throughput of the fastest `TorchEagerBackend`.
+    A slower backend is tried only when every `TorchEagerBackend` fails to activate.
     """
 
     def __init__(
@@ -235,29 +236,29 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
         return best.backend
 
     def _rank(self, profiled: list[_ProfiledBackend]) -> None:
-        """Sorts `profiled` fastest first, and the backends below `min_speedup` times the fastest eager last."""
-        eager = max(
-            (entry for entry in profiled if isinstance(entry.backend, TorchEagerBackend)),
-            key=attrgetter("throughput"),
-            default=None,
+        """Sorts `profiled` fastest first. Backends below `min_speedup` times the fastest eager go after every eager."""
+        eager_throughput = max(
+            (entry.throughput for entry in profiled if isinstance(entry.backend, TorchEagerBackend)), default=None
         )
-        if eager is None:
+        if eager_throughput is None:
             log("ℹ️ No TorchEagerBackend was profiled, min speedup not applied", sink=self._sink)
             profiled.sort(key=attrgetter("throughput"), reverse=True)
             return
-        required = eager.throughput * self._min_speedup
+        required = eager_throughput * self._min_speedup
+
+        def preferred(entry: _ProfiledBackend) -> bool:
+            return isinstance(entry.backend, TorchEagerBackend) or entry.throughput >= required
+
         for entry in profiled:
-            if entry is not eager and entry.throughput < required:
+            if not preferred(entry):
                 log(
                     "ℹ️ %s is %.4fx eager, below %.4fx",
                     entry.backend.describe(),
-                    entry.throughput / eager.throughput,
+                    entry.throughput / eager_throughput,
                     self._min_speedup,
                     sink=self._sink,
                 )
-        profiled.sort(
-            key=lambda entry: (entry is eager or entry.throughput >= required, entry.throughput), reverse=True
-        )
+        profiled.sort(key=lambda entry: (preferred(entry), entry.throughput), reverse=True)
 
     def _activate_first(
         self, module: nn.Module, device: torch.device, profiled: list[_ProfiledBackend]

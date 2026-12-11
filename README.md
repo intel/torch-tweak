@@ -94,7 +94,7 @@ from torch_tweak.torch.backend import (
 from torch_tweak.torch.tune_strategy import HighestThroughputStrategy
 
 # The strategy measures every backend and keeps the fastest.
-# Another backend beats TorchEagerBackend only when at least 1% faster.
+# Another backend beats TorchEagerBackend only when it is at least 1% faster.
 strategy = HighestThroughputStrategy(
     backends=[
         TorchAOBackend(),

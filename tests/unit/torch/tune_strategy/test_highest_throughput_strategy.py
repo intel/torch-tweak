@@ -309,6 +309,14 @@ def test_backend_below_min_speedup_is_selected_when_eager_fails_to_reactivate(mo
     assert selected.describe() == "SleepBackend - test only"
 
 
+def test_other_eager_is_selected_when_the_fastest_eager_fails_to_reactivate(monkeypatch, torch_device, tmp_path):
+    throughputs = {ReactivateFailsEagerBackend(): 100.5, TorchEagerBackend(): 100.0, SleepBackend(): 100.8}
+
+    selected = select_with_throughputs(monkeypatch, torch_device, tmp_path, throughputs)
+
+    assert selected.describe() == "TorchEagerBackend()"
+
+
 @pytest.mark.parametrize(("min_speedup", "message"), [(0.5, "got 0.5"), (float("nan"), "got nan")])
 def test_min_speedup_below_one_is_rejected(min_speedup, message):
     with pytest.raises(ValueError, match=message):
