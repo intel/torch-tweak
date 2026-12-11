@@ -1944,6 +1944,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#torch_tweak.torch.OnlineTunedModule.untuned" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        untuned
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3010,6 +3021,17 @@
     <span class="md-ellipsis">
       
         reset
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#torch_tweak.torch.OnlineTunedModule.untuned" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        untuned
       
     </span>
   </a>
@@ -4196,6 +4218,9 @@ Dynamo stops after the process compiled it past <code>recompile_limit</code> out
 could not trace.
 Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
 The backends run under <code>torch.no_grad</code>, so only the first call with new shapes records autograd history.</p>
+<p>Inside <code>with untuned():</code>, a call with shapes that have no selected backend only runs <code>module</code>,
+and a new shape stays new. Each such call uses the caller's grad mode, as <code>module</code> does.
+Use it for a call whose shapes no request repeats, such as a warm-up on dummy inputs.</p>
 <p>Each instance tunes in a private directory under <code>&lt;cache&gt;/&lt;name&gt;</code>, since a backend reads its files again
 when it activates. <code>reset</code> removes that directory, and so does the end of the instance or of the process.
 The selected backend and its files are then published to <code>&lt;cache&gt;/&lt;name&gt;/&lt;model&gt;/&lt;shapes&gt;</code>.
@@ -4282,12 +4307,7 @@ buffers when it has no parameters.</p>
 
                   <details class="mkdocstrings-source">
                     <summary>Source code in <code>torch_tweak/torch/module/online_tuned_module.py</code></summary>
-                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-195">195</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-196">196</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-197">197</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-198">198</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-199">199</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-200">200</a></span>
+                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-200">200</a></span>
 <span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-201">201</a></span>
 <span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-202">202</a></span>
 <span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-203">203</a></span>
@@ -4319,44 +4339,51 @@ buffers when it has no parameters.</p>
 <span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-229">229</a></span>
 <span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-230">230</a></span>
 <span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-231">231</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-232">232</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-195" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-195"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-196" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-196"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-197" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-197"></a>    <span class="n">module</span><span class="p">:</span> <span class="n">nn</span><span class="o">.</span><span class="n">Module</span><span class="p">,</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-198" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-198"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-199" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-199"></a>    <span class="n">strategy</span><span class="p">:</span> <span class="n">TuneStrategy</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-200" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-200"></a>    <span class="n">device</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">device</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-201" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-201"></a><span class="p">):</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-202" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-202"></a><span class="w">    </span><span class="sd">"""Initializes module.</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-203" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-203"></a>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-204" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-204"></a><span class="sd">    Args:</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-205" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-205"></a><span class="sd">        module: Module with all its parameters and buffers on `device`.</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-206" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-206"></a><span class="sd">        name: Names the cache directory of the private and the published graphs.</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-207" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-207"></a><span class="sd">        strategy: Tunes each new shape. Defaults to `borrowed_module_strategy(device)`.</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-208" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-208"></a><span class="sd">            Its backends must leave `module` and its weights on `device`.</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-209" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-209"></a><span class="sd">            `OpenVINOBackendConfig(offload_module=False)` and `TorchAOBackendConfig(offload_module=False)`</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-210" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-210"></a><span class="sd">            do that.</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-211" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-211"></a><span class="sd">            A call that tunes and finds a parameter or buffer moved off `device` raises `ValueError`.</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-212" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-212"></a><span class="sd">        device: Device to tune and run on. Defaults to the device of the module parameters, or of its</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-213" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-213"></a><span class="sd">            buffers when it has no parameters.</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-214" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-214"></a><span class="sd">    """</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-215" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-215"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_module</span> <span class="o">=</span> <span class="n">module</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-216" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-216"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_name</span> <span class="o">=</span> <span class="n">sanitize_model_name</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-217" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-217"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_device</span> <span class="o">=</span> <span class="n">device</span> <span class="ow">or</span> <span class="n">get_module_device</span><span class="p">(</span><span class="n">module</span><span class="p">)</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-218" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-218"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-219" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-219"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Pass `device` for a module without parameters and buffers."</span><span class="p">)</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-220" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-220"></a>    <span class="n">misplaced</span> <span class="o">=</span> <span class="n">_misplaced</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-221" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-221"></a>    <span class="k">if</span> <span class="n">misplaced</span><span class="p">:</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-222" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-222"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-223" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-223"></a>            <span class="sa">f</span><span class="s2">"Every parameter and buffer must be on </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="si">}</span><span class="s2"> before tuning. Not on it: </span><span class="si">{</span><span class="n">misplaced</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-224" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-224"></a>        <span class="p">)</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-225" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-225"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_strategy</span> <span class="o">=</span> <span class="n">strategy</span> <span class="ow">or</span> <span class="n">borrowed_module_strategy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-226" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-226"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_backends</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Hashable</span><span class="p">,</span> <span class="n">Backend</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-227" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-227"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_active</span><span class="p">:</span> <span class="n">Backend</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-228" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-228"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_failed</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="n">Hashable</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-229" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-229"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_warned_unkeyed</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-230" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-230"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_weights_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-231" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-231"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_graph_names</span> <span class="o">=</span> <span class="n">itertools</span><span class="o">.</span><span class="n">count</span><span class="p">()</span>
-<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-232" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-232"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_create_private_dir</span><span class="p">()</span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-232">232</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-233">233</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-234">234</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-235">235</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-236">236</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-237">237</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-238">238</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-200" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-200"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-201" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-201"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-202" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-202"></a>    <span class="n">module</span><span class="p">:</span> <span class="n">nn</span><span class="o">.</span><span class="n">Module</span><span class="p">,</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-203" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-203"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-204" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-204"></a>    <span class="n">strategy</span><span class="p">:</span> <span class="n">TuneStrategy</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-205" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-205"></a>    <span class="n">device</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">device</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-206" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-206"></a><span class="p">):</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-207" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-207"></a><span class="w">    </span><span class="sd">"""Initializes module.</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-208" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-208"></a>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-209" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-209"></a><span class="sd">    Args:</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-210" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-210"></a><span class="sd">        module: Module with all its parameters and buffers on `device`.</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-211" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-211"></a><span class="sd">        name: Names the cache directory of the private and the published graphs.</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-212" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-212"></a><span class="sd">        strategy: Tunes each new shape. Defaults to `borrowed_module_strategy(device)`.</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-213" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-213"></a><span class="sd">            Its backends must leave `module` and its weights on `device`.</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-214" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-214"></a><span class="sd">            `OpenVINOBackendConfig(offload_module=False)` and `TorchAOBackendConfig(offload_module=False)`</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-215" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-215"></a><span class="sd">            do that.</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-216" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-216"></a><span class="sd">            A call that tunes and finds a parameter or buffer moved off `device` raises `ValueError`.</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-217" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-217"></a><span class="sd">        device: Device to tune and run on. Defaults to the device of the module parameters, or of its</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-218" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-218"></a><span class="sd">            buffers when it has no parameters.</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-219" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-219"></a><span class="sd">    """</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-220" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-220"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_module</span> <span class="o">=</span> <span class="n">module</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-221" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-221"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_name</span> <span class="o">=</span> <span class="n">sanitize_model_name</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-222" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-222"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_device</span> <span class="o">=</span> <span class="n">device</span> <span class="ow">or</span> <span class="n">get_module_device</span><span class="p">(</span><span class="n">module</span><span class="p">)</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-223" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-223"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-224" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-224"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Pass `device` for a module without parameters and buffers."</span><span class="p">)</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-225" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-225"></a>    <span class="n">misplaced</span> <span class="o">=</span> <span class="n">_misplaced</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-226" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-226"></a>    <span class="k">if</span> <span class="n">misplaced</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-227" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-227"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-228" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-228"></a>            <span class="sa">f</span><span class="s2">"Every parameter and buffer must be on </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="si">}</span><span class="s2"> before tuning. Not on it: </span><span class="si">{</span><span class="n">misplaced</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-229" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-229"></a>        <span class="p">)</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-230" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-230"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_strategy</span> <span class="o">=</span> <span class="n">strategy</span> <span class="ow">or</span> <span class="n">borrowed_module_strategy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">)</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-231" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-231"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_backends</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Hashable</span><span class="p">,</span> <span class="n">Backend</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-232" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-232"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_active</span><span class="p">:</span> <span class="n">Backend</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-233" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-233"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_failed</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="n">Hashable</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-234" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-234"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_warned_unkeyed</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-235" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-235"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_weights_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-236" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-236"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_graph_names</span> <span class="o">=</span> <span class="n">itertools</span><span class="o">.</span><span class="n">count</span><span class="p">()</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-237" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-237"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_untuned_depth</span> <span class="o">=</span> <span class="mi">0</span>
+<a id="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-238" name="torch_tweak.torch.OnlineTunedModule--source--__codelineno-0-238"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_create_private_dir</span><span class="p">()</span>
 </code></pre></div></td></tr></table></div>
                   </details>
 
@@ -4410,18 +4437,18 @@ buffers when it has no parameters.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Runs the backend tuned for these shapes, tuning them first if they are new.</p>
+        <p>Runs the backend tuned for these shapes. New shapes run <code>module</code> and, outside <code>untuned</code>, are then tuned.</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>torch_tweak/torch/module/online_tuned_module.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-239">239</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-240">240</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-241">241</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-242">242</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-239" name="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-239"></a><span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-240" name="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-240"></a><span class="w">    </span><span class="sd">"""Runs the backend tuned for these shapes, tuning them first if they are new."""</span>
-<a id="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-241" name="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-241"></a>    <span class="k">with</span> <span class="n">keep_process_state</span><span class="p">():</span>
-<a id="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-242" name="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-242"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_call</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-245">245</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-246">246</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-247">247</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-248">248</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-245" name="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-245"></a><span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-246" name="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-246"></a><span class="w">    </span><span class="sd">"""Runs the backend tuned for these shapes. New shapes run `module` and, outside `untuned`, are then tuned."""</span>
+<a id="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-247" name="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-247"></a>    <span class="k">with</span> <span class="n">keep_process_state</span><span class="p">():</span>
+<a id="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-248" name="torch_tweak.torch.OnlineTunedModule.__call__--source--__codelineno-0-248"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_call</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4442,7 +4469,7 @@ buffers when it has no parameters.</p>
     <div class="doc doc-contents ">
 
         <p>Drops every tuned shape and removes the private graph directory.</p>
-<p>The next call with any shape restores a published selection for the current weights and settings or tunes
+<p>The next call outside <code>untuned</code> restores a published selection for the current weights and settings or tunes
 again.
 The next call that tunes or restores a shape creates a new private directory.
 An error from deactivating the active backend or from removing the directory is logged and not raised,
@@ -4451,53 +4478,114 @@ so a caller can reset while it handles another exception. The tuned shapes are d
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>torch_tweak/torch/module/online_tuned_module.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-244">244</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-245">245</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-246">246</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-247">247</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-248">248</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-249">249</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-250">250</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-251">251</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-252">252</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-253">253</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-254">254</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-255">255</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-256">256</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-257">257</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-258">258</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-259">259</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-260">260</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-261">261</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-262">262</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-263">263</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-264">264</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-265">265</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-266">266</a></span>
-<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-267">267</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-244" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-244"></a><span class="k">def</span><span class="w"> </span><span class="nf">reset</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-245" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-245"></a><span class="w">    </span><span class="sd">"""Drops every tuned shape and removes the private graph directory.</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-246" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-246"></a>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-247" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-247"></a><span class="sd">    The next call with any shape restores a published selection for the current weights and settings or tunes</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-248" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-248"></a><span class="sd">    again.</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-249" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-249"></a><span class="sd">    The next call that tunes or restores a shape creates a new private directory.</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-250" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-250"></a><span class="sd">    An error from deactivating the active backend or from removing the directory is logged and not raised,</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-251" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-251"></a><span class="sd">    so a caller can reset while it handles another exception. The tuned shapes are dropped either way.</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-252" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-252"></a><span class="sd">    """</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-253" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-253"></a>    <span class="k">try</span><span class="p">:</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-254" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-254"></a>        <span class="k">with</span> <span class="n">keep_process_state</span><span class="p">():</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-255" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-255"></a>            <span class="bp">self</span><span class="o">.</span><span class="n">_deactivate_active</span><span class="p">()</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-256" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-256"></a>    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-257" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-257"></a>        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Deactivating the backend failed for </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-258" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-258"></a>    <span class="k">finally</span><span class="p">:</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-259" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-259"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_active</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-260" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-260"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_backends</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-261" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-261"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_failed</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-262" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-262"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_weights_key</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-263" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-263"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_private_dir</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-264" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-264"></a>    <span class="k">try</span><span class="p">:</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-265" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-265"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_remove_private_dir</span><span class="p">()</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-266" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-266"></a>    <span class="k">except</span> <span class="ne">OSError</span><span class="p">:</span>
-<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-267" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-267"></a>        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Removing the private directory failed for </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-267">267</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-268">268</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-269">269</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-270">270</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-271">271</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-272">272</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-273">273</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-274">274</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-275">275</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-276">276</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-277">277</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-278">278</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-279">279</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-280">280</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-281">281</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-282">282</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-283">283</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-284">284</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-285">285</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-286">286</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-287">287</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-288">288</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-289">289</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-290">290</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-267" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-267"></a><span class="k">def</span><span class="w"> </span><span class="nf">reset</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-268" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-268"></a><span class="w">    </span><span class="sd">"""Drops every tuned shape and removes the private graph directory.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-269" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-269"></a>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-270" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-270"></a><span class="sd">    The next call outside `untuned` restores a published selection for the current weights and settings or tunes</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-271" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-271"></a><span class="sd">    again.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-272" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-272"></a><span class="sd">    The next call that tunes or restores a shape creates a new private directory.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-273" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-273"></a><span class="sd">    An error from deactivating the active backend or from removing the directory is logged and not raised,</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-274" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-274"></a><span class="sd">    so a caller can reset while it handles another exception. The tuned shapes are dropped either way.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-275" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-275"></a><span class="sd">    """</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-276" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-276"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-277" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-277"></a>        <span class="k">with</span> <span class="n">keep_process_state</span><span class="p">():</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-278" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-278"></a>            <span class="bp">self</span><span class="o">.</span><span class="n">_deactivate_active</span><span class="p">()</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-279" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-279"></a>    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-280" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-280"></a>        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Deactivating the backend failed for </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-281" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-281"></a>    <span class="k">finally</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-282" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-282"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_active</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-283" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-283"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_backends</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-284" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-284"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_failed</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-285" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-285"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_weights_key</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-286" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-286"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_private_dir</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-287" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-287"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-288" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-288"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_remove_private_dir</span><span class="p">()</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-289" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-289"></a>    <span class="k">except</span> <span class="ne">OSError</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-290" name="torch_tweak.torch.OnlineTunedModule.reset--source--__codelineno-0-290"></a>        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Removing the private directory failed for </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="torch_tweak.torch.OnlineTunedModule.untuned" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">untuned</span>
+
+
+</h4>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">untuned</span><span class="p">()</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Runs the calls inside the block without tuning their shapes, such as a warm-up on dummy inputs.</p>
+<p>A call with shapes that have no selected backend runs <code>module</code> and nothing else.
+It does not copy the inputs, tune, restore a published selection, deactivate the active backend,
+or mark the shapes failed.
+A new shape stays new: its first call after the block tunes it or restores its published selection.
+A call with shapes that have a selected backend runs that backend, as outside the block.
+Blocks nest. A block covers every call to this instance until it ends, from any thread.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>torch_tweak/torch/module/online_tuned_module.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-250">250</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-251">251</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-252">252</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-253">253</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-254">254</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-255">255</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-256">256</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-257">257</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-258">258</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-259">259</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-260">260</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-261">261</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-262">262</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-263">263</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-264">264</a></span>
+<span class="normal"><a href="#torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-265">265</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-250" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-250"></a><span class="nd">@contextmanager</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-251" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-251"></a><span class="k">def</span><span class="w"> </span><span class="nf">untuned</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-252" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-252"></a><span class="w">    </span><span class="sd">"""Runs the calls inside the block without tuning their shapes, such as a warm-up on dummy inputs.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-253" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-253"></a>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-254" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-254"></a><span class="sd">    A call with shapes that have no selected backend runs `module` and nothing else.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-255" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-255"></a><span class="sd">    It does not copy the inputs, tune, restore a published selection, deactivate the active backend,</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-256" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-256"></a><span class="sd">    or mark the shapes failed.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-257" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-257"></a><span class="sd">    A new shape stays new: its first call after the block tunes it or restores its published selection.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-258" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-258"></a><span class="sd">    A call with shapes that have a selected backend runs that backend, as outside the block.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-259" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-259"></a><span class="sd">    Blocks nest. A block covers every call to this instance until it ends, from any thread.</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-260" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-260"></a><span class="sd">    """</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-261" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-261"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_untuned_depth</span> <span class="o">+=</span> <span class="mi">1</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-262" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-262"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-263" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-263"></a>        <span class="k">yield</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-264" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-264"></a>    <span class="k">finally</span><span class="p">:</span>
+<a id="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-265" name="torch_tweak.torch.OnlineTunedModule.untuned--source--__codelineno-0-265"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_untuned_depth</span> <span class="o">-=</span> <span class="mi">1</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
