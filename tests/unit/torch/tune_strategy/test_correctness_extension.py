@@ -144,3 +144,27 @@ def test_check_correctness_accepts_outputs_equal_to_the_reference_outputs(torch_
     reference_outputs = [module(*args, **kwargs) for args, kwargs in data]
 
     TuneStrategyTestCorrectness().check_correctness(backend, "test_model", graph_spec, data, reference_outputs)
+
+
+def check_identity_with_31_outliers(input_spec: SampleMetadata, sample: torch.Tensor, cache_dir: Path):
+    graph_spec = GraphSpec(name="identity", input_spec=input_spec, output_spec=SampleMetadata.from_outputs(sample))
+    data = [((sample,), {})]
+    backend = TorchEagerBackend().build(nn.Identity(), graph_spec, data, sample.device, cache_dir)
+    reference = sample.clone()
+    reference[0, :31] = 1.25
+    TuneStrategyTestCorrectness().check_correctness(backend, "identity", graph_spec, data, [reference])
+
+
+def test_check_correctness_takes_the_outlier_budget_from_one_item_of_the_input_batch(torch_device, tmp_path):
+    sample = torch.ones(2, 100_000, dtype=torch.bfloat16, device=torch_device)
+    input_spec = SampleMetadata.from_inputs((sample,), {}, batch_size=2)
+    input_spec.update_shapes_seen(SampleMetadata.from_inputs((sample[:1],), {}, batch_size=1))
+
+    with pytest.raises(CorrectnessMismatchError, match="30 elements may differ"):
+        check_identity_with_31_outliers(input_spec, sample, tmp_path)
+
+
+def test_check_correctness_takes_the_outlier_budget_from_the_whole_tensor_without_a_batch_axis(torch_device, tmp_path):
+    sample = torch.ones(2, 100_000, dtype=torch.bfloat16, device=torch_device)
+
+    check_identity_with_31_outliers(SampleMetadata.from_inputs((sample,), {}), sample, tmp_path)

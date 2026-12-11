@@ -252,6 +252,11 @@ Torch Tweak validates correctness by running the tuned backend on sample data. T
    A floating point tensor may differ by the square root of its dtype epsilon, times its largest magnitude in the
    module output. A backend that changes the results on purpose allows more: TorchAO allows 0.25, and OpenVINO allows
    the tolerance of the precision it computes in, float16 for float32 models on a GPU.
+   When one item of the batch has at least 65536 elements, three in 10000 of them may differ by four times the dtype
+   tolerance, such as a few pixels of an image whose rounding in a lower precision differs from the module. One item
+   is the output tensor divided by the longest batch axis of the inputs. Without a batch axis, as in
+   `OnlineTunedModule`, the whole tensor is one item. Each output tensor has one budget for its whole batch. The
+   tolerance of a backend is not multiplied.
    A Python `float` in the output may differ by the same tolerance computed for the default dtype, float32 unless
    changed, times its magnitude. A `bool`, `int`, `str`, or `bytes` value must be equal. Every Python scalar must keep
    its type.

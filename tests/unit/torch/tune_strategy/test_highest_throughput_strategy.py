@@ -343,6 +343,33 @@ def test_changing_outputs_warning_holds_the_error_message_as_text(torch_device, 
     assert isinstance(warning.args[1], str)
 
 
+class OutlierOnRerunModule(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def forward(self, x):
+        y = x.clone()
+        y[0, self.calls] += 1e-3
+        self.calls += 1
+        return y
+
+
+def test_module_with_one_outlier_on_rerun_skips_the_comparison_with_it(torch_device, tmp_path, caplog):
+    strategy = HighestThroughputStrategy(backends=[OffsetBackend(1.0)])
+    strategy.enable_find_max_batch_size(False)
+    sample = torch.ones(1, 100_000, device=torch_device)
+    graph_spec = GraphSpec(
+        name="outlier",
+        input_spec=SampleMetadata.from_inputs((sample,), {}),
+        output_spec=SampleMetadata.from_outputs(sample),
+    )
+
+    strategy.tune(OutlierOnRerunModule(), "outlier", graph_spec, [((sample,), {})], torch_device, tmp_path)
+
+    assert "Module outlier gives different outputs for the same inputs" in caplog.text
+
+
 class InferFailsBackend(SleepBackend):
     def _infer(self, *args, **kwargs):
         raise RuntimeError("Infer failed")

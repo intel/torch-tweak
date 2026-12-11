@@ -445,6 +445,27 @@ class SampleMetadata:
         """Check if metadata has batch axis."""
         return all(tensor_spec.has_batch_axis() for tensor_spec in self.tensor_specs)
 
+    def batch_axis_length(self, args: Any, kwargs: dict[str, Any]) -> int:
+        """Return the longest batch axis among the input tensors of a call, or 1 without a batch axis.
+
+        The length is not divided by the batch multiplier. The inputs of classifier-free guidance hold two rows per
+        sample, and the output holds both.
+
+        Example:
+            >>> metadata = SampleMetadata.from_inputs((torch.zeros(1, 3),), {}, batch_size=1)
+            >>> metadata.update_shapes_seen(SampleMetadata.from_inputs((torch.zeros(2, 3),), {}, batch_size=2))
+            >>> metadata.batch_axis_length((torch.zeros(4, 3),), {})
+            4
+        """
+        return max(
+            (
+                locator.get_value(args if in_args else kwargs).shape[axis]
+                for locator, in_args, tensor_spec in self.tensor_data_by_root()
+                for axis in tensor_spec.get_batch_axis_multipliers()
+            ),
+            default=1,
+        )
+
 
 def batch_tensor(tensor: torch.Tensor, tensor_spec: TensorSpec, batch_size: int) -> torch.Tensor:
     """Batch tensor so that instead of its own batch size it uses specified batch size.

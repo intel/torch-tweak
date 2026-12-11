@@ -255,3 +255,160 @@ def test_check_outputs_match_takes_the_tolerance_of_each_tensor_from_its_own_mag
 
 def test_check_outputs_match_does_not_compare_values_that_are_not_tensors_or_scalars():
     check_outputs_match({"y": torch.zeros(2), "state": object()}, {"y": torch.zeros(2), "state": object()})
+
+
+def ones_with_values(count: int, values: list[float], dtype: torch.dtype = torch.bfloat16) -> torch.Tensor:
+    tensor = torch.ones(count, dtype=dtype)
+    tensor[: len(values)] = torch.tensor(values)
+    return tensor
+
+
+def test_check_outputs_match_accepts_thirty_outliers_in_100000_elements():
+    check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [1.25] * 30))
+
+
+def test_check_outputs_match_accepts_sixty_outliers_in_200000_elements():
+    check_outputs_match(ones_with_values(200_000, []), ones_with_values(200_000, [1.25] * 60))
+
+
+def test_check_outputs_match_takes_the_outlier_budget_from_one_item_of_the_batch():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 31 / 200000"):
+        check_outputs_match(
+            ones_with_values(200_000, []).reshape(2, 100_000),
+            ones_with_values(200_000, [1.25] * 31).reshape(2, 100_000),
+            batch_size=2,
+        )
+
+
+def test_check_outputs_match_does_not_take_the_first_dimension_for_a_batch():
+    check_outputs_match(
+        ones_with_values(200_000, []).reshape(2, 100_000), ones_with_values(200_000, [1.25] * 60).reshape(2, 100_000)
+    )
+
+
+def test_check_outputs_match_accepts_an_outlier_in_an_unbatched_latent():
+    check_outputs_match(
+        ones_with_values(65_536, []).reshape(16, 1, 64, 64), ones_with_values(65_536, [1.25]).reshape(16, 1, 64, 64)
+    )
+
+
+def test_check_outputs_match_accepts_sixty_two_outliers_in_an_unbatched_latent_of_1024_pixels():
+    check_outputs_match(
+        ones_with_values(262_144, []).reshape(16, 1, 128, 128),
+        ones_with_values(262_144, [1.25] * 62).reshape(16, 1, 128, 128),
+    )
+
+
+def test_check_outputs_match_rejects_seventy_nine_outliers_in_an_unbatched_latent_of_1024_pixels():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 79 / 262144"):
+        check_outputs_match(
+            ones_with_values(262_144, []).reshape(16, 1, 128, 128),
+            ones_with_values(262_144, [1.25] * 79).reshape(16, 1, 128, 128),
+        )
+
+
+def test_check_outputs_match_rejects_100000_elements_on_another_device():
+    with pytest.raises(CorrectnessMismatchError, match="device"):
+        check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, []).to("meta"))
+
+
+def test_check_outputs_match_rejects_a_wrong_row_of_an_unbatched_latent():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 64 / 65536"):
+        check_outputs_match(
+            ones_with_values(65_536, []).reshape(16, 1, 64, 64),
+            ones_with_values(65_536, [1.25] * 64).reshape(16, 1, 64, 64),
+        )
+
+
+def test_check_outputs_match_rejects_thirty_one_outliers_in_100000_elements():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 31 / 100000"):
+        check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [1.25] * 31))
+
+
+def test_check_outputs_match_names_the_outlier_budget_of_a_rejected_tensor():
+    with pytest.raises(CorrectnessMismatchError, match="30 elements may differ by up to 0.354"):
+        check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [1.25] * 31))
+
+
+def test_check_outputs_match_rejects_an_outlier_past_four_times_the_dtype_tolerance():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 100000"):
+        check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [1.5]))
+
+
+def test_check_outputs_match_rejects_an_outlier_in_65535_elements():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 65535"):
+        check_outputs_match(ones_with_values(65_535, []), ones_with_values(65_535, [1.25]))
+
+
+def test_check_outputs_match_rejects_an_outlier_of_a_batch_size_of_zero():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 100000"):
+        check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [1.25]), batch_size=0)
+
+
+def test_check_outputs_match_rejects_an_outlier_when_outliers_are_not_allowed():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 100000"):
+        check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [1.25]), allow_outliers=False)
+
+
+def test_check_outputs_match_rejects_an_outlier_of_a_zero_tensor():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 100000"):
+        check_outputs_match(torch.zeros(100_000), torch.zeros(100_000).index_fill(0, torch.tensor([0]), 1e-3))
+
+
+def test_check_outputs_match_rejects_nan_in_100000_elements():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 100000"):
+        check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [float("nan")]))
+
+
+def test_check_outputs_match_rejects_a_finite_value_in_place_of_an_infinite_one():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 100000"):
+        check_outputs_match(ones_with_values(100_000, [float("inf")]), ones_with_values(100_000, []))
+
+
+def test_check_outputs_match_requires_equal_dtypes_of_100000_elements():
+    with pytest.raises(CorrectnessMismatchError, match="dtype"):
+        check_outputs_match(torch.ones(100_000), torch.ones(100_000, dtype=torch.float16))
+
+
+def test_check_outputs_match_rejects_none_in_place_of_100000_elements():
+    with pytest.raises(CorrectnessMismatchError, match="None mismatch"):
+        check_outputs_match({"y": torch.ones(100_000)}, {"y": None})
+
+
+def test_check_outputs_match_does_not_multiply_the_tolerance_floor_for_an_outlier():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 100000"):
+        check_outputs_match(
+            ones_with_values(100_000, [], torch.float32),
+            ones_with_values(100_000, [0.0], torch.float32),
+            tolerance_floor=0.25,
+        )
+
+
+def test_check_outputs_match_accepts_an_outlier_past_a_tolerance_floor_below_four_times_the_dtype_tolerance():
+    check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [1.296875]), tolerance_floor=0.25)
+
+
+def test_check_outputs_match_requires_equal_shapes_of_100000_elements():
+    with pytest.raises(CorrectnessMismatchError, match="shape"):
+        check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, []).reshape(1, 100_000))
+
+
+def test_check_outputs_match_does_not_name_an_outlier_budget_for_a_value_that_is_not_comparable():
+    with pytest.raises(CorrectnessMismatchError) as error:
+        check_outputs_match({"y": ones_with_values(100_000, [])}, {"y": None})
+
+    assert "may differ" not in str(error.value)
+
+
+def test_check_outputs_match_rejects_an_outlier_when_one_item_of_the_batch_has_65535_elements():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 131070"):
+        check_outputs_match(
+            ones_with_values(131_070, []).reshape(2, 65_535),
+            ones_with_values(131_070, [1.25]).reshape(2, 65_535),
+            batch_size=2,
+        )
+
+
+def test_check_outputs_match_requires_equal_layouts_of_100000_elements():
+    with pytest.raises(CorrectnessMismatchError, match="layout"):
+        check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [1.25]).to_sparse())
