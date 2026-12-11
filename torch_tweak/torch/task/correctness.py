@@ -6,6 +6,7 @@
 
 import math
 from collections.abc import Sequence
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -77,6 +78,13 @@ def check_output_correctness(output: Any, name: str = "output", depth: int = 0):
 
 _PYTHON_SCALARS = (bool, int, float, str, bytes)
 
+# A wrong row of one square RGB image up to 1100 pixels wide, or of one square latent of 16 channels up to 200
+# wide, is a larger fraction of it than OUTLIER_FRACTION. As a float, 3e-4 times 100000 rounds down to 29.
+OUTLIER_FRACTION = Fraction(3, 10_000)
+OUTLIER_FACTOR = 4.0
+# The Z-Image latent at 512x512, (16, 1, 64, 64). In a smaller item, one element weighs more.
+OUTLIER_MIN_ELEMENTS = 65_536
+
 
 def tolerance(dtype: torch.dtype) -> float:
     """Largest difference from a reference, relative to its largest magnitude, that a `dtype` output may show.
@@ -87,13 +95,25 @@ def tolerance(dtype: torch.dtype) -> float:
     return math.sqrt(torch.finfo(dtype).eps)
 
 
-def check_outputs_match(expected: Any, actual: Any, *, tolerance_floor: float = 0.0, name: str = "output"):
+def check_outputs_match(
+    expected: Any,
+    actual: Any,
+    *,
+    tolerance_floor: float = 0.0,
+    allow_outliers: bool = True,
+    batch_size: int = 1,
+    name: str = "output",
+):
     """Check that the tensors of `actual` match those of `expected`.
 
     A floating point tensor may differ by the larger of `tolerance` of its dtype and `tolerance_floor`, times the
-    largest magnitude in `expected`. Other tensors must be equal. A `float` may differ by the larger of `tolerance` of
-    the default dtype and `tolerance_floor`, times its magnitude in `expected`. A `bool`, `int`, `str`, or `bytes`
-    value must be equal. Every Python scalar must keep its type. Other values are not compared.
+    largest magnitude in `expected`. With `allow_outliers`, when one item of the batch, `1 / batch_size` of the
+    tensor, has at least `OUTLIER_MIN_ELEMENTS` elements, `OUTLIER_FRACTION` of that count may differ by
+    `OUTLIER_FACTOR` times `tolerance` of its dtype, times that magnitude, in the whole tensor. A `batch_size` below 1
+    allows no outliers. `tolerance_floor` is not multiplied. Other tensors must be equal. A `float` may
+    differ by the larger of `tolerance` of the default dtype and `tolerance_floor`, times its magnitude in `expected`.
+    A `bool`, `int`, `str`, or `bytes` value must be equal. Every Python scalar must keep its type. Other values are
+    not compared.
 
     Raises:
         CorrectnessMismatchError: If the structure differs, a tensor differs in shape, dtype, device, or value, or a
@@ -116,18 +136,56 @@ def check_outputs_match(expected: Any, actual: Any, *, tolerance_floor: float = 
             if not matches:
                 raise CorrectnessMismatchError(f"{name} value {index} is {value!r}, expected {reference!r}")
             continue
-        if not isinstance(reference, torch.Tensor):
-            continue
-        allowed = 0.0
-        if reference.is_floating_point() and reference.numel():
-            allowed = max(tolerance(reference.dtype), tolerance_floor) * reference.abs().max().item()
-        try:
-            torch.testing.assert_close(value, reference, rtol=0, atol=allowed)
-        except AssertionError as error:
-            details = "; ".join(line for line in str(error).splitlines() if line)
-            raise CorrectnessMismatchError(
-                f"{name} tensor {index} differs from the expected output: {details}"
-            ) from error
+        if isinstance(reference, torch.Tensor):
+            _check_tensor_matches(
+                reference,
+                value,
+                tolerance_floor,
+                allow_outliers=allow_outliers,
+                batch_size=batch_size,
+                name=f"{name} tensor {index}",
+            )
+
+
+def _check_tensor_matches(
+    reference: torch.Tensor, value: Any, tolerance_floor: float, *, allow_outliers: bool, batch_size: int, name: str
+) -> None:
+    allowed = outlier_allowed = 0.0
+    if reference.is_floating_point() and reference.numel():
+        largest = reference.abs().max().item()
+        allowed = max(tolerance(reference.dtype), tolerance_floor) * largest
+        outlier_allowed = OUTLIER_FACTOR * tolerance(reference.dtype) * largest
+    try:
+        torch.testing.assert_close(value, reference, rtol=0, atol=allowed)
+    except AssertionError as error:
+        budget = _outlier_budget(reference, value, batch_size) if allow_outliers and allowed < outlier_allowed else 0
+        if budget and _few_outliers(reference, value, allowed, outlier_allowed, budget):
+            return
+        details = "; ".join(line for line in str(error).splitlines() if line)
+        if budget:
+            details += f"; {budget} elements may differ by up to {outlier_allowed:.3g}"
+        raise CorrectnessMismatchError(f"{name} differs from the expected output: {details}") from error
+
+
+def _outlier_budget(reference: torch.Tensor, value: Any, batch_size: int) -> int:
+    """`OUTLIER_FRACTION` of `1 / batch_size` of `reference`.
+
+    0 below `OUTLIER_MIN_ELEMENTS` per item, or when `value` differs in type, shape, dtype, device, or layout.
+    """
+    if (
+        batch_size < 1
+        or not isinstance(value, torch.Tensor)
+        or any(getattr(value, name) != getattr(reference, name) for name in ("shape", "dtype", "device", "layout"))
+    ):
+        return 0
+    elements = reference.numel() // batch_size
+    return int(elements * OUTLIER_FRACTION) if elements >= OUTLIER_MIN_ELEMENTS else 0
+
+
+def _few_outliers(reference: torch.Tensor, value: torch.Tensor, allowed: float, outlier_allowed: float, budget: int):
+    """Whether at most `budget` elements of `value` differ past `allowed`, each by at most `outlier_allowed`."""
+    outliers = int(torch.isclose(value, reference, rtol=0, atol=allowed).logical_not_().sum())
+    return outliers <= budget and bool(torch.isclose(value, reference, rtol=0, atol=outlier_allowed).all())
 
 
 def check_output_tensor_shapes(expected_tensor_specs: list[TensorSpec], actual_tensor_specs: list[TensorSpec]):

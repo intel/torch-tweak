@@ -514,3 +514,37 @@ def test_detected_dynamic_axis():
     # Manually modify tensor spec to have batch axis
     metadata3.tensor_specs[0].shape[0] = "batch0"
     assert metadata3.detected_dynamic_axis()
+
+
+def test_batch_axis_length_is_not_divided_by_the_batch_multiplier():
+    metadata = SampleMetadata.from_inputs((torch.zeros(2, 3),), {}, batch_size=1)
+    metadata.update_shapes_seen(SampleMetadata.from_inputs((torch.zeros(4, 3),), {}, batch_size=2))
+
+    assert metadata.batch_axis_length((torch.zeros(8, 3),), {}) == 8
+
+
+def test_batch_axis_length_reads_a_keyword_input():
+    metadata = SampleMetadata.from_inputs((), {"x": torch.zeros(1, 3)}, batch_size=1)
+    metadata.update_shapes_seen(SampleMetadata.from_inputs((), {"x": torch.zeros(2, 3)}, batch_size=2))
+
+    assert metadata.batch_axis_length((), {"x": torch.zeros(5, 3)}) == 5
+
+
+def test_batch_axis_length_is_one_without_a_batch_axis():
+    metadata = SampleMetadata.from_inputs((torch.zeros(4, 3),), {})
+
+    assert metadata.batch_axis_length((torch.zeros(4, 3),), {}) == 1
+
+
+def test_batch_axis_length_is_the_longest_batch_axis_of_the_inputs():
+    metadata = SampleMetadata.from_inputs((torch.zeros(1, 3), torch.zeros(2, 3)), {}, batch_size=1)
+    metadata.update_shapes_seen(SampleMetadata.from_inputs((torch.zeros(2, 3), torch.zeros(4, 3)), {}, batch_size=2))
+
+    assert metadata.batch_axis_length((torch.zeros(3, 3), torch.zeros(6, 3)), {}) == 6
+
+
+def test_batch_axis_length_is_the_longest_batch_axis_when_it_comes_first():
+    metadata = SampleMetadata.from_inputs((torch.zeros(2, 3), torch.zeros(1, 3)), {}, batch_size=1)
+    metadata.update_shapes_seen(SampleMetadata.from_inputs((torch.zeros(4, 3), torch.zeros(2, 3)), {}, batch_size=2))
+
+    assert metadata.batch_axis_length((torch.zeros(6, 3), torch.zeros(3, 3)), {}) == 6
