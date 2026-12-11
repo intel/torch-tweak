@@ -53,6 +53,7 @@ from torch_tweak.torch.tune_strategy.tune_strategy import TuneStrategy
 from torch_tweak.torch.utils.compile import RecompileLimitError
 from torch_tweak.torch.utils.memory import keep_process_state
 from torch_tweak.torch.utils.module import get_module_device, tensor_digest, weights_fingerprint
+from torch_tweak.torch.utils.xpu import is_device_failure, raise_if_device_failed, stop_on_device_failure
 from torch_tweak.utils.permissions import secure_file, secure_mkdir
 
 logger = getLogger(__name__)
@@ -377,6 +378,9 @@ class OnlineTunedModule:
     So do calls whose inputs cannot be copied, and calls with a non-tensor input that cannot be hashed.
     So do calls with a shape whose first call added to the `hidden_states` or `attentions` that transformers collects.
     Any other error from tuning reaches the caller, and the next call with that shape tunes again.
+    A failure of the XPU runtime reaches the caller as `DeviceFailedError` instead of running `module`,
+    since the next work on the device can hang the process. When copying the inputs, tuning, or activating fails that
+    way, later calls with that shape run `module` without a backend.
 
     Not thread safe: call it from one thread at a time.
     """
@@ -539,7 +543,7 @@ class OnlineTunedModule:
         New shapes run `module`. Outside `untuned`, they are then tuned, or kept for `tune_pending`
         with `tune_on_call=False`.
         """
-        with keep_process_state():
+        with keep_process_state(), stop_on_device_failure():
             return self._call(args, kwargs)
 
     def tune_pending(self, max_seconds: float | None = None, max_shapes: int | None = None) -> int:
@@ -570,6 +574,8 @@ class OnlineTunedModule:
 
         Raises:
             ValueError: When `max_seconds` is negative or not finite, or `max_shapes` is negative.
+            DeviceFailedError: When the XPU runtime fails while tuning a shape or activating its backend. The
+                failed shape runs `module` from then on, and the caller has to start a new process.
         """
         if max_seconds is not None and not (math.isfinite(max_seconds) and max_seconds >= 0):
             raise ValueError(f"max_seconds must be finite and at least 0, got {max_seconds}")
@@ -580,7 +586,7 @@ class OnlineTunedModule:
         deadline = None if max_seconds is None else monotonic() + max_seconds
         served = list(self._active)
         tuned = []
-        with keep_process_state():
+        with keep_process_state(), stop_on_device_failure():
             try:
                 for started, key in enumerate(list(self._pending)):
                     if started == max_shapes or (deadline is not None and monotonic() >= deadline):
@@ -588,10 +594,12 @@ class OnlineTunedModule:
                     shape = self._pending.pop(key)
                     try:
                         backend, graph_dir = self._tune_pending_shape(key, shape)
-                    except NoCorrectBackendError:
+                    except NoCorrectBackendError as error:
+                        self._raise_if_device_failed(key, error)
                         self._mark_failed(key, "Every backend")
                         continue
-                    except BaseException:
+                    except BaseException as error:
+                        self._raise_if_device_failed(key, error)
                         self._pending[key] = shape
                         raise
                     self._graph_dirs[key] = graph_dir
@@ -601,7 +609,8 @@ class OnlineTunedModule:
                     tuned.append(key)
                     if not self._adopt_backend_weight_changes(key):
                         return 0
-            except Exception:
+            except Exception as error:
+                raise_if_device_failed(error)
                 self._activate_most_recent(served + tuned)
                 raise
             self._activate_most_recent(served + tuned)
@@ -648,6 +657,9 @@ class OnlineTunedModule:
         caller: it must not raise, as the constructor says.
         An error from deactivating an active backend or from removing the directory is logged and not raised,
         so a caller can reset while it handles another exception. The tuned shapes are dropped either way.
+        A failure of the XPU runtime while deactivating raises `DeviceFailedError`, and the directory is left to the
+        finalizer. After any `DeviceFailedError`, the next work on the device can hang, including this reset.
+        Start a new process instead.
         """
         try:
             with keep_process_state():
@@ -800,12 +812,21 @@ class OnlineTunedModule:
         )
         self._warned_unkeyed.add(error_kind)
 
+    def _raise_if_hash_failed_on_device(self, key: Hashable | None) -> None:
+        try:
+            hash(key)
+        except Exception as error:
+            raise_if_device_failed(error)
+
     def _call(self, args: tuple, kwargs: dict) -> Any:
+        key: Hashable | None = None
         try:
             inputs = SampleMetadata.from_inputs(args, kwargs, strict=True)
             key = _shapes_key(inputs)
             backend = self._backends.get(key)
         except TypeError as error:
+            self._raise_if_hash_failed_on_device(key)
+            raise_if_device_failed(error)
             self._warn_unkeyed(error)
             if not self._untuned_depth and self._weights_changed():
                 self._invalidate_weights()
@@ -860,7 +881,10 @@ class OnlineTunedModule:
     def _tune_first_shape(self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict], output: Any) -> None:
         try:
             backend, graph_dir = self._restore_or_tune(key, graph_spec, sample, output)
-        except NoCorrectBackendError:
+        except Exception as error:
+            self._raise_if_device_failed(key, error)
+            if not isinstance(error, NoCorrectBackendError):
+                raise
             self._mark_failed(key, "Every backend")
             return
         self._commit_backend(key, backend, graph_dir)
@@ -874,10 +898,10 @@ class OnlineTunedModule:
         replaced = False
         try:
             backend, graph_dir = self._restore_or_tune(key, graph_spec, sample, output)
-        except NoCorrectBackendError:
-            self._retune_failed(key, "Every backend")
-        except Exception:
-            self._retune_failed(key, "Tuning another backend")
+        except Exception as error:
+            self._drop_and_raise_if_device_failed(key, error)
+            step = "Every backend" if isinstance(error, NoCorrectBackendError) else "Tuning another backend"
+            self._retune_failed(key, step)
         else:
             replaced = True
             self._drop_previous_backend(key)
@@ -903,7 +927,8 @@ class OnlineTunedModule:
         context = _CallContext.current(self._device)
         try:
             sample = deepcopy((args, kwargs))
-        except Exception:
+        except Exception as error:
+            self._raise_if_device_failed(key, error)
             self._mark_failed(key, "Copying the inputs")
             return self._run_module(args, kwargs)
         output, adds_to_collected_outputs = call_and_check_collected_outputs(lambda: self._run_module(args, kwargs))
@@ -969,7 +994,8 @@ class OnlineTunedModule:
         try:
             with self._contexts[key].applied():
                 self._backends[key].activate()
-        except Exception:
+        except Exception as error:
+            raise_if_device_failed(error)
             logger.warning("Activating the backend again failed for %s", self._name, exc_info=True)
             return False
         self._active[key] = self._backends[key]
@@ -1033,6 +1059,7 @@ class OnlineTunedModule:
         try:
             return run(*args, **kwargs)
         except torch.OutOfMemoryError as error:
+            self._raise_if_device_failed(key, error)
             others = [other for active, other in self._active.items() if active != key]
             if not others:
                 raise
@@ -1055,9 +1082,11 @@ class OnlineTunedModule:
         """
         try:
             sample = deepcopy((args, kwargs))
-        except torch.OutOfMemoryError:
+        except torch.OutOfMemoryError as error:
+            self._raise_if_device_failed(key, error)
             sample = None
-        except Exception:
+        except Exception as error:
+            self._raise_if_device_failed(key, error)
             self._input_copy_failed(key, keep_backend=keep_backend)
             return None
         self._deactivate_all()
@@ -1065,7 +1094,8 @@ class OnlineTunedModule:
             return sample
         try:
             return deepcopy((args, kwargs))
-        except Exception:
+        except Exception as error:
+            self._raise_if_device_failed(key, error)
             self._input_copy_failed(key, keep_backend=keep_backend)
             return None
 
@@ -1094,6 +1124,7 @@ class OnlineTunedModule:
         try:
             backend.activate()
         except Exception as error:
+            self._drop_and_raise_if_device_failed(key, error)
             if not others:
                 self._drop_failed(key)
                 return False
@@ -1108,7 +1139,8 @@ class OnlineTunedModule:
             if self._active:
                 raise RuntimeError(f"{first_error}, and another backend stays active")
             backend.activate()
-        except Exception:
+        except Exception as error:
+            self._drop_and_raise_if_device_failed(key, error)
             self._drop_failed(key)
             return False
         self._active[key] = backend
@@ -1149,8 +1181,20 @@ class OnlineTunedModule:
         for key in [active for active in self._active if active != keep]:
             try:
                 self._deactivate(key)
-            except Exception:
+            except Exception as error:
+                raise_if_device_failed(error)
                 logger.warning("Deactivating the backend failed for %s", self._name, exc_info=True)
+
+    def _raise_if_device_failed(self, key: Hashable | None, error: BaseException) -> None:
+        if is_device_failure(error):
+            if key is not None:
+                self._failed.add(key)
+            raise_if_device_failed(error)
+
+    def _drop_and_raise_if_device_failed(self, key: Hashable, error: Exception) -> None:
+        if is_device_failure(error):
+            self._drop_backend(key)
+            self._raise_if_device_failed(key, error)
 
     def _mark_failed(self, key: Hashable, step: str) -> None:
         logger.warning(
@@ -1291,7 +1335,8 @@ class OnlineTunedModule:
         if key in self._active:
             try:
                 self._deactivate(key)
-            except Exception:
+            except Exception as error:
+                raise_if_device_failed(error)
                 logger.warning("Deactivating the backend failed for %s", self._name, exc_info=True)
         return key not in self._active
 
@@ -1339,7 +1384,8 @@ class OnlineTunedModule:
         if self._weights_key is None:
             try:
                 self._weights_key = _weights_key(self._module)
-            except Exception:
+            except Exception as error:
+                raise_if_device_failed(error)
                 logger.warning("Cannot fingerprint %s. Its selections are not published.", self._name, exc_info=True)
                 self._weights_key = ""
         if not self._weights_key:
@@ -1347,7 +1393,8 @@ class OnlineTunedModule:
         # `forward` can write settings on the first call of each shape, such as a scale it calibrates.
         try:
             settings = _settings(self._module)
-        except Exception:
+        except Exception as error:
+            raise_if_device_failed(error)
             logger.warning(
                 "Cannot fingerprint the settings of %s for this shape. It is not published.", self._name, exc_info=True
             )
@@ -1389,6 +1436,7 @@ class OnlineTunedModule:
             shutil.copytree(published / backend_key, backend_dir, copy_function=_link_or_copy)
             backend.build(self._module, graph_spec, [sample], self._device, backend_dir)
         except Exception as error:
+            raise_if_device_failed(error)
             logger.warning("Restoring %s from %s failed, tuning again", backend.describe(), published, exc_info=True)
             shutil.rmtree(backend_dir, ignore_errors=True)
             # The limit counts the compilations of this process, and availability is a property of this process,
@@ -1400,6 +1448,7 @@ class OnlineTunedModule:
         try:
             self._strategy.check_correctness(backend, self._name, graph_spec, [sample], [output])
         except Exception as error:
+            raise_if_device_failed(error)
             if not isinstance(error, CorrectnessMismatchError) or not self._differs_between_calls(sample, output):
                 logger.warning(
                     "%s restored from %s does not match the module, tuning again",

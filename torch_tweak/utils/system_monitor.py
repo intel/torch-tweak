@@ -14,6 +14,7 @@ import psutil
 import torch
 
 from torch_tweak.torch.config import SYSTEM_MONITOR_ENABLE
+from torch_tweak.torch.utils.xpu import is_device_failure, raise_if_device_failed
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ def _sysman_reading(read: Callable[[int], float], device_index: int) -> float | 
         return read(device_index)
     # ImportError: no pyzes. ValueError: a ZE_AFFINITY_MASK that Sysman cannot map to devices.
     except (ImportError, RuntimeError, ValueError) as e:
+        raise_if_device_failed(e)
         logger.debug("%s unavailable for device %s: %s", read.__name__, device_index, e)
         return None
 
@@ -199,6 +201,7 @@ class SystemMonitor:
             try:
                 free_bytes, total_bytes = (int(value) for value in xpu.mem_get_info(device_index))
             except (AttributeError, NotImplementedError, RuntimeError) as e:
+                raise_if_device_failed(e)
                 logger.debug("Device memory info unavailable for device %s: %s", device_index, e)
 
             return GPUStats(
@@ -212,6 +215,7 @@ class SystemMonitor:
                 clock_rate_mhz=_sysman_reading(xpu.clock_rate, device_index),
             )
         except Exception as e:
+            raise_if_device_failed(e)
             logger.error("Failed to get GPU stats for device %s: %s", device_index, e)
             return None
 
@@ -362,11 +366,16 @@ class SystemMonitor:
         entry_label = f"{log_label} - Start" if log_label else "Start"
         self.log_system_stats(gpu_indices, logger_func, entry_label)
 
+        device_failed = False
         try:
             yield
+        except Exception as error:
+            device_failed = is_device_failure(error)
+            raise
         finally:
-            exit_label = f"{log_label} - End" if log_label else "End"
-            self.log_system_stats(gpu_indices, logger_func, exit_label)
+            if not device_failed:
+                exit_label = f"{log_label} - End" if log_label else "End"
+                self.log_system_stats(gpu_indices, logger_func, exit_label)
 
 
 def system_resource_monitor(name: str | None = None, parent_monitor: SystemMonitor | None = None, logger_func=None):

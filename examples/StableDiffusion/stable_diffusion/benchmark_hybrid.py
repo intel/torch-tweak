@@ -22,6 +22,7 @@ from torch_tweak.torch.config import torch_tweak_cache_dir
 from torch_tweak.torch.module.tensor_spec import InfoLevel
 from torch_tweak.torch.module.tunable_module import ModuleState
 from torch_tweak.torch.module_registry import MODULE_REGISTRY
+from torch_tweak.torch.utils.xpu import is_device_failure
 from torch_tweak.torch.utils.xpu import synchronize as device_synchronize
 
 logger = logging.getLogger(__name__)
@@ -224,7 +225,9 @@ def main() -> int:
             )
             results.append(res)
             logger.info("Scenario %s: %.3f s/run", label, res.seconds_per_run)
-        except Exception:
+        except Exception as error:
+            if is_device_failure(error):
+                raise
             logger.exception("Scenario %s failed", label)
             results.append(BenchResult(scenario=label, seconds_per_run=float("nan")))
 

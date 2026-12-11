@@ -120,7 +120,7 @@ Not every backend can tune every model - each relies on different compilation te
 
 ## FirstWinsStrategy
 
-Tries backends in priority order and returns the first one that succeeds. If a backend fails, the strategy moves on to the next candidate instead of aborting.
+Tries backends in priority order and returns the first one that succeeds. If a backend fails, the strategy moves on to the next candidate instead of aborting. A failure of the XPU runtime, such as `UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY`, raises `DeviceFailedError` instead, since the next work on the device can hang the process.
 
 ```python
 from torch_tweak.torch.tune_strategy import FirstWinsStrategy
