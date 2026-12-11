@@ -11,6 +11,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/nightly.yml
+      - .github/scripts/run_in_docker.sh
 
 permissions:
   contents: read
@@ -100,74 +101,128 @@ jobs:
     runs-on: [BMG]
     # run only on upstream; forks won't have the HW
     if: github.repository == 'intel/torch-tweak'
-    container: semgrep/semgrep:latest
+    defaults:
+      run:
+        shell: bash ${{ github.workspace }}/semgrep/.github/scripts/run_in_docker.sh {0}
+    env:
+      BMG_IMAGE: semgrep/semgrep:latest
     steps:
+      - name: Prepare runner
+        shell: bash
+        run: |
+          render_gid=$(stat -c %g /dev/dri/renderD* | sort -u)
+          if [ "$(echo "$render_gid" | wc -l)" -ne 1 ]; then
+            echo "::error::/dev/dri/renderD* belong to more than one group: $render_gid"
+            exit 1
+          fi
+          docker run --rm \
+            --volume "$RUNNER_WORKSPACE:/runner/workspace" \
+            --volume "$RUNNER_TOOL_CACHE:/runner/tool" \
+            --volume "$RUNNER_TEMP:/runner/temp" \
+            ubuntu:26.04 \
+            chown -R "$(id -u):$(id -g)" /runner
+          mkdir -p "$RUNNER_TEMP/container-home" "$RUNNER_TEMP/container-tmp"
+          {
+            echo "BMG_UID=$(id -u)"
+            echo "BMG_GID=$(id -g)"
+            echo "BMG_RENDER_GID=$render_gid"
+            echo "USER=$(id -un)"
+          } >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: semgrep
+
+      - name: Pull Semgrep image
+        shell: bash
+        run: docker pull "$BMG_IMAGE"
 
       - name: Run Semgrep scan
+        working-directory: semgrep
         env:
           SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+          BMG_HOME: ${{ runner.temp }}
         run: semgrep ci --code --secrets
 
   nightly:
     name: Long Tests/Examples
+    permissions:
+      contents: read
+      packages: read
     runs-on: [BMG]
     # run only on upstream; forks won't have the HW
     if: github.repository == 'intel/torch-tweak'
-    container:
-      image: ubuntu:26.04
-      options: >-
-        --device=/dev/dri
-      volumes:
-        - ${{ github.workspace }}:${{ github.workspace }}
+    defaults:
+      run:
+        shell: bash ${{ github.workspace }}/torch-tweak/.github/scripts/run_in_docker.sh {0}
     env:
+      BMG_IMAGE: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
       # OpenVINO on XPU needs OpenCL on Level Zero, which Battlemage enables only with EnableLEO=1.
       EnableLEO: "1"
 
     steps:
+      - name: Prepare runner
+        shell: bash
+        run: |
+          render_gid=$(stat -c %g /dev/dri/renderD* | sort -u)
+          if [ "$(echo "$render_gid" | wc -l)" -ne 1 ]; then
+            echo "::error::/dev/dri/renderD* belong to more than one group: $render_gid"
+            exit 1
+          fi
+          docker run --rm \
+            --volume "$RUNNER_WORKSPACE:/runner/workspace" \
+            --volume "$RUNNER_TOOL_CACHE:/runner/tool" \
+            --volume "$RUNNER_TEMP:/runner/temp" \
+            ubuntu:26.04 \
+            chown -R "$(id -u):$(id -g)" /runner
+          mkdir -p "$RUNNER_TEMP/container-home" "$RUNNER_TEMP/container-tmp"
+          {
+            echo "BMG_UID=$(id -u)"
+            echo "BMG_GID=$(id -g)"
+            echo "BMG_RENDER_GID=$render_gid"
+            echo "USER=$(id -un)"
+          } >> "$GITHUB_ENV"
+
+      - name: Remove the previous checkout
+        shell: bash
+        run: |
+          # Some installed packages contain read-only directories.
+          if [ -d torch-tweak ]; then
+            find torch-tweak -type d ! -perm -u=rwx -exec chmod u+rwx {} \;
+          fi
+          rm -rf torch-tweak
+
       - name: Checkout Torch Tweak repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: torch-tweak
 
-      - name: Install drivers and required packages
+      - name: Pull GPU image
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # extra proxy inherited to docker has to be removed
-          unset no_proxy
-          unset NO_PROXY
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-auth"
+          mkdir -p "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker pull "$BMG_IMAGE"
 
-          apt-get update -y
-          apt-get install -y software-properties-common
-          add-apt-repository -y ppa:kobuk-team/intel-graphics
-          apt-get update -y
-          apt-get install -y \
-            build-essential \
-            clinfo \
-            git \
-            hwinfo \
-            intel-gsc \
-            intel-media-va-driver-non-free \
-            intel-metrics-discovery \
-            intel-ocloc \
-            intel-opencl-icd \
-            libmfx-gen1 \
-            libva-glx2 \
-            libvpl2 \
-            libvpl-tools \
-            libze1 \
-            libze-dev \
-            libze-intel-gpu1 \
-            python3 \
-            python3-pip \
-            python3-venv \
-            va-driver-all \
-            vainfo
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        env:
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/container-home/.local/share/uv/python
 
       - name: Create venv
         run: |
-          python3 -m venv /opt/venv
-          echo "/opt/venv/bin" >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       # Install xpu (important!) and dev dependencies (they include tests' deps plus extras for CI).
       - name: Install Torch Tweak
