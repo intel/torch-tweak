@@ -278,7 +278,12 @@ A change in a placeholder value is caught only when it changes that output.
 Give such a module another `name` when that value changes.
 A module that gives another output for the same input is not compared, nor is one whose strategy has the correctness check disabled.
 A call inside `untuned()` does not build the published backend. The next call outside the block does.
-OpenVINO compiles the IR published there instead of converting the module again.
+OpenVINO loads the compiled model published there, or compiles the published IR, instead of converting the module again.
+
+Before it tunes and after it publishes, an instance removes the published selections under `<cache dir>` that were restored or published longest ago, until they fit `TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES` bytes.
+The limit is 64 GiB when the variable is unset, and `0` sets no limit.
+The selection just published and newer ones stay even over the limit, and the instance then logs a warning.
+A process keeps running a backend whose published selection another process removed.
 
 ## Dry Run Mode
 

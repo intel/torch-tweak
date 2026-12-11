@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "torch_tweak"
+PUBLISHED_CACHE_MAX_BYTES_VARIABLE = "TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES"
+DEFAULT_PUBLISHED_CACHE_MAX_BYTES = 64 << 30
 DEFAULT_MIN_NUM_SAMPLES = 100
 DEFAULT_MAX_NUM_SAMPLES_STORED = 1  # you can set infinity if you want to store/use all samples
 
@@ -28,6 +30,26 @@ DEFAULT_DEVICE_AFTER_TUNING = "meta"
 # Console output configuration
 CONSOLE_OUTPUT_ENABLE = os.getenv("TORCH_TWEAK_CONSOLE_OUTPUT") in ("1", "true", "True", "yes", "Yes", "YES")
 SYSTEM_MONITOR_ENABLE = os.getenv("TORCH_TWEAK_SYSTEM_MONITOR") in ("1", "true", "True", "yes", "Yes", "YES")
+
+
+def torch_tweak_published_cache_max_bytes() -> int | None:
+    """The bytes that the selections `OnlineTunedModule` publishes may take, None for no limit.
+
+    Read from TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES, where 0 means no limit.
+
+    Raises:
+        ValueError: The variable is not a non-negative integer.
+    """
+    value = os.environ.get(PUBLISHED_CACHE_MAX_BYTES_VARIABLE)
+    if value is None:
+        return DEFAULT_PUBLISHED_CACHE_MAX_BYTES
+    try:
+        limit = int(value)
+    except ValueError as error:
+        raise ValueError(f"{PUBLISHED_CACHE_MAX_BYTES_VARIABLE} must be a number of bytes, not {value!r}") from error
+    if limit < 0:
+        raise ValueError(f"{PUBLISHED_CACHE_MAX_BYTES_VARIABLE} must not be negative, not {value!r}")
+    return limit or None
 
 
 def torch_tweak_cache_dir() -> Path:
