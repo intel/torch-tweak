@@ -145,6 +145,7 @@ class TuneStrategy(ABC):
                         reference_outputs[index],
                         outputs,
                         tolerance_floor=backend.output_tolerance,
+                        batch_size=graph_spec.input_spec.batch_axis_length(args, kwargs),
                         name=output_name,
                     )
 
@@ -160,7 +161,7 @@ class TuneStrategy(ABC):
                 try:
                     # A module that returns NaN is rejected later, by the check of each backend.
                     check_output_correctness(outputs[0], name=name)
-                    check_outputs_match(outputs[0], module(*deepcopy(args), **deepcopy(kwargs)))
+                    check_outputs_match(outputs[0], module(*deepcopy(args), **deepcopy(kwargs)), allow_outliers=False)
                 except CorrectnessValueError:
                     pass
                 except CorrectnessMismatchError as error:

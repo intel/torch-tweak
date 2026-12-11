@@ -19,7 +19,7 @@ import pytest
 import torch
 import torch._dynamo.testing
 
-from tests.toy_backends import BuildFailsBackend, OffloadingBackend, SleepBackend
+from tests.toy_backends import BuildFailsBackend, OffloadingBackend, OffsetBackend, SleepBackend
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
 from torch_tweak.torch.backend import TorchInductorBackend
@@ -1581,6 +1581,31 @@ def test_a_later_module_with_random_outputs_restores_the_selection():
     strategy = checking_strategy()
 
     OnlineTunedModule(Noisy(), "noisy", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+class MovingOutlier(torch.nn.Module):
+    """Doubles and adds 1e-3 to the element at the index of the call."""
+
+    def __init__(self):
+        super().__init__()
+        self.linear = doubling()
+        self.calls = 0
+
+    def forward(self, x):
+        y = self.linear(x)
+        y.view(-1)[self.calls] += 1e-3
+        self.calls += 1
+        return y
+
+
+def test_a_later_module_with_outliers_between_calls_keeps_the_restored_selection():
+    sample = torch.ones(65_536, 2)
+    OnlineTunedModule(MovingOutlier(), "outlier", strategy=checking_strategy([OffsetBackend(1.0)]))(sample)
+    strategy = checking_strategy([OffsetBackend(1.0)])
+
+    OnlineTunedModule(MovingOutlier(), "outlier", strategy=strategy)(sample)
 
     assert strategy.tune_calls == 0
 

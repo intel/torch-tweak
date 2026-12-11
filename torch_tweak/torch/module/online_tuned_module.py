@@ -446,7 +446,7 @@ class OnlineTunedModule:
         with torch.no_grad():
             again = self._module(*args, **kwargs)
         try:
-            check_outputs_match(output, again)
+            check_outputs_match(output, again, allow_outliers=False)
         except CorrectnessMismatchError:
             return True
         return False
