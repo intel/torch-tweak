@@ -325,7 +325,7 @@ To write a custom backend, extend the `Backend` base class and `BackendConfig` d
 - `to_dict()` - Serializes backend state; includes `Path` objects for artifacts to bundle in checkpoints.
 - `from_dict()` - Reconstructs a backend instance from the serialized state.
 - `_build()` - Builds backend artifacts for a specific module/graph and returns a ready backend.
-- `_activate()` - Loads/initializes the backend for inference after it was inactive or checkpoint-loaded.
+- `_activate()` - Loads/initializes the backend for inference after it was inactive or checkpoint-loaded. When it raises, it must leave nothing that a later `_activate()` relies on, since `OnlineTunedModule` activates once more after a failure. It must keep the addresses of the module parameters and buffers, since an active XPU graph of another shape keeps reading them.
 - `_deactivate()` - Releases runtime resources and makes the backend inactive.
 - `_deploy()` - Finalizes the backend for deployment; after this it cannot change state.
 - `_infer()` - Executes inference with the backend for the provided inputs.
@@ -335,6 +335,9 @@ Set the class attribute `requires_original_module` to `True` when the backend ke
 Set `output_tolerance` when the backend changes the results on purpose, for example by quantizing or by computing in a
 lower precision. The correctness check then allows that difference from the module outputs, relative to their largest
 magnitude. The default is `0.0`, which keeps the tolerance of the output dtype.
+
+Set `holds_weight_copy` to `True` when the active backend holds its own copy of the module weights on the device.
+`OnlineTunedModule` then keeps at most `max_active_weight_copies` such backends active. The default is `False`.
 
 For serialization with `tt.load` and `tt.save`, the `to_dict` and `from_dict` methods are used. Anything placed in the dictionary will be saved and restored as a checkpoint. Path objects will be copied to the checkpoints folder and can be used by a backend in the `_deploy` method.
 

@@ -10,7 +10,7 @@ import logging
 import os
 import threading
 import weakref
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +23,8 @@ import torch._dynamo.testing
 from tests.toy_backends import BuildFailsBackend, OffloadingBackend, OffsetBackend, SleepBackend
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
-from torch_tweak.torch.backend import TorchInductorBackend
+from torch_tweak.torch.backend import TorchInductorBackend, XPUGraphBackend
+from torch_tweak.torch.backend import backend as backend_module
 from torch_tweak.torch.backend.openvino import (
     OpenVINOBackend,
     OpenVINOBackendConfig,
@@ -118,14 +119,395 @@ def test_tuning_new_shapes_deactivates_the_backend_of_the_last_call():
     assert [backend.is_active for backend in online.backends.values()] == [False, True]
 
 
-def test_calling_tuned_shapes_again_activates_their_backend():
+def test_backends_of_alternating_shapes_stay_active():
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
     online(torch.tensor([[1.0, 3.0]]))
     online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
 
     online(torch.tensor([[4.0, 5.0]]))
 
-    assert [backend.is_active for backend in online.backends.values()] == [True, False]
+    assert [backend.is_active for backend in online.backends.values()] == [True, True]
+
+
+class CountingBackend(SleepBackend):
+    """Counts the activations after its build."""
+
+    def __init__(self):
+        super().__init__()
+        self.activations = 0
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        self._module = module
+        return self
+
+    def _activate(self):
+        self.activations += 1
+
+
+def rows(count: int) -> torch.Tensor:
+    return torch.ones(count, 2)
+
+
+def test_alternating_two_shapes_reactivates_the_first_backend_once():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=unchecked_strategy(CountingBackend()))
+
+    online(rows(1))
+    online(rows(2))
+    online(rows(1))
+    online(rows(2))
+    online(rows(1))
+    online(rows(2))
+
+    assert [backend.activations for backend in online.backends.values()] == [1, 0]
+
+
+def test_one_active_shape_activates_on_every_switch():
+    online = OnlineTunedModule(
+        doubling(), "doubling", strategy=unchecked_strategy(CountingBackend()), max_active_shapes=1
+    )
+
+    online(rows(1))
+    online(rows(2))
+    online(rows(1))
+    online(rows(2))
+
+    assert [backend.activations for backend in online.backends.values()] == [1, 1]
+
+
+def test_the_least_recently_used_shape_is_deactivated_first():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), max_active_shapes=2)
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+    online(rows(1))
+    online(rows(3))
+
+    online(rows(2))
+
+    assert [backend.is_active for backend in online.backends.values()] == [False, True, True]
+
+
+class SmallInputBackend(SleepBackend):
+    """Builds only for inputs of up to two rows."""
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        (args, _), *_ = data
+        if args[0].shape[0] > 2:
+            raise ValueError("too many rows")
+        return super()._build(module, graph_spec, data, cache_dir)
+
+
+class WeightCopyBackend(SmallInputBackend):
+    holds_weight_copy = True
+
+
+def weight_copies_up_to_two_rows(**limits) -> OnlineTunedModule:
+    """Selects a weight-copy backend for up to two rows and a plain one for more rows."""
+    strategy = FirstWinsStrategy(backends=[WeightCopyBackend(), SleepBackend()])
+    strategy.enable_find_max_batch_size(False)
+    return OnlineTunedModule(doubling(), "doubling", strategy=strategy, **limits)
+
+
+def test_weight_copy_limit_deactivates_the_copy_and_keeps_an_older_plain_backend():
+    online = weight_copies_up_to_two_rows(max_active_shapes=2)
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+    online(rows(1))
+
+    online(rows(2))
+
+    assert [backend.is_active for backend in online.backends.values()] == [False, True, True]
+
+
+def test_shape_limit_deactivates_a_plain_backend_while_weight_copies_have_room():
+    online = weight_copies_up_to_two_rows(max_active_shapes=2, max_active_weight_copies=2)
+    online(rows(3))
+    online(rows(1))
+    online(rows(4))
+    online(rows(3))
+    online(rows(1))
+
+    online(rows(4))
+
+    assert [backend.is_active for backend in online.backends.values()] == [False, True, True]
+
+
+def test_shape_limit_deactivates_a_plain_backend_for_a_second_weight_copy():
+    online = weight_copies_up_to_two_rows(max_active_shapes=2, max_active_weight_copies=2)
+    online(rows(3))
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+    online(rows(1))
+
+    online(rows(2))
+
+    assert [backend.is_active for backend in online.backends.values()] == [False, True, True]
+
+
+def test_plain_backend_activates_next_to_a_weight_copy_at_its_limit():
+    online = weight_copies_up_to_two_rows()
+    online(rows(3))
+    online(rows(1))
+
+    online(rows(3))
+
+    assert [backend.is_active for backend in online.backends.values()] == [True, True]
+
+
+class AlwaysWeightCopyBackend(SleepBackend):
+    holds_weight_copy = True
+
+
+def test_weight_copy_limit_deactivates_the_least_recently_used_copy():
+    online = OnlineTunedModule(
+        doubling(), "doubling", strategy=sleep_strategy([AlwaysWeightCopyBackend()]), max_active_weight_copies=2
+    )
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+    online(rows(1))
+
+    online(rows(2))
+
+    assert [backend.is_active for backend in online.backends.values()] == [True, True, False]
+
+
+class RecordsActiveBackends(torch.nn.Module):
+    """Doubles its input and records which backends of `online` are active during each call.
+
+    `records` is a deque, since the key of a published selection covers the items of a list attribute.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.layer = doubling()
+        self.online = None
+        self.records = deque()
+
+    def record(self):
+        if self.online is not None:
+            self.records.append(tuple(backend.is_active for backend in self.online.backends.values()))
+
+    def forward(self, x):
+        self.record()
+        return self.layer(x)
+
+
+class RecordsOnBuildBackend(SleepBackend):
+    def _build(self, module, graph_spec, data, cache_dir):
+        module.record()
+        return super()._build(module, graph_spec, data, cache_dir)
+
+
+def recording_strategy() -> CountingStrategy:
+    return sleep_strategy([RecordsOnBuildBackend()])
+
+
+def recording_online() -> tuple[RecordsActiveBackends, OnlineTunedModule]:
+    module = RecordsActiveBackends()
+    online = OnlineTunedModule(module, "records", strategy=recording_strategy())
+    module.online = online
+    return module, online
+
+
+def test_new_shape_is_run_and_tuned_with_every_backend_inactive():
+    module, online = recording_online()
+    online(rows(1))
+    online(rows(2))
+    online(rows(1))
+    module.records.clear()
+
+    online(rows(3))
+
+    assert set(module.records) == {(False, False)}
+
+
+def test_new_shape_is_run_and_restored_with_every_backend_inactive():
+    recording_online()[1](rows(1))
+    recording_online()[1](rows(2))
+    module, online = recording_online()
+    online(rows(1))
+    module.records.clear()
+
+    online(rows(2))
+
+    # One record from the module call and one from the restoring build. Tuning would add the profiling calls.
+    assert list(module.records) == [(False,), (False,)]
+
+
+class FailsOnThreeRows(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.layer = doubling()
+
+    def forward(self, x):
+        if x.shape[0] == 3:
+            raise ValueError("three rows")
+        return self.layer(x)
+
+
+def test_earlier_shape_runs_after_a_new_shape_whose_module_call_raised():
+    online = OnlineTunedModule(FailsOnThreeRows(), "fails", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    with pytest.raises(ValueError, match="three rows"):
+        online(rows(3))
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
+def test_call_with_an_uncopyable_input_keeps_the_active_backend():
+    online = OnlineTunedModule(WithOption(), "option", strategy=sleep_strategy(), device=torch.device("cpu"))
+    online(torch.tensor([1.0, 3.0]))
+
+    online(torch.tensor([1.0, 3.0]), option=threading.Lock())
+
+    assert [backend.is_active for backend in online.backends.values()] == [True]
+
+
+def test_call_with_a_failed_shape_keeps_the_active_backend():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([SmallInputBackend()]))
+    online(rows(1))
+    online(rows(3))
+    online(rows(1))
+
+    online(rows(3))
+
+    assert [backend.is_active for backend in online.backends.values()] == [True]
+
+
+def out_of_memory():
+    raise torch.OutOfMemoryError("out of memory")
+
+
+def test_copy_that_runs_out_of_memory_is_retried_and_tuned(mocker):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(rows(1))
+    mocker.patch.object(
+        online_tuned_module, "deepcopy", side_effect=[torch.OutOfMemoryError("out of memory"), ((rows(2),), {})]
+    )
+
+    online(rows(2))
+
+    assert len(online.backends) == 2
+
+
+def test_copy_that_runs_out_of_memory_is_retried_with_the_backends_inactive(monkeypatch):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(rows(1))
+    copies = iter([out_of_memory, lambda: ((rows(2),), {})])
+    seen = []
+
+    def copy_after_recording(value):
+        seen.append([backend.is_active for backend in online.backends.values()])
+        return next(copies)()
+
+    monkeypatch.setattr(online_tuned_module, "deepcopy", copy_after_recording)
+
+    online(rows(2))
+
+    assert seen == [[True], [False]]
+
+
+def test_copy_that_runs_out_of_memory_twice_returns_the_module_output(mocker):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    mocker.patch.object(
+        online_tuned_module, "deepcopy", side_effect=[torch.OutOfMemoryError("first"), torch.OutOfMemoryError("again")]
+    )
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+
+
+def test_shape_whose_copy_runs_out_of_memory_twice_is_not_tuned_again(mocker):
+    strategy = sleep_strategy()
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    mocker.patch.object(
+        online_tuned_module,
+        "deepcopy",
+        side_effect=[torch.OutOfMemoryError("first"), torch.OutOfMemoryError("again"), ((rows(1),), {})],
+    )
+    online(rows(1))
+
+    online(rows(1))
+
+    assert (strategy.tune_calls, online.backends) == (0, {})
+
+
+def test_earlier_shape_runs_after_a_tuning_error_reached_the_caller(monkeypatch):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    with monkeypatch.context() as patch, pytest.raises(OSError, match="No space left on device"):
+        patch.setattr(online_tuned_module, "secure_mkdir", full_disk)
+        online(rows(2))
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
+class WritesIntoBuffer(torch.nn.Module):
+    """Returns a view of a buffer it writes the doubled input into."""
+
+    def __init__(self):
+        super().__init__()
+        self.register_buffer("out", torch.zeros(4, 2))
+
+    def forward(self, x):
+        self.out[: x.shape[0]] = 2 * x
+        return self.out[: x.shape[0]]
+
+
+class RunsTheModuleOnActivationBackend(SleepBackend):
+    """Runs the module on its build sample when it activates, as an XPU graph does when it records."""
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        self._module = module
+        self._data = data
+        return self
+
+    def _activate(self):
+        (args, kwargs), *_ = self._data
+        self._module(*args, **kwargs)
+
+
+def test_output_of_a_new_shape_is_not_overwritten_by_another_backend():
+    online = OnlineTunedModule(
+        WritesIntoBuffer(), "writes", strategy=unchecked_strategy(RunsTheModuleOnActivationBackend())
+    )
+    online(torch.tensor([[1.0, 3.0]]))
+
+    actual = online(torch.tensor([[5.0, 7.0], [9.0, 11.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[10.0, 14.0], [18.0, 22.0]]))
+
+
+@requires_xpu
+def test_alternating_xpu_graph_shapes_return_the_module_output():
+    online = OnlineTunedModule(doubling().to("xpu"), "doubling", strategy=unchecked_strategy(XPUGraphBackend()))
+    online(torch.tensor([[1.0, 3.0]], device="xpu"))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]], device="xpu"))
+    online(torch.tensor([[4.0, 5.0]], device="xpu"))
+
+    actual = online(torch.tensor([[2.0, 4.0], [6.0, 8.0]], device="xpu"))
+
+    torch.testing.assert_close(actual, torch.tensor([[4.0, 8.0], [12.0, 16.0]], device="xpu"))
+
+
+@pytest.mark.parametrize(
+    ("limits", "message"),
+    [
+        ({"max_active_shapes": 0}, "got 0 and 1"),
+        ({"max_active_weight_copies": 0}, "got 4 and 0"),
+    ],
+)
+def test_limits_below_one_are_rejected(limits, message):
+    with pytest.raises(ValueError, match=message):
+        OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), **limits)
 
 
 def test_reactivated_backend_returns_the_module_output():
@@ -1056,7 +1438,8 @@ def test_tuned_shape_inside_untuned_activates_its_backend():
     with online.untuned():
         online(torch.tensor([[4.0, 5.0]]))
 
-    assert [backend.is_active for backend in online.backends.values()] == [True, False]
+    first, _ = online.backends.values()
+    assert first.is_active
 
 
 def test_new_shape_inside_untuned_keeps_the_active_backend():
@@ -1340,6 +1723,467 @@ def test_call_after_reset_with_a_failed_deactivation_restores_the_selection():
     online(torch.tensor([[1.0, 3.0]]))
 
     assert [type(backend) for backend in online.backends.values()] == [DeactivationFailsBackend]
+
+
+class FlakyBackend(SleepBackend):
+    """Fails to activate or to deactivate once the matching flag is set. Fails to infer after a deactivation."""
+
+    activation_fails = False
+    deactivation_fails = False
+    released = False
+
+    def _activate(self):
+        if self.activation_fails:
+            raise RuntimeError("activation failed")
+        self.released = False
+
+    def _deactivate(self):
+        if self.deactivation_fails:
+            raise RuntimeError("deactivation failed")
+        self.released = True
+
+    def _infer(self, *args, **kwargs):
+        if self.released:
+            raise RuntimeError("released")
+        return super()._infer(*args, **kwargs)
+
+
+def three_tuned_shapes(**limits) -> OnlineTunedModule:
+    """Tunes one, two and three rows. Only the backend of three rows stays active."""
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([FlakyBackend()]), **limits)
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+    return online
+
+
+def test_failed_activation_deactivates_the_other_backends():
+    online = three_tuned_shapes()
+    online(rows(1))
+    one, two, three = online.backends.values()
+    two.activation_fails = True
+
+    online(rows(2))
+
+    assert [one.is_active, three.is_active] == [False, False]
+
+
+def test_failed_activation_returns_the_module_output_when_another_backend_fails_to_deactivate():
+    online = three_tuned_shapes()
+    online(rows(1))
+    _, two, three = online.backends.values()
+    two.activation_fails = True
+    three.deactivation_fails = True
+
+    actual = online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0], [10.0, 14.0]]))
+
+
+def test_failed_activation_deactivates_the_backends_after_one_that_fails_to_deactivate():
+    online = three_tuned_shapes()
+    online(rows(1))
+    one, two, three = online.backends.values()
+    two.activation_fails = True
+    three.deactivation_fails = True
+
+    online(rows(2))
+
+    assert [one.is_active, three.is_active] == [False, True]
+
+
+class FitsOnlyAloneBackend(SleepBackend):
+    """Fails to activate while any of `neighbors` is active, as a backend that fits the device memory alone."""
+
+    neighbors = ()
+    activations = 0
+    deactivation_fails = False
+
+    def _activate(self):
+        self.activations += 1
+        if any(neighbor.is_active for neighbor in self.neighbors):
+            raise RuntimeError("[GPU] out of GPU resources")
+
+    def _deactivate(self):
+        if self.deactivation_fails:
+            raise RuntimeError("deactivation failed")
+
+
+class WeightCopyFitsOnlyAloneBackend(FitsOnlyAloneBackend):
+    holds_weight_copy = True
+
+
+def crowded_second_shape(backend=None, **limits) -> OnlineTunedModule:
+    """Tunes one, two and three rows, then calls one row. The backend of two rows fits only alone."""
+    strategy = sleep_strategy([backend or FitsOnlyAloneBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy, **limits)
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+    online(rows(1))
+    one, two, three = online.backends.values()
+    two.neighbors = [one, three]
+    return online
+
+
+def test_backend_that_fits_only_alone_activates_after_the_others_are_deactivated():
+    online = crowded_second_shape()
+
+    online(rows(2))
+
+    assert [backend.is_active for backend in online.backends.values()] == [False, True, False]
+
+
+def test_backend_next_to_one_that_fails_to_deactivate_is_not_activated_again():
+    online = crowded_second_shape()
+    _, two, three = online.backends.values()
+    three.deactivation_fails = True
+    two.activations = 0
+
+    online(rows(2))
+
+    assert two.activations == 1
+
+
+def test_activation_that_passes_alone_names_the_limit_to_lower(caplog):
+    online = crowded_second_shape()
+
+    online(rows(2))
+
+    assert "Lower max_active_shapes, now 4, when" in caplog.text
+
+
+def unwritable_log(*args, **kwargs):
+    raise OSError("No space left on device")
+
+
+def test_failed_recovery_warning_keeps_the_active_shapes_limit(monkeypatch):
+    online = crowded_second_shape(max_active_shapes=2)
+    with monkeypatch.context() as patch, pytest.raises(OSError, match="No space left on device"):
+        patch.setattr(online_tuned_module.logger, "warning", unwritable_log)
+        online(rows(2))
+
+    online(rows(1))
+    online(rows(3))
+
+    assert sum(backend.is_active for backend in online.backends.values()) == 2
+
+
+def test_weight_copy_that_passes_alone_names_the_weight_copy_limit_to_lower(caplog):
+    online = crowded_second_shape(WeightCopyFitsOnlyAloneBackend(), max_active_weight_copies=3)
+
+    online(rows(2))
+
+    assert "Lower max_active_shapes, now 4, or max_active_weight_copies, now 3," in caplog.text
+
+
+def test_weight_copy_recovery_warns_after_a_recovery_without_copies(caplog):
+    online = crowded_second_shape(max_active_weight_copies=3)
+    online(rows(2))
+    one, two, _ = online.backends.values()
+    one.holds_weight_copy = two.holds_weight_copy = True
+    one.neighbors = [two]
+
+    online(rows(1))
+
+    assert "or max_active_weight_copies, now 3," in caplog.text
+
+
+def test_activation_that_passes_alone_warns_once(caplog):
+    online = crowded_second_shape()
+    online(rows(2))
+    online(rows(4))
+    online(rows(1))
+    online(rows(3))
+
+    online(rows(2))
+
+    assert caplog.text.count("passed after they were deactivated") == 1
+
+
+class HoldsMemoryWhileFailingBackend(SleepBackend):
+    """Fails its first activation once `fails` is set, while a local of the failing frame is alive."""
+
+    fails = False
+    memory = None
+
+    def _activate(self):
+        if self.fails:
+            self.fails = False
+            memory = torch.ones(1)
+            self.memory = weakref.ref(memory)
+            raise RuntimeError("out of memory")
+        if self.memory is not None:
+            self.memory_alive_on_retry = self.memory() is not None
+
+
+def test_second_activation_runs_after_the_failed_one_released_its_frames():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([HoldsMemoryWhileFailingBackend()]))
+    online(rows(1))
+    online(rows(2))
+    one, _ = online.backends.values()
+    one.fails = True
+
+    online(rows(1))
+
+    assert one.memory_alive_on_retry is False
+
+
+def test_backend_that_fails_alone_is_not_activated_again():
+    strategy = sleep_strategy([HoldsMemoryWhileFailingBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy, max_active_shapes=1)
+    online(rows(1))
+    online(rows(2))
+    one, two = online.backends.values()
+    one.fails = True
+
+    online(rows(1))
+
+    assert list(online.backends.values()) == [two]
+
+
+class InfersOnlyAloneBackend(SleepBackend):
+    """Fails to infer while any of `neighbors` is active, while a tensor of the failing frame is alive."""
+
+    neighbors = ()
+    error = torch.OutOfMemoryError
+    inferences = 0
+    memory = None
+    deactivation_fails = False
+
+    def _deactivate(self):
+        if self.deactivation_fails:
+            raise RuntimeError("deactivation failed")
+
+    def _infer(self, *args, **kwargs):
+        self.inferences += 1
+        if any(neighbor.is_active for neighbor in self.neighbors):
+            memory = torch.ones(1)
+            self.memory = weakref.ref(memory)
+            raise self.error("XPU out of memory")
+        if self.memory is not None:
+            self.memory_alive_on_retry = self.memory() is not None
+        return super()._infer(*args, **kwargs)
+
+
+def crowded_inference(**limits) -> OnlineTunedModule:
+    """Tunes one and two rows. The inference of one row fits only without the backend of two rows."""
+    strategy = sleep_strategy([InfersOnlyAloneBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy, **limits)
+    online(rows(1))
+    online(rows(2))
+    one, two = online.backends.values()
+    one.neighbors = [two]
+    return online
+
+
+def test_inference_that_fits_only_alone_returns_its_output():
+    online = crowded_inference()
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+
+
+def test_inference_that_passes_alone_names_the_limit_to_lower(caplog):
+    online = crowded_inference()
+
+    online(rows(1))
+
+    assert "Inference failed next to 1 active backends" in caplog.text
+    assert "Lower max_active_shapes, now 4, when" in caplog.text
+
+
+def test_second_inference_runs_after_the_failed_one_released_its_tensors():
+    online = crowded_inference()
+    one, _ = online.backends.values()
+
+    online(rows(1))
+
+    assert one.memory_alive_on_retry is False
+
+
+def test_inference_out_of_memory_alone_reaches_the_caller():
+    online = crowded_inference(max_active_shapes=1)
+    one, _ = online.backends.values()
+    one.neighbors = [one]
+    one.inferences = 0
+
+    with pytest.raises(torch.OutOfMemoryError, match="XPU out of memory"):
+        online(rows(1))
+
+    assert one.inferences == 1
+
+
+def test_inference_next_to_one_that_fails_to_deactivate_is_not_run_again():
+    online = crowded_inference()
+    one, two = online.backends.values()
+    two.deactivation_fails = True
+    one.inferences = 0
+
+    with pytest.raises(torch.OutOfMemoryError, match="XPU out of memory.*another backend stays active"):
+        online(rows(1))
+
+    assert one.inferences == 1
+
+
+class FitsNextToOneBackendModule(torch.nn.Module):
+    """Doubles its input. Runs out of memory while more than one of `backends` is active."""
+
+    def __init__(self):
+        super().__init__()
+        self.linear = doubling()
+        self.backends = ()
+
+    def forward(self, x):
+        if sum(backend.is_active for backend in self.backends) > 1:
+            raise torch.OutOfMemoryError("XPU out of memory")
+        return self.linear(x)
+
+
+def crowded_shape_without_a_backend() -> OnlineTunedModule:
+    """Three rows have no backend, and their module call fits next to one of the two active backends."""
+    module = FitsNextToOneBackendModule()
+    online = OnlineTunedModule(module, "doubling", strategy=sleep_strategy([SmallInputBackend()]))
+    online(rows(3))
+    online(rows(1))
+    online(rows(2))
+    online(rows(1))
+    module.backends = list(online.backends.values())
+    return online
+
+
+def test_shape_without_a_backend_that_fits_next_to_one_backend_returns_the_module_output():
+    online = crowded_shape_without_a_backend()
+
+    actual = online(torch.tensor([[1.0, 3.0], [1.0, 3.0], [1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0], [2.0, 6.0], [2.0, 6.0]]))
+
+
+def test_module_call_that_passes_alone_names_the_limit_to_lower(caplog):
+    online = crowded_shape_without_a_backend()
+
+    online(rows(3))
+
+    assert "Running the module failed next to 2 active backends" in caplog.text
+
+
+class OptionFitsOnlyAloneModule(torch.nn.Module):
+    """Doubles its input. With an option, runs out of memory while any of `backends` is active."""
+
+    def __init__(self):
+        super().__init__()
+        self.linear = doubling()
+        self.backends = ()
+
+    def forward(self, x, option=None):
+        if option is not None and any(backend.is_active for backend in self.backends):
+            raise torch.OutOfMemoryError("XPU out of memory")
+        return self.linear(x)
+
+
+@pytest.mark.parametrize("option", [np.zeros(1), threading.Lock()], ids=["unhashable", "uncopyable"])
+def test_call_without_a_backend_for_its_option_that_fits_only_alone_returns_the_module_output(option):
+    module = OptionFitsOnlyAloneModule()
+    online = OnlineTunedModule(module, "doubling", strategy=sleep_strategy())
+    online(rows(1))
+    module.backends = list(online.backends.values())
+
+    actual = online(torch.tensor([[1.0, 3.0]]), option=option)
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+
+
+def test_new_shape_inside_untuned_that_runs_out_of_memory_keeps_the_active_backend():
+    module = OptionFitsOnlyAloneModule()
+    online = OnlineTunedModule(module, "doubling", strategy=sleep_strategy())
+    online(rows(1))
+    module.backends = list(online.backends.values())
+
+    with online.untuned(), pytest.raises(torch.OutOfMemoryError):
+        online(rows(2), option=0)
+
+    assert [backend.is_active for backend in online.backends.values()] == [True]
+
+
+def test_inference_error_other_than_out_of_memory_reaches_the_caller():
+    online = crowded_inference()
+    one, _ = online.backends.values()
+    one.error = RuntimeError
+
+    with pytest.raises(RuntimeError, match="XPU out of memory"):
+        online(rows(1))
+
+
+def test_failed_eviction_reaches_the_caller():
+    online = three_tuned_shapes(max_active_shapes=1)
+    _, _, three = online.backends.values()
+    three.deactivation_fails = True
+
+    with pytest.raises(RuntimeError, match="deactivation failed"):
+        online(rows(1))
+
+
+def test_failed_deactivation_before_a_new_shape_reaches_the_caller():
+    online = three_tuned_shapes()
+    _, _, three = online.backends.values()
+    three.deactivation_fails = True
+
+    with pytest.raises(RuntimeError, match="deactivation failed"):
+        online(rows(4))
+
+
+def failing_memory_release(device):
+    raise RuntimeError("device error")
+
+
+def test_backend_whose_memory_release_failed_serves_its_shape_again(monkeypatch):
+    online = three_tuned_shapes()
+    online(rows(1))
+    _, two, _ = online.backends.values()
+    two.activation_fails = True
+    with monkeypatch.context() as patch:
+        patch.setattr(backend_module, "free_device_memory", failing_memory_release)
+        online(rows(2))
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+
+
+def test_backend_that_failed_to_be_evicted_is_evicted_by_the_next_call():
+    online = three_tuned_shapes(max_active_shapes=1)
+    _, _, three = online.backends.values()
+    three.deactivation_fails = True
+    with pytest.raises(RuntimeError, match="deactivation failed"):
+        online(rows(1))
+    three.deactivation_fails = False
+
+    online(rows(1))
+
+    assert three.is_active is False
+
+
+def test_reset_deactivates_every_active_backend():
+    online = three_tuned_shapes()
+    online(rows(1))
+    backends = list(online.backends.values())
+
+    online.reset()
+
+    assert [backend.is_active for backend in backends] == [False, False, False]
+
+
+def test_reset_deactivates_the_other_backends_when_one_fails_to_deactivate():
+    online = three_tuned_shapes()
+    online(rows(1))
+    one, _, three = online.backends.values()
+    three.deactivation_fails = True
+
+    online.reset()
+
+    assert one.is_active is False
 
 
 def test_reset_in_an_exception_handler_keeps_the_handled_exception():
