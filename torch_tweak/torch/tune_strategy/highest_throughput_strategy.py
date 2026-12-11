@@ -147,9 +147,7 @@ class HighestThroughputStrategy(TuneStrategyFindMaxBatchSizeExtension):
         max_batch_size = graph_spec.get_max_batch_size()
 
         profiled: list[_ProfiledBackend] = []
-        last_error: Exception | None = None
-
-        backends = self.candidate_backends(device)
+        backends, last_error = self._available(self.candidate_backends(device), device)
 
         # Run all backends with given max batch size.
         for backend in backends:

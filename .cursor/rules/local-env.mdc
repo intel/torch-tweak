@@ -52,12 +52,14 @@ Prefer `uv run ...` over manually activating `.venv/bin/activate`.
 
 `OpenVINOBackend` on XPU needs OpenCL on Level Zero (LEO) in the Intel GPU driver.
 Battlemage enables it only with `EnableLEO=1`.
-Driver 26.35 or newer enables it by default.
+Newer GPUs enable it by default.
 
 The root `conftest.py` sets `EnableLEO=1` for pytest.
 The GPU test job and the nightly workflow set it in their environment, so examples get it too.
-A script or `python -` run outside pytest needs `EnableLEO=1` in its environment, or the build raises `LevelZeroInteropError`.
-The driver reads the variable at the first OpenCL call in the process, so setting `os.environ` later has no effect.
+A script or `python -` run outside pytest needs `EnableLEO=1` in its environment.
+Without it, the build raises `LevelZeroInteropError`, and strategies with several backends skip OpenVINO.
+The driver reads the variable when the process first loads it, through Level Zero or OpenCL.
+The first XPU tensor or `ov.Core().available_devices` is enough, so setting `os.environ` later has no effect.
 
 Tests that need LEO carry `requires_leo` from `tests/utilities/helpers.py` and skip without it.
 
