@@ -6,7 +6,8 @@
 
 import hashlib
 import itertools
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Optional
 
 import torch
@@ -46,9 +47,16 @@ def format_num_parameters(num: int) -> str:
 FINGERPRINT_THREADS = 4
 
 
-def _values_digest(tensor: torch.Tensor) -> bytes:
-    values = tensor.detach().resolve_conj().resolve_neg().reshape(-1).contiguous().cpu()
+def _host_values(tensor: torch.Tensor) -> torch.Tensor:
+    return tensor.detach().resolve_conj().resolve_neg().reshape(-1).contiguous().cpu()
+
+
+def _host_digest(values: torch.Tensor) -> bytes:
     return hashlib.sha256(values.view(torch.uint8).numpy()).digest()
+
+
+def _values_digest(tensor: torch.Tensor) -> bytes:
+    return _host_digest(_host_values(tensor))
 
 
 def weights_fingerprint(module: nn.Module) -> str:
@@ -56,7 +64,9 @@ def weights_fingerprint(module: nn.Module) -> str:
 
     The values are hashed in logical order, so the memory layout and the device do not change the fingerprint.
     The tensors are hashed in name order, so the order in which the module registered them does not change it either.
-    `FINGERPRINT_THREADS` threads copy and hash the tensors, since both release the GIL.
+    The calling thread copies the tensors to the host one at a time. After a failure of the XPU runtime the next copy
+    can hang, and a pool thread that hangs keeps the process from exiting.
+    `FINGERPRINT_THREADS` threads hash the copies, since hashing releases the GIL. At most that many copies wait.
 
     >>> layer = nn.Linear(2, 2)
     >>> before = weights_fingerprint(layer)
@@ -68,12 +78,21 @@ def weights_fingerprint(module: nn.Module) -> str:
     False
     """
     digest = hashlib.sha256()
-    state = sorted(module.state_dict().items())
+    pending: deque[tuple[bytes, Future[bytes]]] = deque()
+
+    def add_oldest() -> None:
+        header, values_digest = pending.popleft()
+        digest.update(header)
+        digest.update(values_digest.result())
+
     with ThreadPoolExecutor(max_workers=FINGERPRINT_THREADS) as pool:
-        digests = pool.map(_values_digest, (tensor for _, tensor in state))
-        for (name, tensor), values_digest in zip(state, digests, strict=True):
-            digest.update(f"{name}:{tuple(tensor.shape)}:{tensor.dtype};".encode())
-            digest.update(values_digest)
+        for name, tensor in sorted(module.state_dict().items()):
+            if len(pending) == FINGERPRINT_THREADS:
+                add_oldest()
+            header = f"{name}:{tuple(tensor.shape)}:{tensor.dtype};".encode()
+            pending.append((header, pool.submit(_host_digest, _host_values(tensor))))
+        while pending:
+            add_oldest()
     return digest.hexdigest()[:16]
 
 
