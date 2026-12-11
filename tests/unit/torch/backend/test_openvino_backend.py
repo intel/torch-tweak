@@ -418,6 +418,115 @@ def test_openvino_backend_without_reuse_ir_converts_the_module_again(tmp_path, t
     torch.testing.assert_close(actual.cpu(), torch.tensor([[3.0, 6.0]]))
 
 
+def _caching_backend(**fields) -> OpenVINOBackend:
+    return OpenVINOBackend(OpenVINOBackendConfig(cache_compiled=True, **fields))
+
+
+def test_openvino_backend_on_cpu_keeps_no_compiled_model_by_default(tmp_path):
+    sample = ((torch.tensor([[1.0, 2.0]]),), {})
+    backend_build(OpenVINOBackend(), _scaling(2.0), [sample], tmp_path, torch.device("cpu"))
+
+    assert not (tmp_path / "openvino_compiled").exists()
+
+
+@requires_leo
+def test_openvino_backend_on_xpu_keeps_the_compiled_model_by_default(tmp_path):
+    sample = ((torch.tensor([[1.0, 2.0]], device="xpu"),), {})
+    backend_build(OpenVINOBackend(), _scaling(2.0), [sample], tmp_path, torch.device("xpu"))
+
+    assert [path.suffix for path in (tmp_path / "openvino_compiled").iterdir()] == [".blob"]
+
+
+def test_openvino_backend_keeps_the_compiled_model_next_to_the_ir(tmp_path, torch_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
+
+    assert [path.suffix for path in (tmp_path / "openvino_compiled").iterdir()] == [".blob"]
+
+
+def test_openvino_backend_without_cache_compiled_keeps_no_compiled_model(tmp_path, torch_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    backend_build(
+        OpenVINOBackend(OpenVINOBackendConfig(cache_compiled=False)), _scaling(2.0), [sample], tmp_path, torch_device
+    )
+
+    assert not (tmp_path / "openvino_compiled").exists()
+
+
+def test_openvino_backend_converting_a_new_ir_drops_the_old_compiled_model(tmp_path, torch_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
+    backend_build(_caching_backend(), _scaling(3.0), [sample], tmp_path, torch_device)
+
+    assert len(list((tmp_path / "openvino_compiled").iterdir())) == 1
+
+
+def test_openvino_backend_converting_an_ir_drops_files_a_hit_would_keep(tmp_path, torch_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
+    (tmp_path / "openvino_compiled" / "left_by_an_ended_process.blob").write_bytes(b"")
+
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
+
+    assert "left_by_an_ended_process.blob" not in [path.name for path in (tmp_path / "openvino_compiled").iterdir()]
+
+
+def test_openvino_backend_compiling_a_replaced_ir_drops_the_old_compiled_model(tmp_path, torch_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    (tmp_path / "old").mkdir()
+    (tmp_path / "new").mkdir()
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path / "old", torch_device)
+    backend_build(_caching_backend(), _scaling(3.0), [sample], tmp_path / "new", torch_device)
+    shutil.copytree(tmp_path / "new" / "openvino", tmp_path / "old" / "openvino", dirs_exist_ok=True)
+
+    backend_build(_caching_backend(reuse_ir=True), _scaling(3.0), [sample], tmp_path / "old", torch_device)
+
+    assert len(list((tmp_path / "old" / "openvino_compiled").iterdir())) == 1
+
+
+def test_openvino_backend_saves_only_the_ir_in_a_checkpoint(tmp_path, torch_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    backend = backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
+
+    saved_dir = backend.to_dict()[OpenVINOBackend.STATE_OV_MODEL_DIR]
+
+    assert sorted(path.name for path in saved_dir.iterdir()) == ["model.bin", "model.xml"]
+
+
+def test_openvino_backend_compiles_when_it_cannot_create_the_compiled_directory(tmp_path, torch_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    # A file in its place stops root too, which a read-only parent does not.
+    (tmp_path / "openvino_compiled").write_bytes(b"")
+    backend = backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
+
+    actual = backend.infer(*sample[0])
+
+    torch.testing.assert_close(actual.cpu(), torch.tensor([[2.0, 4.0]]))
+
+
+def test_openvino_backend_logs_why_it_cannot_create_the_compiled_directory_as_text(caplog, tmp_path, torch_device):
+    """A record whose args hold the exception keeps its frames and the model they reference."""
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    (tmp_path / "openvino_compiled").write_bytes(b"")
+
+    with caplog.at_level(logging.WARNING):
+        backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
+
+    (record,) = [record for record in caplog.records if "compiled model is not kept" in record.getMessage()]
+    assert isinstance(record.args[1], str)
+
+
+def test_openvino_backend_activated_again_returns_the_module_output(tmp_path, torch_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    backend = backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
+    backend.deactivate()
+    backend.activate()
+
+    actual = backend.infer(*sample[0])
+
+    torch.testing.assert_close(actual.cpu(), torch.tensor([[2.0, 4.0]]))
+
+
 def test_openvino_backend_with_reuse_ir_converts_when_the_ir_misses_its_weights(tmp_path, torch_device):
     sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
     config = OpenVINOBackendConfig(reuse_ir=True)
@@ -2184,6 +2293,24 @@ def test_openvino_xpu_build_after_a_failed_infer_request_runs_on_the_xpu(tmp_pat
     actual = backend.infer(torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], device="xpu"))
 
     torch.testing.assert_close(actual, torch.tensor([[2.0, 4.0, 6.0], [8.0, 10.0, 12.0]], device="xpu"))
+
+
+@requires_leo
+def test_openvino_xpu_build_with_a_failed_infer_request_drops_the_old_compiled_model(tmp_path, monkeypatch):
+    device = torch.device("xpu")
+    sample = ((torch.tensor([[1.0, 2.0]], device=device),), {})
+    (tmp_path / "old").mkdir()
+    (tmp_path / "new").mkdir()
+    backend_build(OpenVINOBackend(), _scaling(2.0), [sample], tmp_path / "old", device)
+    backend_build(OpenVINOBackend(), _scaling(3.0), [sample], tmp_path / "new", device)
+    shutil.copytree(tmp_path / "new" / "openvino", tmp_path / "old" / "openvino", dirs_exist_ok=True)
+    config = OpenVINOBackendConfig(reuse_ir=True)
+    monkeypatch.setattr(openvino_backend, "XpuInferRequest", _FailingInferRequest)
+
+    with pytest.raises(RuntimeError, match="create_infer_request failed"):
+        backend_build(OpenVINOBackend(config), _scaling(3.0), [sample], tmp_path / "old", device)
+
+    assert len(list((tmp_path / "old" / "openvino_compiled").iterdir())) == 1
 
 
 @requires_xpu
