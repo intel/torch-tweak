@@ -18,6 +18,7 @@ from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.module.sample_metadata import SampleMetadata
 from torch_tweak.torch.module.tensor_spec import logical_batch_bounds
+from torch_tweak.torch.utils.xpu import raise_if_device_failed
 from torch_tweak.utils.trace import annotate
 
 logger = getLogger(__name__)
@@ -283,6 +284,7 @@ class XPUGraphBackend(Backend):
                 try:
                     self._recordings[size] = self._record_size(size, largest, buffer)
                 except torch.OutOfMemoryError as error:
+                    raise_if_device_failed(error)
                     if size == sizes[0]:
                         raise
                     # `str(error)`, because a record whose args hold `error` keeps its frames alive.
@@ -294,7 +296,8 @@ class XPUGraphBackend(Backend):
                     torch.xpu.empty_cache()
             self._recordings = dict(sorted(self._recordings.items()))
             self._replay_matches_eager()
-        except Exception:
+        except Exception as error:
+            raise_if_device_failed(error)
             self._release_graphs()
             raise
         logger.info("XPU graphs recorded for batch sizes %s.", self.recorded_batch_sizes)
@@ -377,7 +380,8 @@ class XPUGraphBackend(Backend):
             for leaf, axes in zip(captured_leaves, self._layout.output_axes, strict=True):
                 if isinstance(leaf, torch.Tensor) and any(leaf.shape[a] != m * size for a, m in axes.items()):
                     raise RuntimeError("XPU graph batch axis does not scale with the batch size")
-        except Exception:
+        except Exception as error:
+            raise_if_device_failed(error)
             graph.reset()
             raise
         # Recording runs on default_capture_stream. replay runs on the current stream.

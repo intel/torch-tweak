@@ -15,6 +15,7 @@ import torch.nn as nn
 from tests.toy_backends import (
     AllocateThenFailBackend,
     BuildFailsBackend,
+    DeviceFailsBackend,
     MemoryProbeBackend,
     OffsetBackend,
     SleepBackend,
@@ -27,6 +28,7 @@ from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.tunable_module import ModuleState
 from torch_tweak.torch.tune_strategy.first_wins_strategy import FirstWinsStrategy
 from torch_tweak.torch.tune_strategy.tune_strategy import NoCorrectBackendError
+from torch_tweak.torch.utils.xpu import DeviceFailedError
 
 
 @pytest.fixture
@@ -261,3 +263,10 @@ def test_backend_whose_output_differs_from_the_module_is_skipped(torch_device, t
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
     assert selected.name == "SleepBackend with sleep time 0.01"
+
+
+def test_device_failure_stops_the_tune_before_the_next_backend(torch_device, tmp_path):
+    strategy = FirstWinsStrategy(backends=[DeviceFailsBackend(), SleepBackend()])
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))

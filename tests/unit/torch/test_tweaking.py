@@ -8,8 +8,9 @@ import pytest
 import torch
 import torch.nn as nn
 
+from tests.toy_backends import LEVEL_ZERO_OUT_OF_DEVICE_MEMORY, DeviceFailsBackend
 from tests.utilities.helpers import requires_xpu
-from torch_tweak.torch import tweaking
+from torch_tweak.torch import DeviceFailedError, tweaking
 from torch_tweak.torch.backend import TorchEagerBackend
 from torch_tweak.torch.config import torch_tweak_cache_dir
 from torch_tweak.torch.dataloader import DataLoaderFactory
@@ -530,6 +531,83 @@ def test_depth_that_failed_to_install_reports_the_error(mocker, model, sample):
     assert [r.error for r in result.depths] == [None, None, "RuntimeError: activation failed"]
 
 
+class _MlpFailingOnTheDeviceAfterSearchBackend(_MlpFailingAfterSearchBackend):
+    def _activate(self):
+        module = self._orig_module
+        if self.search_done and isinstance(module, nn.Linear) and module.out_features == 8:
+            raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
+def test_device_failure_in_the_install_moves_no_module_back_to_the_device(mocker, model, sample):
+    _measure_then_end_search(mocker, [10.0, 5.0, 3.0, 1.0])
+    moved_after_the_search = []
+
+    def restore_device(wrapper):
+        moved_after_the_search.append(_MlpFailingAfterSearchBackend.search_done)
+
+    mocker.patch.object(TunableModule, "restore_device", autospec=True, side_effect=restore_device)
+    strategy = FirstWinsStrategy(backends=[_MlpFailingOnTheDeviceAfterSearchBackend()])
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        _tweak(model, sample, strategy=strategy)
+
+    assert moved_after_the_search
+    assert not any(moved_after_the_search)
+    assert [type(m) for m in (model.layers[0], model.layers[0].mlp, model.head)] == [_Block, nn.Linear, nn.Linear]
+
+
+def test_device_failure_while_tuning_a_depth_moves_no_module_back_to_the_device(mocker, model, sample):
+    restore_device = mocker.spy(TunableModule, "restore_device")
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        _tweak(model, sample, strategy=FirstWinsStrategy(backends=[DeviceFailsBackend()]))
+
+    restore_device.assert_not_called()
+    assert type(model.layers[0]) is _Block
+
+
+def test_device_failure_while_offloading_detaches_the_model(mocker, model, sample):
+    _fake_measure(mocker, [10.0, 5.0, 3.0, 1.0])
+    mocker.patch.object(
+        TunableModule, "offload_after_tuning", side_effect=RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+    )
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        _tweak(model, sample)
+
+    assert [type(m) for m in (model.layers[0], model.layers[0].mlp, model.head)] == [_Block, nn.Linear, nn.Linear]
+
+
+def test_interrupt_while_deactivating_moves_the_modules_back_to_their_device(mocker, model, sample):
+    mocker.patch.object(TunableModule, "deactivate", side_effect=KeyboardInterrupt("canceled"))
+    restore_device = mocker.spy(TunableModule, "restore_device")
+
+    with pytest.raises(KeyboardInterrupt, match="canceled"):
+        _tweak(model, sample, max_depth=0)
+
+    restore_device.assert_called_once()
+
+
+def test_device_failure_while_deactivating_moves_no_module_back_to_the_device(mocker, model, sample):
+    mocker.patch.object(TunableModule, "deactivate", side_effect=RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY))
+    restore_device = mocker.spy(TunableModule, "restore_device")
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        _tweak(model, sample, max_depth=0)
+
+    restore_device.assert_not_called()
+
+
+class _FailsOnTheDevice(nn.Module):
+    def forward(self, x):
+        raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
+def test_device_failure_outside_a_depth_reaches_the_caller(sample):
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        _tweak(_FailsOnTheDevice(), sample)
+
+
 class _FailingToDeactivateBackend(TorchEagerBackend):
     def _deactivate(self):
         raise RuntimeError("deactivation failed")
@@ -661,9 +739,9 @@ def test_out_of_memory_while_copying_a_sample_is_not_reported_as_an_autograd_pro
         _tweak(model, sample)
 
 
-def test_device_error_while_copying_a_sample_is_not_reported_as_an_autograd_problem(mocker, model, sample):
+def test_other_error_while_copying_a_sample_is_not_reported_as_an_autograd_problem(mocker, model, sample):
     copy_module = mocker.patch("torch_tweak.torch.tweaking.copy")
-    copy_module.deepcopy.side_effect = RuntimeError("UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY")
+    copy_module.deepcopy.side_effect = RuntimeError("Copy failed")
 
-    with pytest.raises(RuntimeError, match=r"^UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY$"):
+    with pytest.raises(RuntimeError, match=r"^Copy failed$"):
         _tweak(model, sample)

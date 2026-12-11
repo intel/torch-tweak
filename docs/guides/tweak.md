@@ -94,6 +94,8 @@ A depth that fails is reported in `result.depths` and skipped.
 A module that fails to tune runs its original forward and is not installed.
 A depth where every module fails to tune is skipped.
 When the winning depth fails to install, it is reported in `result.depths`, and the next best depth is installed.
+A failure of the XPU runtime, such as `UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY`, raises `DeviceFailedError` and stops `tweak`.
+The next work on that device can hang, so start a new process.
 
 ## Cost
 

@@ -110,6 +110,16 @@ class BuildFailsBackend(SleepBackend):
         raise self.exception_class("Build failed")
 
 
+LEVEL_ZERO_OUT_OF_DEVICE_MEMORY = "level_zero backend failed with error: 39 (UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY)"
+
+
+class DeviceFailsBackend(SleepBackend):
+    """Fails every inference with the error PyTorch raises when a Level Zero copy runs out of device memory."""
+
+    def _infer(self, *args, **kwargs):
+        raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
 class AllocatingBackend(SleepBackend):
     """Allocates `nbytes` of device memory and keeps it while it is alive."""
 

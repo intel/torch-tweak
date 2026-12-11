@@ -10,6 +10,7 @@ import weakref
 import pytest
 import torch
 
+from tests.toy_backends import LEVEL_ZERO_OUT_OF_DEVICE_MEMORY
 from tests.toy_models.torch_models import ToyTorchModel
 from torch_tweak.torch import TunableModule
 from torch_tweak.torch.backend import TorchEagerBackend
@@ -27,6 +28,7 @@ from torch_tweak.torch.task.profiling.measuring_strategy import (
 from torch_tweak.torch.task.profiling.metrics import get_throughput, is_throughput_saturated
 from torch_tweak.torch.task.profiling.profiling import ProfilingResult, profile, profile_backend
 from torch_tweak.torch.task.profiling.profiling_stop_strategy import ThroughputSaturatedProfilingStopStrategy
+from torch_tweak.torch.utils.xpu import DeviceFailedError
 
 
 def new_event(
@@ -367,3 +369,13 @@ def test_profiling_without_warmup_measures_the_first_call():
 def test_negative_warmup_is_rejected():
     with pytest.raises(ValueError, match="warmup_iterations must not be negative, got -1"):
         ProfilingConfig(batch_sizes=[1], warmup_iterations=-1)
+
+
+def test_out_of_memory_caused_by_a_device_failure_stops_profiling():
+    model = ToyTorchModel()
+
+    def fails(*_args, **_kwargs):
+        raise torch.OutOfMemoryError("XPU out of memory") from RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        profile(fails, model.samples(), ProfilingConfig(batch_sizes=[1]), model_name="toy", backend_details="eager")

@@ -97,7 +97,7 @@ tt.tune(model, input_data)
 
 ## FirstWinsStrategy
 
-Tries backends in priority order and returns the first one that successfully builds and validates. If a backend fails, the strategy moves on to the next candidate instead of aborting. If all backends fail, the error is caught and the original model is used as-is. Without a backend list it tries `default_backends(device)`: XPU graph, Torch Inductor, OpenVINO, then eager, with XPU graph skipped on CPU. Put a backend earlier only when you want that one to win as soon as it builds.
+Tries backends in priority order and returns the first one that successfully builds and validates. If a backend fails, the strategy moves on to the next candidate instead of aborting. A failure of the XPU runtime, such as `UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY`, raises `DeviceFailedError` instead, since the next work on the device can hang the process. If all backends fail, the error is caught and the original model is used as-is. Without a backend list it tries `default_backends(device)`: XPU graph, Torch Inductor, OpenVINO, then eager, with XPU graph skipped on CPU. Put a backend earlier only when you want that one to win as soon as it builds.
 
 ### Usage
 
@@ -130,6 +130,7 @@ tt.tune(model, input_data)
 1. Tries the first backend (for example, Torch Inductor)
 2. If successful → uses it, done
 3. If fails (e.g., unsupported op, conversion error, memory limit) → tries next backend
+   A failure of the XPU runtime raises `DeviceFailedError` and stops.
 4. Repeats until a backend succeeds or all fail
 
 ### When to Use

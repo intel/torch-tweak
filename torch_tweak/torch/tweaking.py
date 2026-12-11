@@ -35,7 +35,7 @@ from torch_tweak.torch.tuning import (
     validate_and_normalize_batch_sizes,
     validate_device,
 )
-from torch_tweak.torch.utils.xpu import synchronize
+from torch_tweak.torch.utils.xpu import is_device_failure, raise_if_device_failed, stop_on_device_failure, synchronize
 from torch_tweak.utils.logging import libraries_logging, setup_logging
 from torch_tweak.utils.trace import annotate
 
@@ -182,6 +182,7 @@ def tweak(
     Raises:
         ValueError: When `min_depth` is negative or above `max_depth`, `measure_iterations` is below 1,
             or `tie_tolerance` is negative.
+        DeviceFailedError: When the XPU runtime fails. The next work on the device can hang the process.
     """
     start = time.monotonic()
     setup_logging(format_string=LOG_FORMAT)
@@ -197,7 +198,7 @@ def tweak(
         # itself, and batch sizes far above `batch_sizes` can hang the device.
         strategy = default_strategy(device).enable_find_max_batch_size(False)
 
-    with libraries_logging(disable_external_logging):
+    with libraries_logging(disable_external_logging), stop_on_device_failure():
         inspector, total_execution_time = run_inspection(
             obj, dataset, inference_function, inspect_iterations, warmup_iterations, max_depth
         )
@@ -274,6 +275,7 @@ def _install_best(
         try:
             return TweakResult(_install(obj, best_modules, tuned), best.depth, baseline, results)
         except Exception as e:
+            raise_if_device_failed(e)
             logger.exception("Depth %d failed to install.", best.depth)
             best.error = f"{type(e).__name__}: {e}"
     logger.warning("No depth is faster than the untuned model by more than tie_tolerance. The model is left untuned.")
@@ -342,6 +344,7 @@ def _tune_and_measure_depth(
     new_modules = [m for m in modules if _path(m) not in tuned]
     reused_modules = [m for m in modules if _path(m) in tuned]
     installed: dict[str, TunableModule] = {}
+    device_failed = False
     try:
         if new_modules:
             wrap(obj, new_modules, strategy=strategy)
@@ -369,10 +372,16 @@ def _tune_and_measure_depth(
             logger.warning("Depth %d: %d modules failed to tune and run eagerly: %s", depth, len(failed), failed)
         result.latencies = measure()
     except Exception as e:
+        device_failed = is_device_failure(e)
+        raise_if_device_failed(e)
         logger.exception("Depth %d failed.", depth)
         result.error = f"{type(e).__name__}: {e}"
     finally:
-        _detach_and_deactivate([(m, installed[_path(m)]) for m in modules if _path(m) in installed])
+        attached = [(m, installed[_path(m)]) for m in modules if _path(m) in installed]
+        if device_failed:
+            _detach_all(attached)
+        else:
+            _detach_and_deactivate(attached)
     return result
 
 
@@ -446,6 +455,7 @@ def _install(obj: Any, modules: list[ModuleInfo], tuned: dict[str, TunableModule
     Modules that failed to tune keep their original forward. When a wrapper fails to activate, every wrapper
     is detached and deactivated, and the error is raised. Nothing is offloaded before every wrapper is active.
     A failed offload is logged, and the wrapper stays installed.
+    A failure of the XPU runtime raises `DeviceFailedError` with no further work on the device.
     """
     attached = [(m, tuned[_path(m)]) for m in modules if tuned[_path(m)].state == ModuleState.TUNED]
     try:
@@ -453,14 +463,21 @@ def _install(obj: Any, modules: list[ModuleInfo], tuned: dict[str, TunableModule
             _attach(module_info, wrapper)
             MODULE_REGISTRY.register(wrapper.name, wrapper)
             wrapper.activate()
-    except Exception:
+    except Exception as error:
         MODULE_REGISTRY.clear()
+        if is_device_failure(error):
+            _detach_all(attached)
+            raise_if_device_failed(error)
         _detach_and_deactivate(attached)
         raise
     for _, wrapper in attached:
         try:
             wrapper.offload_after_tuning()
-        except Exception:
+        except Exception as error:
+            if is_device_failure(error):
+                MODULE_REGISTRY.clear()
+                _detach_all(attached)
+                raise_if_device_failed(error)
             logger.exception("Offloading module %s failed. Its weights may stay on the device.", wrapper.name)
     return next((wrapper for module_info, wrapper in attached if module_info.parent is None), obj)
 
@@ -477,20 +494,32 @@ def _detach(module_info: ModuleInfo, wrapper: TunableModule) -> None:
         module_info.parent.set_wrapped(module_info.name, module_info.module)
 
 
+def _detach_all(attached: list[tuple[ModuleInfo, TunableModule]]) -> None:
+    for module_info, wrapper in attached:
+        _detach(module_info, wrapper)
+
+
 def _detach_and_deactivate(attached: list[tuple[ModuleInfo, TunableModule]]) -> None:
     """Detach every wrapper, then deactivate every backend, then move every module back to its device.
 
     A failing `deactivate` or device move leaves the model detached. Moves run after `deactivate` frees the backends,
     and also when `deactivate` fails, because a backend may have moved a module on activation.
+    A failure of the XPU runtime in `deactivate` raises `DeviceFailedError` without moving any module.
     """
-    for module_info, wrapper in attached:
-        _detach(module_info, wrapper)
+    _detach_all(attached)
     try:
         for _, wrapper in attached:
             wrapper.deactivate()
-    finally:
-        for _, wrapper in attached:
-            wrapper.restore_device()
+    except BaseException as error:
+        raise_if_device_failed(error)
+        _restore_devices(attached)
+        raise
+    _restore_devices(attached)
+
+
+def _restore_devices(attached: list[tuple[ModuleInfo, TunableModule]]) -> None:
+    for _, wrapper in attached:
+        wrapper.restore_device()
 
 
 def _path(module_info: ModuleInfo) -> str:

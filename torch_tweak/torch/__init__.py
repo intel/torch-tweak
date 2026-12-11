@@ -37,6 +37,7 @@ from torch_tweak.torch.tune_strategy import (
 )
 from torch_tweak.torch.tuning import load, save, tune
 from torch_tweak.torch.tweaking import DepthResult, TweakResult, tweak
+from torch_tweak.torch.utils.xpu import DeviceFailedError
 
 __all__ = [
     "torch_tweak_cache_dir",
@@ -53,6 +54,7 @@ __all__ = [
     "OnlineTunedModule",
     "TuneStrategy",
     "NoCorrectBackendError",
+    "DeviceFailedError",
     "OneBackendStrategy",
     "FirstWinsStrategy",
     "HighestThroughputStrategy",

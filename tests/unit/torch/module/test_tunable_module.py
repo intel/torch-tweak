@@ -12,7 +12,7 @@ from unittest.mock import Mock, call
 import pytest
 import torch
 
-from tests.toy_backends import SleepBackend
+from tests.toy_backends import LEVEL_ZERO_OUT_OF_DEVICE_MEMORY, SleepBackend
 from torch_tweak.torch.backend.torch_eager import TorchEagerBackend
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackend
 from torch_tweak.torch.config import config as global_config
@@ -26,6 +26,7 @@ from torch_tweak.torch.tune_strategy import (
     OneBackendStrategy,
 )
 from torch_tweak.torch.tune_strategy.tune_strategy import DummyTuneStrategy
+from torch_tweak.torch.utils.xpu import DeviceFailedError
 
 
 class Identity(torch.nn.Module):
@@ -455,3 +456,15 @@ def test_wrapper_calls_the_method_of_the_wrapped_module(method, expected):
     module = TunableModule(_ModuleWithOwnMethods(2, 2), "own")
 
     assert getattr(module, method)() == expected
+
+
+class _FailsOnTheDevice(torch.nn.Module):
+    def forward(self, x):
+        raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+
+
+def test_device_failure_in_a_call_reaches_the_caller():
+    module = TunableModule(_FailsOnTheDevice(), "fails-on-the-device")
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        module(torch.tensor([[1.0, 2.0]]))

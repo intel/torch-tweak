@@ -29,6 +29,7 @@ from torch_tweak.torch.task.correctness import (
 )
 from torch_tweak.torch.utils.memory import release_device_memory
 from torch_tweak.torch.utils.module import count_parameters
+from torch_tweak.torch.utils.xpu import stop_on_device_failure
 from torch_tweak.utils.logging import log
 from torch_tweak.utils.permissions import secure_mkdir
 from torch_tweak.utils.system_monitor import SystemMonitor
@@ -83,9 +84,13 @@ class TuneStrategy(ABC):
         device: torch.device,
         cache_dir: Path,
     ) -> Backend:
-        """Tunes given torch module with provided graph_spec and data."""
+        """Tunes given torch module with provided graph_spec and data.
+
+        Raises:
+            DeviceFailedError: When the XPU runtime fails. The next work on the device can hang the process.
+        """
         self._describe(module, name, graph_spec, data, device, cache_dir)
-        with Timer(name=f"Tune `{self.__class__.__name__}`", sink=self._sink):
+        with Timer(name=f"Tune `{self.__class__.__name__}`", sink=self._sink), stop_on_device_failure():
             # The exception of a failed earlier tune holds its memory until the caller has handled it.
             # `TunableModule.tune` deactivates the backends it already selected before calling `tune`.
             release_device_memory(device, self._sink)
