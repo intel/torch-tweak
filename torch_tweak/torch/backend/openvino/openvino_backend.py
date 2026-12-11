@@ -27,7 +27,7 @@ from torch_tweak.torch.backend.openvino.ov_model_converter import (
 )
 from torch_tweak.torch.backend.openvino.xpu_remote import (
     XpuInferRequest,
-    assert_level_zero_interop,
+    check_level_zero_interop,
     xpu_remote_context,
 )
 from torch_tweak.torch.module.graph_spec import GraphSpec
@@ -196,9 +196,9 @@ class OpenVINOBackend(Backend):
         return tolerance(_TORCH_DTYPES[precision])
 
     def check_available(self, device: torch.device) -> None:
-        """Raises `LevelZeroInteropError` on an XPU whose driver cannot share its memory with OpenVINO."""
+        """Raises `LevelZeroInteropError` on an XPU without OpenCL on Level Zero, which OpenVINO needs to share memory."""
         if device.type == "xpu":
-            assert_level_zero_interop(device)
+            check_level_zero_interop(device)
 
     def _build(self, module: nn.Module, graph_spec: GraphSpec, data: list[Sample], cache_dir: Path) -> Backend:
         logger.info("Starting OpenVINO backend build")

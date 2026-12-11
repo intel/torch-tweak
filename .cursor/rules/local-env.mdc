@@ -51,7 +51,7 @@ Prefer `uv run ...` over manually activating `.venv/bin/activate`.
 ## OpenVINO on XPU
 
 `OpenVINOBackend` on XPU needs OpenCL on Level Zero (LEO) in the Intel GPU driver.
-Battlemage enables it only with `EnableLEO=1`, also on driver 26.35.
+Battlemage enables it only with `EnableLEO=1`.
 Newer GPUs enable it by default.
 
 The root `conftest.py` sets `EnableLEO=1` for pytest.

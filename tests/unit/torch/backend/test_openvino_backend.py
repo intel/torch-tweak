@@ -2160,7 +2160,7 @@ def test_openvino_xpu_deactivate_drops_every_reference_to_the_opencl_context(tmp
 
     monkeypatch.setattr(xpu_remote, "_opencl_context", retained_opencl_context)
     # The interop check creates and releases contexts of its own, so `contexts` holds only the inference one.
-    monkeypatch.setattr(openvino_backend, "assert_level_zero_interop", _accept_every_device)
+    monkeypatch.setattr(openvino_backend, "check_level_zero_interop", _accept_every_device)
     sample = torch.zeros(2, 3, device="xpu")
     backend = backend_build(OpenVINOBackend(), _DoubleModel(), [((sample,), {})], tmp_path, torch.device("xpu"))
 
@@ -2199,6 +2199,26 @@ def test_openvino_xpu_backend_without_leo_is_rejected(tmp_path, monkeypatch):
 
     with pytest.raises(LevelZeroInteropError) as error:
         backend_build(OpenVINOBackend(), nn.ReLU(), [((x,), {})], tmp_path, torch.device("xpu"))
+
+    assert str(error.value) == LEVEL_ZERO_INTEROP_MISSING
+
+
+def _reject_every_device(device):
+    raise LevelZeroInteropError(LEVEL_ZERO_INTEROP_MISSING)
+
+
+def test_openvino_check_available_accepts_the_cpu_without_the_interop_check(monkeypatch):
+    monkeypatch.setattr(openvino_backend, "check_level_zero_interop", _reject_every_device)
+
+    assert OpenVINOBackend().check_available(torch.device("cpu")) is None
+
+
+@requires_xpu
+def test_openvino_check_available_rejects_an_xpu_without_leo(monkeypatch):
+    monkeypatch.setattr(xpu_remote, "_opencl_gpus", lambda: [])
+
+    with pytest.raises(LevelZeroInteropError) as error:
+        OpenVINOBackend().check_available(torch.device("xpu"))
 
     assert str(error.value) == LEVEL_ZERO_INTEROP_MISSING
 

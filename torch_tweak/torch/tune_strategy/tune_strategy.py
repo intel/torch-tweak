@@ -34,8 +34,8 @@ from torch_tweak.utils.permissions import secure_mkdir
 from torch_tweak.utils.system_monitor import SystemMonitor
 from torch_tweak.utils.timer import Timer
 
-# (backend class name, message) of every unavailable backend this process has warned about.
-_warned_unavailable: set[tuple[str, str]] = set()
+# (backend class name, reason) of every failed availability check this process has warned about.
+_warned_checks: set[tuple[str, str]] = set()
 
 
 class NoCorrectBackendError(RuntimeError):
@@ -242,8 +242,8 @@ class TuneStrategy(ABC):
     def _available(self, backends: list[Backend], device: torch.device) -> tuple[list[Backend], Exception | None]:
         """Drops the backends that cannot run on `device`, and returns the summarized error of the last one dropped.
 
-        Each unavailable backend is logged once per process. Any other error from the check keeps the backend, and
-        its build reports that error.
+        Any other error from the check keeps the backend, and a build of it reports that error.
+        Each failed check is logged once per process for each backend class and message.
         """
         available: list[Backend] = []
         last_error: Exception | None = None
@@ -252,16 +252,25 @@ class TuneStrategy(ABC):
                 backend.check_available(device)
             except BackendUnavailableError as error:
                 last_error = self._summarize_failure(error)
-                reason = str(error)
-                warning = (backend.__class__.__name__, reason)
-                if warning not in _warned_unavailable:
-                    _warned_unavailable.add(warning)
-                    self._logger.warning("%s cannot run on %s and is skipped: %s", backend.describe(), device, reason)
+                self._warn_once("%s cannot run on %s and is skipped: %s", backend, device, str(error))
                 continue
-            except Exception:
-                pass  # nosec B110
+            except Exception as error:
+                reason = f"{type(error).__name__}: {error}"
+                self._warn_once(
+                    "Checking whether %s can run on %s failed, it stays a candidate: %s", backend, device, reason
+                )
             available.append(backend)
         return available, last_error
+
+    def _warn_once(self, message: str, backend: Backend, device: torch.device, reason: str) -> None:
+        """Logs `message` once per process for each backend class and `reason`.
+
+        `reason` is a string, so a record kept by a handler does not keep the frames of the check alive.
+        """
+        warning = (backend.__class__.__name__, reason)
+        if warning not in _warned_checks:
+            _warned_checks.add(warning)
+            self._logger.warning(message, backend.describe(), device, reason)
 
     @staticmethod
     def _count_layers(module: nn.Module) -> int:

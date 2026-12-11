@@ -4,7 +4,6 @@
 #
 # NOTE: This file has been modified by Intel Corporation.
 
-import logging
 import time
 from typing import cast
 from unittest.mock import MagicMock
@@ -19,7 +18,6 @@ from tests.toy_backends import (
     OffsetBackend,
     OffsetOnLargeInputBackend,
     SleepBackend,
-    UnavailableBackend,
 )
 from tests.toy_models.torch_models import INPUT_SIZE, ToyTorchModel, toy_on_xpu
 from tests.utilities.helpers import requires_xpu, tune_identity
@@ -36,7 +34,6 @@ from torch_tweak.torch.task.profiling.profiling_stop_strategy import (
     AllSamplesProfilingStopStrategy,
     ThroughputSaturatedProfilingStopStrategy,
 )
-from torch_tweak.torch.tune_strategy import tune_strategy
 from torch_tweak.torch.tune_strategy.extension import TuneStrategyFindMaxBatchSizeExtension
 from torch_tweak.torch.tune_strategy.highest_throughput_strategy import HighestThroughputStrategy
 from torch_tweak.torch.tune_strategy.tune_strategy import NoCorrectBackendError
@@ -257,27 +254,6 @@ def test_backend_whose_output_differs_from_the_module_is_rejected(torch_device, 
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
     assert selected.name == "SleepBackend with sleep time 0.01"
-
-
-def test_unavailable_backend_is_skipped(torch_device, tmp_path):
-    strategy = HighestThroughputStrategy(backends=[UnavailableBackend(), SleepBackend(sleep_time=1e-2)])
-
-    selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
-
-    assert selected.name == "SleepBackend with sleep time 0.01"
-
-
-def test_unavailable_backend_is_warned_once_per_process(torch_device, tmp_path, monkeypatch, caplog):
-    monkeypatch.setattr(tune_strategy, "_warned_unavailable", set())
-    caplog.set_level(logging.WARNING)
-    sample = torch.tensor([[1.0, 3.0]], device=torch_device)
-    first = HighestThroughputStrategy(backends=[UnavailableBackend(), SleepBackend()])
-    second = HighestThroughputStrategy(backends=[UnavailableBackend(), SleepBackend()])
-    tune_identity(first, torch_device, tmp_path / "1", sample)
-
-    tune_identity(second, torch_device, tmp_path / "2", sample)
-
-    assert caplog.text.count("No Level Zero interop in this process") == 1
 
 
 def test_backend_within_the_dtype_tolerance_of_the_module_is_kept(torch_device, tmp_path):

@@ -173,7 +173,7 @@ def _opencl_context(device: torch.device) -> int:
     return context
 
 
-def assert_level_zero_interop(device: torch.device) -> None:
+def check_level_zero_interop(device: torch.device) -> None:
     """Raises ``LevelZeroInteropError`` when OpenVINO cannot read and write the memory of the XPU ``device`` in place."""
     _opencl().clReleaseContext(_opencl_context(device))
 
@@ -181,7 +181,7 @@ def assert_level_zero_interop(device: torch.device) -> None:
 def has_level_zero_interop(device: torch.device) -> bool:
     """Returns whether OpenVINO can read and write the memory of the XPU ``device`` in place."""
     try:
-        assert_level_zero_interop(device)
+        check_level_zero_interop(device)
     except LevelZeroInteropError:
         return False
     return True
