@@ -10,32 +10,18 @@ permissions:
   packages: read
 
 jobs:
-  prepare:
-    name: Prepare runner
-    uses: ./.github/workflows/reusable_prep_runner.yml
-
   tests:
     name: Tests (GPU)
-    needs: prepare
     runs-on: [BMG]
     timeout-minutes: 60
-    container:
-      image: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-      # 1. Runs as the runner user: root here can reach the host through the mounted docker.sock.
-      # 2. SYS_PTRACE lets gdb in run_with_watchdog.sh attach to a hung example.
-      options: >-
-        --device=/dev/dri
-        --cap-add=SYS_PTRACE
-        --user ${{ needs.prepare.outputs.uid }}:${{ needs.prepare.outputs.gid }}
-        --group-add ${{ needs.prepare.outputs.render_gid }}
-      volumes:
-        - ${{ github.workspace }}:${{ github.workspace }}
+    defaults:
+      run:
+        shell: bash ${{ github.workspace }}/torch-tweak/.github/scripts/run_in_runner_container.sh {0}
     env:
-      # getpass.getuser() fails for a uid that is not in /etc/passwd of the image.
-      USER: ${{ needs.prepare.outputs.user }}
+      BMG_IMAGE: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
+      BMG_GPU: "true"
+      # Let gdb in run_with_watchdog.sh attach to a hung example.
+      BMG_SYS_PTRACE: "true"
       # Shared by tests and examples (which run in their own venvs), so all data lands in one place.
       COVERAGE_RCFILE: ${{ github.workspace }}/torch-tweak/pyproject.toml
       COVERAGE_FILE: ${{ github.workspace }}/torch-tweak/.coverage
@@ -43,16 +29,30 @@ jobs:
       EnableLEO: "1"
 
     steps:
-      - name: Check the prepared runner
-        env:
-          PREPARED_RUNNER: ${{ needs.prepare.outputs.runner }}
+      - name: Prepare runner
+        shell: bash
         run: |
-          if [ "$RUNNER_NAME" != "$PREPARED_RUNNER" ]; then
-            echo "::error::This job must run on the prepared runner $PREPARED_RUNNER, not $RUNNER_NAME."
+          render_gid=$(stat -c %g /dev/dri/renderD* | sort -u)
+          if [ "$(echo "$render_gid" | wc -l)" -ne 1 ]; then
+            echo "::error::/dev/dri/renderD* belong to more than one group: $render_gid"
             exit 1
           fi
+          docker run --rm \
+            --volume "$RUNNER_WORKSPACE:/runner/workspace" \
+            --volume "$RUNNER_TOOL_CACHE:/runner/tool" \
+            --volume "$RUNNER_TEMP:/runner/temp" \
+            ubuntu:26.04 \
+            chown -R "$(id -u):$(id -g)" /runner
+          mkdir -p "$RUNNER_TEMP/container-home" "$RUNNER_TEMP/container-tmp"
+          {
+            echo "BMG_UID=$(id -u)"
+            echo "BMG_GID=$(id -g)"
+            echo "BMG_RENDER_GID=$render_gid"
+            echo "USER=$(id -un)"
+          } >> "$GITHUB_ENV"
 
       - name: Remove the previous checkout
+        shell: bash
         run: |
           # Some installed packages contain read-only directories.
           if [ -d torch-tweak ]; then
@@ -65,6 +65,17 @@ jobs:
         with:
           path: torch-tweak
           persist-credentials: false
+
+      - name: Pull GPU image
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-auth"
+          mkdir -p "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker pull "$BMG_IMAGE"
 
       - name: Check that the GPU is visible
         run: |
@@ -80,6 +91,8 @@ jobs:
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        env:
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/container-home/.local/share/uv/python
 
       # Install xpu (important!) and dev dependencies (they include tests' deps plus extras for CI).
       - name: Install Torch Tweak

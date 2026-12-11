@@ -132,7 +132,7 @@ jobs:
               || ! changed="$(git diff --name-only "${BASE_SHA}" HEAD -- . ':(exclude)*.md')"; then
             run=true
           elif printf '%s\n' "${changed}" | grep -Eq \
-              '^(torch_tweak/|examples/|tests/|pyproject\.toml$|conftest\.py$|uv\.lock$|\.github/workflows/(ci|reusable_prep_runner|reusable_tests_gpu|reusable_coverage)\.yml$|\.github/scripts/(coverage_summary\.py|run_with_watchdog\.sh)$)'; then
+              '^(torch_tweak/|examples/|tests/|pyproject\.toml$|conftest\.py$|uv\.lock$|\.github/workflows/(ci|reusable_tests_gpu|reusable_coverage)\.yml$|\.github/scripts/(coverage_summary\.py|run_with_watchdog\.sh|run_in_runner_container\.sh)$)'; then
             run=true
           else
             run=false

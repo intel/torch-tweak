@@ -40,41 +40,43 @@ permissions:
   packages: read
 
 jobs:
-  prepare:
-    name: Prepare runner
-    uses: ./.github/workflows/reusable_prep_runner.yml
-
   verify:
     name: Verify torch-tweak ${{ inputs.version }} from ${{ inputs.target }}
-    needs: prepare
     runs-on: [BMG]
     timeout-minutes: 60
-    container:
-      image: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-      options: >-
-        --device=/dev/dri
-        --user ${{ needs.prepare.outputs.uid }}:${{ needs.prepare.outputs.gid }}
-        --group-add ${{ needs.prepare.outputs.render_gid }}
-      volumes:
-        - ${{ github.workspace }}:${{ github.workspace }}
+    defaults:
+      run:
+        shell: bash ${{ github.workspace }}/torch-tweak/.github/scripts/run_in_runner_container.sh {0}
     env:
-      USER: ${{ needs.prepare.outputs.user }}
+      BMG_IMAGE: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
+      BMG_GPU: "true"
       EnableLEO: "1"
 
     steps:
-      - name: Check the prepared runner
-        env:
-          PREPARED_RUNNER: ${{ needs.prepare.outputs.runner }}
+      - name: Prepare runner
+        shell: bash
         run: |
-          if [ "$RUNNER_NAME" != "$PREPARED_RUNNER" ]; then
-            echo "::error::This job must run on the prepared runner $PREPARED_RUNNER, not $RUNNER_NAME."
+          render_gid=$(stat -c %g /dev/dri/renderD* | sort -u)
+          if [ "$(echo "$render_gid" | wc -l)" -ne 1 ]; then
+            echo "::error::/dev/dri/renderD* belong to more than one group: $render_gid"
             exit 1
           fi
+          docker run --rm \
+            --volume "$RUNNER_WORKSPACE:/runner/workspace" \
+            --volume "$RUNNER_TOOL_CACHE:/runner/tool" \
+            --volume "$RUNNER_TEMP:/runner/temp" \
+            ubuntu:26.04 \
+            chown -R "$(id -u):$(id -g)" /runner
+          mkdir -p "$RUNNER_TEMP/container-home" "$RUNNER_TEMP/container-tmp"
+          {
+            echo "BMG_UID=$(id -u)"
+            echo "BMG_GID=$(id -g)"
+            echo "BMG_RENDER_GID=$render_gid"
+            echo "USER=$(id -un)"
+          } >> "$GITHUB_ENV"
 
       - name: Require a release version and a known index
+        shell: bash
         env:
           VERSION: ${{ inputs.version }}
           TARGET: ${{ inputs.target }}
@@ -89,6 +91,7 @@ jobs:
           fi
 
       - name: Remove leftovers from previous runs
+        shell: bash
         run: |
           rm -rf dist published
           # Some installed packages contain read-only directories.
@@ -105,8 +108,20 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/check_installed_package.py
+            .github/scripts/run_in_runner_container.sh
             examples/Minimal/demo.py
           sparse-checkout-cone-mode: false
+
+      - name: Pull GPU image
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-auth"
+          mkdir -p "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker pull "$BMG_IMAGE"
 
       - name: Download built distributions
         if: inputs.compare_with_build
