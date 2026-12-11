@@ -46,10 +46,9 @@ jobs:
     timeout-minutes: 60
     defaults:
       run:
-        shell: bash ${{ github.workspace }}/torch-tweak/.github/scripts/run_in_runner_container.sh {0}
+        shell: bash ${{ github.workspace }}/torch-tweak/.github/scripts/run_in_docker.sh {0}
     env:
       BMG_IMAGE: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
-      BMG_GPU: "true"
       EnableLEO: "1"
 
     steps:
@@ -108,7 +107,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/check_installed_package.py
-            .github/scripts/run_in_runner_container.sh
+            .github/scripts/run_in_docker.sh
             examples/Minimal/demo.py
           sparse-checkout-cone-mode: false
 

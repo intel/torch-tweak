@@ -11,17 +11,11 @@ while IFS= read -r name; do
   env_args+=(--env "$name")
 done < <(compgen -e)
 
-options=()
-if [ "${BMG_GPU:-false}" = true ]; then
-  options+=(--device=/dev/dri --group-add "$BMG_RENDER_GID")
-fi
-if [ "${BMG_SYS_PTRACE:-false}" = true ]; then
-  options+=(--cap-add=SYS_PTRACE)
-fi
-
 exec docker run --rm \
   --user "$BMG_UID:$BMG_GID" \
-  "${options[@]}" \
+  --device=/dev/dri \
+  --group-add "$BMG_RENDER_GID" \
+  --cap-add=SYS_PTRACE \
   --volume "$RUNNER_WORKSPACE:$RUNNER_WORKSPACE" \
   --volume "$RUNNER_TEMP:$RUNNER_TEMP" \
   --volume "$RUNNER_TOOL_CACHE:$RUNNER_TOOL_CACHE" \

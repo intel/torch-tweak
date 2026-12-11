@@ -11,7 +11,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/nightly.yml
-      - .github/scripts/run_in_runner_container.sh
+      - .github/scripts/run_in_docker.sh
 
 permissions:
   contents: read
@@ -103,7 +103,7 @@ jobs:
     if: github.repository == 'intel/torch-tweak'
     defaults:
       run:
-        shell: bash ${{ github.workspace }}/semgrep/.github/scripts/run_in_runner_container.sh {0}
+        shell: bash ${{ github.workspace }}/semgrep/.github/scripts/run_in_docker.sh {0}
     env:
       BMG_IMAGE: semgrep/semgrep:latest
     steps:
@@ -155,10 +155,9 @@ jobs:
     if: github.repository == 'intel/torch-tweak'
     defaults:
       run:
-        shell: bash ${{ github.workspace }}/torch-tweak/.github/scripts/run_in_runner_container.sh {0}
+        shell: bash ${{ github.workspace }}/torch-tweak/.github/scripts/run_in_docker.sh {0}
     env:
       BMG_IMAGE: ghcr.io/${{ github.repository }}/ubuntu-26.04_gpu:latest
-      BMG_GPU: "true"
       # OpenVINO on XPU needs OpenCL on Level Zero, which Battlemage enables only with EnableLEO=1.
       EnableLEO: "1"
 
