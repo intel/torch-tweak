@@ -169,6 +169,11 @@ def test_check_outputs_match_accepts_differences_within_the_tolerance_floor():
     check_outputs_match(torch.tensor([4.0, -2.0]), torch.tensor([4.4, -2.0]), tolerance_floor=0.25)
 
 
+def test_check_outputs_match_rejects_differences_beyond_the_tolerance_of_the_caller():
+    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 1 / 2"):
+        check_outputs_match(torch.tensor([4.0, -2.0]), torch.tensor([4.1, -2.0]), tolerance_of=lambda dtype: 0.001)
+
+
 def test_check_outputs_match_rejects_nan():
     with pytest.raises(CorrectnessMismatchError, match="Greatest absolute difference: nan"):
         check_outputs_match(torch.tensor([1.0]), torch.tensor([float("nan")]))

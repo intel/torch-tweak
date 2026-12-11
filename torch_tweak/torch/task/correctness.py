@@ -5,7 +5,7 @@
 """Correctness checking utilities."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
@@ -87,11 +87,18 @@ def tolerance(dtype: torch.dtype) -> float:
     return math.sqrt(torch.finfo(dtype).eps)
 
 
-def check_outputs_match(expected: Any, actual: Any, *, tolerance_floor: float = 0.0, name: str = "output"):
+def check_outputs_match(
+    expected: Any,
+    actual: Any,
+    *,
+    tolerance_floor: float = 0.0,
+    tolerance_of: Callable[[torch.dtype], float] = tolerance,
+    name: str = "output",
+):
     """Check that the tensors of `actual` match those of `expected`.
 
-    A floating point tensor may differ by the larger of `tolerance` of its dtype and `tolerance_floor`, times the
-    largest magnitude in `expected`. Other tensors must be equal. A `float` may differ by the larger of `tolerance` of
+    A floating point tensor may differ by the larger of `tolerance_of` its dtype and `tolerance_floor`, times the
+    largest magnitude in `expected`. Other tensors must be equal. A `float` may differ by the larger of `tolerance_of`
     the default dtype and `tolerance_floor`, times its magnitude in `expected`. A `bool`, `int`, `str`, or `bytes`
     value must be equal. Every Python scalar must keep its type. Other values are not compared.
 
@@ -109,7 +116,7 @@ def check_outputs_match(expected: Any, actual: Any, *, tolerance_floor: float = 
                 matches = False
             elif isinstance(reference, float):
                 # A Python float has no dtype of its own. PyTorch computes with it in the default dtype.
-                allowed = max(tolerance(torch.get_default_dtype()), tolerance_floor) * abs(reference)
+                allowed = max(tolerance_of(torch.get_default_dtype()), tolerance_floor) * abs(reference)
                 matches = abs(value - reference) <= allowed
             else:
                 matches = value == reference
@@ -120,7 +127,7 @@ def check_outputs_match(expected: Any, actual: Any, *, tolerance_floor: float = 
             continue
         allowed = 0.0
         if reference.is_floating_point() and reference.numel():
-            allowed = max(tolerance(reference.dtype), tolerance_floor) * reference.abs().max().item()
+            allowed = max(tolerance_of(reference.dtype), tolerance_floor) * reference.abs().max().item()
         try:
             torch.testing.assert_close(value, reference, rtol=0, atol=allowed)
         except AssertionError as error:

@@ -1801,3 +1801,116 @@ def test_every_restored_shape_is_compared_with_the_module():
     later(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
 
     assert strategy.tune_calls == 2
+
+
+def test_a_later_module_that_differs_less_than_the_backend_tolerance_serves_its_own_output():
+    OnlineTunedModule(Scaling(1.0), "scaling", strategy=ir_reusing_strategy())(torch.tensor([[1.0, 3.0]]))
+    later = OnlineTunedModule(Scaling(1.0001), "scaling", strategy=ir_reusing_strategy())
+    later(torch.tensor([[1.0, 3.0]]))
+
+    actual = later(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0008, 10.001]]), rtol=1e-6, atol=0)
+
+
+class Warming(torch.nn.Module):
+    """Doubles on its first call and triples on every later one."""
+
+    def __init__(self):
+        super().__init__()
+        self.linear = doubling()
+        self.scale = 1.0
+
+    def forward(self, x):
+        output = self.linear(x) * self.scale
+        self.scale = 1.5
+        return output
+
+
+def test_a_later_module_whose_first_call_differs_from_the_next_restores_the_selection():
+    OnlineTunedModule(Warming(), "warming", strategy=checking_strategy())(torch.tensor([[1.0, 3.0]]))
+    strategy = checking_strategy()
+
+    OnlineTunedModule(Warming(), "warming", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 0
+
+
+def test_a_published_selection_without_a_canary_is_tuned_again(tmp_path):
+    OnlineTunedModule(doubling(), "doubling", strategy=checking_strategy())(torch.tensor([[1.0, 3.0]]))
+    (canary,) = (tmp_path / "doubling").glob("*/*/canary.pt")
+    canary.unlink()
+    strategy = checking_strategy()
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+def test_a_published_selection_without_a_canary_is_published_again_with_one(tmp_path):
+    OnlineTunedModule(doubling(), "doubling", strategy=checking_strategy())(torch.tensor([[1.0, 3.0]]))
+    (canary,) = (tmp_path / "doubling").glob("*/*/canary.pt")
+    canary.unlink()
+
+    OnlineTunedModule(doubling(), "doubling", strategy=checking_strategy())(torch.tensor([[1.0, 3.0]]))
+
+    assert len(list((tmp_path / "doubling").glob("*/*/canary.pt"))) == 1
+
+
+def test_a_published_selection_with_an_unreadable_canary_is_tuned_again(tmp_path):
+    OnlineTunedModule(doubling(), "doubling", strategy=checking_strategy())(torch.tensor([[1.0, 3.0]]))
+    (canary,) = (tmp_path / "doubling").glob("*/*/canary.pt")
+    canary.write_bytes(b"not a checkpoint")
+    strategy = checking_strategy()
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+def test_a_published_selection_with_a_canary_of_other_inputs_is_tuned_again(tmp_path):
+    OnlineTunedModule(doubling(), "doubling", strategy=checking_strategy())(torch.tensor([[1.0, 3.0]]))
+    (canary,) = (tmp_path / "doubling").glob("*/*/canary.pt")
+    online_tuned_module._write_canary(canary, {"inputs": [], "outputs": []})
+    strategy = checking_strategy()
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+def test_a_canary_that_cannot_be_recorded_leaves_the_call_and_the_selection_unpublished(tmp_path, monkeypatch):
+    def cannot_copy(tensor):
+        raise RuntimeError("Cannot copy")
+
+    monkeypatch.setattr(online_tuned_module, "_on_cpu", cannot_copy)
+    online = OnlineTunedModule(doubling(), "doubling", strategy=checking_strategy())
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    assert (actual.tolist(), list((tmp_path / "doubling").glob("*/*/selected_backend.txt"))) == ([[2.0, 6.0]], [])
+
+
+def test_canary_file_round_trips_tensors_of_every_kind(tmp_path):
+    tensors = [
+        torch.tensor([1.5, -2.0], dtype=torch.float16),
+        torch.tensor([1.5], dtype=torch.bfloat16),
+        torch.tensor([True, False]),
+        torch.tensor(7),
+        torch.empty(0, 3),
+    ]
+    path = tmp_path / "canary.pt"
+    online_tuned_module._write_canary(path, {"inputs": tensors, "outputs": []})
+
+    actual = online_tuned_module._read_canary(path)
+
+    torch.testing.assert_close(actual, {"inputs": tensors, "outputs": []})
+
+
+def test_canary_file_that_ends_before_its_tensors_is_rejected(tmp_path):
+    path = tmp_path / "canary.pt"
+    online_tuned_module._write_canary(path, {"inputs": [torch.zeros(4)], "outputs": []})
+    path.write_bytes(path.read_bytes()[:-1])
+
+    with pytest.raises(ValueError, match="past the end of the file"):
+        online_tuned_module._read_canary(path)
