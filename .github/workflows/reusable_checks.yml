@@ -37,7 +37,7 @@ jobs:
           python-version: "3.x"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       # dev includes all deps (including pre-commit);
       # we also build tt itself as it is needed for the API docs.
@@ -108,7 +108,7 @@ jobs:
         run: uv run --no-sync properdocs build --strict
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: actions, python
           # Outputs of the previous steps.
@@ -118,7 +118,7 @@ jobs:
               - site
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
 
       - name: Detect changes that need GPU tests
         id: changes
