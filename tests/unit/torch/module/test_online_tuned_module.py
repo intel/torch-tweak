@@ -30,12 +30,8 @@ from tests.toy_backends import (
 )
 from tests.utilities.helpers import requires_leo, requires_xpu
 from torch_tweak.torch import FirstWinsStrategy, HighestThroughputStrategy, OneBackendStrategy, OnlineTunedModule
-<<<<<<< HEAD
-from torch_tweak.torch.backend import BackendUnavailableError, TorchInductorBackend
-=======
-from torch_tweak.torch.backend import TorchInductorBackend, XPUGraphBackend
+from torch_tweak.torch.backend import BackendUnavailableError, TorchInductorBackend, XPUGraphBackend
 from torch_tweak.torch.backend import backend as backend_module
->>>>>>> efab2ade (feat(module): keep the backends of several shapes active)
 from torch_tweak.torch.backend.openvino import (
     OpenVINOBackend,
     OpenVINOBackendConfig,
