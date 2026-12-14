@@ -4,8 +4,10 @@
 # NOTE: This file has been modified by Intel Corporation.
 """Storage tasks."""
 
+import copy
 import hashlib
 import logging
+import os
 import shutil
 import zipfile
 from abc import ABC, abstractmethod
@@ -179,11 +181,56 @@ class TorchLoadTask(LoadTask):
             raise FileNotFoundError(f"State dictionary file not found: {file_path}")
 
         state_dict = torch_load_checkpoint(file_path)
+        _resolve_artifact_paths(state_dict, path)
 
         file_size = get_file_size(file_path)
         logger.info("✅ State dict loaded from %s [%s]", file_path, format_file_size(file_size))
 
         return state_dict
+
+
+ARTIFACT_PREFIX = "torch-tweak-artifact:"
+
+
+def _resolve_artifact_paths(state_dict: dict, folder: Path) -> None:
+    """Turns each artifact path that `CopyBackendArtifactsTask` stored relative to `folder` into a path in `folder`.
+
+    A value without `ARTIFACT_PREFIX` stays as it is.
+
+    Raises:
+        FileNotFoundError: If an artifact is missing from `folder`.
+        ValueError: If an artifact path leads out of `folder`.
+    """
+    # Path.resolve() raises RuntimeError on a symlink loop before Python 3.13.
+    root = Path(os.path.realpath(folder))
+    for nested_dict in CopyBackendArtifactsTask._iter_nested_dicts(state_dict):
+        for key, value in nested_dict.items():
+            if not isinstance(value, str) or not value.startswith(ARTIFACT_PREFIX):
+                continue
+            artifact = folder.absolute() / value.removeprefix(ARTIFACT_PREFIX)
+            if not Path(os.path.realpath(artifact)).is_relative_to(root):
+                raise ValueError(f"The backend artifact {artifact} is outside of the checkpoint {folder}")
+            if not artifact.exists():
+                raise FileNotFoundError(f"The backend artifact {artifact} is missing from the checkpoint {folder}")
+            nested_dict[key] = str(artifact)
+
+
+def copy_containers(obj: Any) -> Any:
+    """Return a copy of `obj` with new dicts, lists, and tuples, sharing every other value.
+
+    `CopyBackendArtifactsTask` rewrites every dict it reaches through these containers, so each of them is copied.
+    """
+    if type(obj) in _MAPPING_TYPES:
+        # copy.copy keeps attributes such as the `_metadata` of `Module.state_dict()`.
+        new = copy.copy(obj)
+        for key, value in obj.items():
+            new[key] = copy_containers(value)
+        return new
+    if type(obj) is list:
+        return [copy_containers(item) for item in obj]
+    if type(obj) is tuple:
+        return tuple(copy_containers(item) for item in obj)
+    return obj
 
 
 class MakeFolderTask(SaveTask):
@@ -252,11 +299,11 @@ class CopyBackendArtifactsTask(SaveTask):
     @staticmethod
     def _iter_nested_dicts(obj: object):
         """Yield every dict reachable via dict values and list/tuple elements."""
-        if isinstance(obj, dict):
+        if type(obj) in _MAPPING_TYPES:
             yield obj
             for value in obj.values():
                 yield from CopyBackendArtifactsTask._iter_nested_dicts(value)
-        elif isinstance(obj, (list, tuple)):
+        elif type(obj) in _SEQUENCE_TYPES:
             for item in obj:
                 yield from CopyBackendArtifactsTask._iter_nested_dicts(item)
 
@@ -265,7 +312,8 @@ class CopyBackendArtifactsTask(SaveTask):
 
         Walks nested dicts (including ``backends`` list entries from ``TunedModule.to_dict()``),
         copies each ``Path`` into ``target_path`` with a numeric prefix to avoid name collisions,
-        and rewrites the dict in place to point at the copied locations.
+        and rewrites the dict in place to point at the copied locations: `ARTIFACT_PREFIX` and the path relative to
+        *target_path*. `TorchLoadTask` resolves them against the folder it loads from, so the checkpoint can move.
 
         Args:
             target_path: Directory into which artifact files are copied.
@@ -276,7 +324,8 @@ class CopyBackendArtifactsTask(SaveTask):
         for nested_dict in self._iter_nested_dicts(state_dict):
             for key, value in nested_dict.items():
                 if isinstance(value, Path):
-                    nested_dict[key] = self._copy_backend_artifact(value, target_path, counter)
+                    copied = self._copy_backend_artifact(value, target_path, counter)
+                    nested_dict[key] = ARTIFACT_PREFIX + copied.relative_to(target_path).as_posix()
 
 
 class ShaSumsSaveTask(SaveTask):
@@ -304,7 +353,7 @@ class ShaSumsSaveTask(SaveTask):
             if file_path.is_file():
                 # Calculate SHA hash of the file
                 sha_hash = calculate_file_sha_hash(file_path, self.sha_type)
-                sha_hashes.append((str(file_path), sha_hash))
+                sha_hashes.append((file_path.relative_to(path).as_posix(), sha_hash))
 
         # Write SHA hashes to file
         sha_file_path = get_sha_sums_path(path, self.sha_type)
@@ -407,7 +456,7 @@ class ShaSumsLoadTask(LoadTask):
 
         failed_files = []
         for file_path, hash_value in stored_hashes.items():
-            current_hash = calculate_file_sha_hash(file_path, self.sha_type)
+            current_hash = calculate_file_sha_hash(_stored_file(path, file_path), self.sha_type)
             if current_hash != hash_value:
                 failed_files.append(file_path)
 
@@ -415,6 +464,23 @@ class ShaSumsLoadTask(LoadTask):
             raise ValueError(f"Failed to verify SHA hashes for files: {failed_files}")
 
         return {}
+
+
+def _stored_file(folder: Path, stored: str) -> Path:
+    """The file in `folder` that a line of its SHA sums file names.
+
+    Args:
+        folder: The checkpoint folder.
+        stored: The path in the SHA sums file, relative to `folder`.
+
+    Raises:
+        ValueError: If the path leads out of `folder`.
+    """
+    # Path.resolve() raises RuntimeError on a symlink loop before Python 3.13.
+    file_path = folder / stored
+    if not Path(os.path.realpath(file_path)).is_relative_to(Path(os.path.realpath(folder))):
+        raise ValueError(f"The SHA sums file in {folder} names {stored}, which is outside of it")
+    return file_path
 
 
 class UnzipLoadTask(LoadTask):

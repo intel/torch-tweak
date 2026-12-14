@@ -6,7 +6,7 @@
 
 from pathlib import Path
 
-from torch_tweak.torch.checkpoint.storage_tasks import TT_EXTENSION, LoadTask, SaveTask
+from torch_tweak.torch.checkpoint.storage_tasks import TT_EXTENSION, LoadTask, SaveTask, copy_containers
 
 
 class Storage:
@@ -30,7 +30,8 @@ class Storage:
             state_dict: The state dictionary to save.
         """
         path = self._get_target_folder_path(path)
-
+        # Save tasks rewrite the dicts in place, and a module may return dicts it keeps using.
+        state_dict = copy_containers(state_dict)
         for task in self.save_tasks:
             task.save(path, state_dict)
 
