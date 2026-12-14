@@ -3173,6 +3173,9 @@ disabled, or when the module gives different outputs for the same inputs.</p>
 <p>Set <code>output_tolerance</code> when the backend changes the results on purpose, for example by quantizing or by computing in a
 lower precision. The correctness check then allows that difference from the module outputs, relative to their largest
 magnitude. The default is <code>0.0</code>, which keeps the tolerance of the output dtype.</p>
+<p>Override <code>check_available(device)</code> to raise <code>BackendUnavailableError</code> when the backend cannot run on that device in
+this process, for example when a driver feature is missing. Strategies then skip it without building it and log the
+reason once per process.</p>
 <p>For serialization with <code>tt.load</code> and <code>tt.save</code>, the <code>to_dict</code> and <code>from_dict</code> methods are used. Anything placed in the dictionary will be saved and restored as a checkpoint. Path objects will be copied to the checkpoints folder and can be used by a backend in the <code>_deploy</code> method.</p>
 <h2 id="monitoring-the-workflow">Monitoring the Workflow</h2>
 <p>Torch Tweak provides detailed logging throughout the tuning process.</p>
