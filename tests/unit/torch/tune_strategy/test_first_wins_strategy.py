@@ -261,3 +261,16 @@ def test_backend_whose_output_differs_from_the_module_is_skipped(torch_device, t
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
     assert selected.name == "SleepBackend with sleep time 0.01"
+
+
+class _OverriddenCandidatesStrategy(FirstWinsStrategy):
+    def candidate_backends(self, device):
+        return [SleepBackend(sleep_time=1e-2)]
+
+
+def test_tuning_tries_the_backends_of_an_overridden_candidate_backends(torch_device, tmp_path):
+    strategy = _OverriddenCandidatesStrategy([BuildFailsBackend(RuntimeError)])
+
+    selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
+
+    assert selected.name == "SleepBackend with sleep time 0.01"

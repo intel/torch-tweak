@@ -194,6 +194,10 @@ class BackendConfig:
         return changed_fields
 
 
+class BackendUnavailableError(RuntimeError):
+    """The backend cannot run on the device in this process."""
+
+
 class Backend(ABC):
     """Backend interface for tuning a module."""
 
@@ -235,6 +239,8 @@ class Backend(ABC):
                 ready_backend = self._build(module, graph_spec, data, cache_dir)
                 self.state = BackendState.ACTIVE
                 return ready_backend
+            except BackendUnavailableError:
+                raise
             except Exception as e:
                 # A handler that keeps log records would keep exc_info frames and the device memory they reference.
                 self._logger.error("Failed to build backend(%s):\n%s", self.__class__.__name__, traceback.format_exc())
@@ -411,6 +417,15 @@ class Backend(ABC):
 
         if device.type == "xpu":
             assert_is_available()
+
+        self.check_available(device)
+
+    def check_available(self, device: torch.device) -> None:
+        """Raises `BackendUnavailableError` when this backend cannot run on `device` in this process.
+
+        Strategies skip such a backend without building it. The default accepts every device.
+        """
+        return
 
     def _set_device(self, device: torch.device):
         """Set the device of the backend.

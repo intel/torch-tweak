@@ -25,7 +25,11 @@ from torch_tweak.torch.backend.openvino.ov_model_converter import (
     OV_MODEL_XML_NAME,
     OpenVINOModelConverter,
 )
-from torch_tweak.torch.backend.openvino.xpu_remote import XpuInferRequest, xpu_remote_context
+from torch_tweak.torch.backend.openvino.xpu_remote import (
+    XpuInferRequest,
+    check_level_zero_interop,
+    xpu_remote_context,
+)
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.module.tensor_spec import TensorSpec
@@ -191,6 +195,11 @@ class OpenVINOBackend(Backend):
         precision = self._compiled_model.get_property("INFERENCE_PRECISION_HINT").get_type_name()
         return tolerance(_TORCH_DTYPES[precision])
 
+    def check_available(self, device: torch.device) -> None:
+        """Raises `LevelZeroInteropError` on an XPU without OpenCL on Level Zero, which OpenVINO needs to share memory."""
+        if device.type == "xpu":
+            check_level_zero_interop(device)
+
     def _build(self, module: nn.Module, graph_spec: GraphSpec, data: list[Sample], cache_dir: Path) -> Backend:
         logger.info("Starting OpenVINO backend build")
         self._graph_spec = graph_spec
@@ -243,6 +252,7 @@ class OpenVINOBackend(Backend):
     def _compile_model(self):
         if self._ov_model_xml is None:
             raise RuntimeError("OpenVINO model path is not set")
+        self.check_available(self._device)
         core = ov.Core()
         ov_model = core.read_model(self._ov_model_xml)
         self._input_names = _port_names(ov_model.inputs)

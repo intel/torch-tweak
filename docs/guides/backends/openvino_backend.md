@@ -34,7 +34,7 @@ tt.tune(model, input_data)
 On `xpu` the backend binds PyTorch tensors as OpenVINO GPU tensors.
 Inputs and outputs stay in device memory and nothing is copied through the host.
 
-This needs the Intel GPU driver to run OpenCL on Level Zero (LEO).
+This needs OpenCL on Level Zero (LEO).
 
 On Battlemage (Intel Arc B-series), LEO is off by default.
 Start the process with `EnableLEO=1`:
@@ -43,10 +43,15 @@ Start the process with `EnableLEO=1`:
 EnableLEO=1 python my_pipeline.py
 ```
 
-The driver reads the variable when the process first uses OpenCL, so setting it later has no effect.
-Without LEO, building the backend on XPU raises `LevelZeroInteropError`.
+The variable counts only when it is set before the process first uses the GPU, through PyTorch XPU, OpenVINO, or OpenCL.
+Setting it later, for example in `os.environ`, has no effect.
 
-On newer Intel GPUs (driver 26.35 or newer), the driver enables LEO by default and the variable is not needed.
+Torch Tweak checks whether LEO works, not the variable.
+Newer Intel GPUs enable LEO by default and do not need the variable.
+
+Without LEO, building the backend on XPU raises `LevelZeroInteropError` before it converts the module.
+A strategy with several backends skips OpenVINO and logs that error once per process.
+`OneBackendStrategy(OpenVINOBackend())` fails the tune.
 
 ## Configuration
 

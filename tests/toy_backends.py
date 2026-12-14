@@ -12,7 +12,7 @@ from typing import Any
 
 import torch
 
-from torch_tweak.torch.backend.backend import Backend
+from torch_tweak.torch.backend.backend import Backend, BackendUnavailableError
 
 
 class SleepBackend(Backend):
@@ -59,6 +59,26 @@ class SleepBackend(Backend):
     @classmethod
     def from_dict(cls, state_dict: dict):
         return cls(sleep_time=state_dict["sleep_time"])
+
+
+class FastBackend(SleepBackend):
+    """Calls the module without sleeping, so it is faster than `SleepBackend`."""
+
+    def __init__(self):
+        super().__init__(sleep_time=0.0)
+
+    def key(self) -> str:
+        return "FastBackend"
+
+    def describe(self) -> str:
+        return "FastBackend - test only"
+
+
+class UnavailableBackend(FastBackend):
+    """Has the key and description of `FastBackend`, and cannot run on any device in this process."""
+
+    def check_available(self, device: torch.device) -> None:
+        raise BackendUnavailableError("No Level Zero interop in this process")
 
 
 class OffloadingBackend(SleepBackend):
