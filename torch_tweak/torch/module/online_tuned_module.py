@@ -340,7 +340,6 @@ class OnlineTunedModule:
             return self._run_module(args, kwargs)
         sample = self._copy_inputs_and_deactivate_all(key, args, kwargs)
         if sample is None:
-        if sample is None:
             return self._run_module(args, kwargs)
         output, adds_to_collected_outputs = call_and_check_collected_outputs(lambda: self._run_module(args, kwargs))
         if adds_to_collected_outputs:
