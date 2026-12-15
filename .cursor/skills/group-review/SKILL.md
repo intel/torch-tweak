@@ -39,10 +39,13 @@ The user may name other models or another number of reviewers. Their choice wins
 ## Rounds
 
 1. **Collect.** Gather every finding: earlier reviews when the user points to them, then the reviewers' reports.
-2. **Judge.** For each finding, read the code it names and decide.
-   - Agree: fix it, and add a test that fails without the fix. Revert the fix once to see the test fail.
-   - Disagree: write the reason. Evidence beats argument: a reproduction, the line that already handles it, or the same behavior on `main`.
-   - Out of scope: behavior that `main` already has belongs in its own pull request. Say which.
+2. **Judge.** For each finding, read the code it names and decide the most appropriate action:
+   - **Apply**: Fix it, and add a test that fails without the fix. Revert the fix once to see the test fail.
+   - **Do not apply**: Write the reason. Evidence beats argument: a reproduction, the line that already handles it, or the same behavior on `main`.
+   - **Apply partially**: Implement only the valid parts of the finding.
+   - **Apply differently**: Solve the identified problem using a better approach than the one suggested.
+   - **Inspired action**: The finding points to a problem, but the actual fix is different from what was suggested.
+   - **Out of scope**: Behavior that `main` already has belongs in its own pull request. Say which.
 3. **Self-review.** Read the whole diff with `python-review`. Fix. Read it again. Stop when a pass finds nothing new.
 4. **Test.** Run the targeted tests, then the full unit suite once per round. Run the docs build when docs changed.
 5. **Ask.** Send every reviewer the decisions and ask for a review of the whole change, not only the delta.
