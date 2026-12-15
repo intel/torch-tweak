@@ -3,7 +3,17 @@
 """OpenVINO backend components."""
 
 from torch_tweak.torch.backend.openvino.decompositions import register_decomposition
-from torch_tweak.torch.backend.openvino.openvino_backend import OpenVINOBackend, OpenVINOBackendConfig
+from torch_tweak.torch.backend.openvino.openvino_backend import (
+    CompiledCache,
+    OpenVINOBackend,
+    OpenVINOBackendConfig,
+)
 from torch_tweak.torch.backend.openvino.ov_model_converter import OpenVINOModelConverter
 
-__all__ = ["OpenVINOModelConverter", "OpenVINOBackend", "OpenVINOBackendConfig", "register_decomposition"]
+__all__ = [
+    "CompiledCache",
+    "OpenVINOModelConverter",
+    "OpenVINOBackend",
+    "OpenVINOBackendConfig",
+    "register_decomposition",
+]

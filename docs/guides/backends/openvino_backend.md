@@ -77,8 +77,9 @@ The IR holds the weights, so the caller keys that directory by the weights and t
 On XPU, the backend keeps the compiled model in `openvino_compiled` next to the IR directory, so a later activation or a restarted process loads it instead of compiling the IR again.
 That makes the first call after a restart faster, and the compiled model takes up to as much disk as the IR.
 A new IR replaces it, and a checkpoint leaves it out, since it fits only the device that compiled it.
-`cache_compiled=False` stops keeping it.
-On CPU, loading takes as long as compiling, so the backend keeps none there.
+`cache_compiled` selects the devices that keep it: `CompiledCache.XPU`, the default, keeps it on an XPU only.
+`CompiledCache.ALL` keeps it on a CPU too, and `CompiledCache.NONE` keeps it on neither device.
+On a CPU, loading takes as long as compiling, so keeping it there is not worth the disk by default.
 
 ## Custom Operators
 

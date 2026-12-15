@@ -10,6 +10,7 @@ import logging
 import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -156,6 +157,14 @@ def openvino_device_for_xpu(core: ov.Core, device: torch.device) -> str:
     raise RuntimeError(f"No OpenVINO GPU matches {device} (UUID {uuid}). OpenVINO GPUs: {gpus}.")
 
 
+class CompiledCache(StrEnum):
+    """The devices that keep the compiled model of ``OpenVINOBackend`` next to the IR."""
+
+    NONE = "none"
+    XPU = "xpu"
+    ALL = "all"
+
+
 @dataclass
 class OpenVINOBackendConfig(BackendConfig):
     """Configuration for OpenVINO backend.
@@ -173,17 +182,30 @@ class OpenVINOBackendConfig(BackendConfig):
             The IR holds the weights, so the caller keys that directory by the weights and the shapes.
             An IR that a decomposition from ``register_decomposition`` changed is reused only when the backend
             holds decompositions of the same operators, versions, and fingerprints.
-        cache_compiled: On XPU, keep the compiled model in ``openvino_compiled`` next to the IR directory, and load it
-            instead of compiling the IR again on a later activation or in a later process. This makes the first call
-            after a restart faster, at up to as much disk as the IR. A checkpoint leaves it out.
-            Set False to stop keeping it. On CPU, loading takes as long as compiling, so the backend keeps none there.
+        cache_compiled: The devices that keep the compiled model in ``openvino_compiled`` next to the IR directory,
+            and load it instead of compiling the IR again on a later activation or in a later process.
+            ``CompiledCache.XPU``, the default, keeps it on an XPU, where compiling takes much longer than loading.
+            ``CompiledCache.ALL`` keeps it on a CPU too, where loading takes as long as compiling, and
+            ``CompiledCache.NONE`` keeps it on neither device.
+            This makes the first call after a restart faster, at up to as much disk as the IR.
+            A checkpoint leaves the compiled model out.
     """
 
     use_dynamo: bool = True
     performance_hint: str = "LATENCY"
     offload_module: bool = True
     reuse_ir: bool = False
-    cache_compiled: bool = True
+    cache_compiled: CompiledCache = CompiledCache.XPU
+
+    def __post_init__(self):
+        """Accepts the value of a ``CompiledCache`` from a checkpoint as well as the member."""
+        self.cache_compiled = CompiledCache(self.cache_compiled)
+
+    def to_dict(self):
+        """Returns the state_dict of the backend."""
+        state_dict = super().to_dict()
+        state_dict["cache_compiled"] = self.cache_compiled.value
+        return state_dict
 
     @classmethod
     def from_dict(cls, state_dict: dict):
@@ -315,7 +337,8 @@ class OpenVINOBackend(Backend):
             port for port in [*ov_model.inputs, *ov_model.outputs] if port.get_element_type() == ov.Type.bf16
         ])
         compile_config = {}
-        use_cache = self._config.cache_compiled and self._device.type == "xpu"
+        cache = self._config.cache_compiled
+        use_cache = cache == CompiledCache.ALL or (cache == CompiledCache.XPU and self._device.type == "xpu")
         compiled_dir = _prepared_compiled_dir(self._ov_model_xml.parent) if use_cache else None
         earlier_files = {}
         if compiled_dir is not None:
@@ -334,6 +357,7 @@ class OpenVINOBackend(Backend):
             self._compiled_model = compiled_model
         elif self._device.type == "cpu":
             compiled_model = core.compile_model(ov_model, "CPU", compile_config)
+            _remove_unchanged(compiled_model, earlier_files)
             self._compiled_model = compiled_model
         else:
             raise ValueError(f"Device {self._device.type} is not supported by OpenVINO backend")
