@@ -155,12 +155,9 @@ class OnlineTunedModule:
     stay active.
     A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not
     decide which backend wins, and an XPU graph never replays weights that a candidate moved and moved back.
-    A backend that fails to activate next to other active backends deactivates them and activates once more,
-    unless one of them stays active. A backend that fails alone drops its shape.
-    A call that raises `torch.OutOfMemoryError` next to other active backends, in a backend or in `module`,
-    deactivates them and runs once more, unless one of them stays active.
-    A `forward` that changes the module state or its inputs repeats the changes made before the error.
     Returning to a deactivated shape activates its backend again, which can record or compile it again.
+    Activation and out-of-memory retries are described in `_activate` and `_run_alone_on_oom`.
+    A `forward` that changes the module state or its inputs repeats the changes made before the error.
     Tuning, switching shapes, and `reset` leave the torch.compile state and the garbage collector of the process
     alone, since the process owns other compiled code and may be inside a loop that a collection disturbs.
     A shape whose backend would pass `torch._dynamo.config.accumulated_recompile_limit` compilations of one
@@ -171,9 +168,7 @@ class OnlineTunedModule:
     Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
     The backends run under `torch.no_grad`, so only the first call with new shapes records autograd history.
 
-    Inside `with untuned():`, a call with shapes that have no selected backend only runs `module`,
-    and a new shape stays new. Each such call uses the caller's grad mode, as `module` does.
-    Use it for a call whose shapes no request repeats, such as a warm-up on dummy inputs.
+    Inside `with untuned():`, calls do not tune their shapes. See `untuned`.
 
     Each instance tunes in a private directory under `<cache>/<name>`, since a backend reads its files again
     when it activates. `reset` removes that directory, and so does the end of the instance or of the process.
