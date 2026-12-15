@@ -17,6 +17,7 @@ import torch
 from torch_tweak.torch.config import TorchTweakConfig
 from torch_tweak.torch.config import config as global_config
 from torch_tweak.torch.module.graph_spec import GraphSpec
+from torch_tweak.torch.module.output_capturing import call_and_check_collected_outputs
 from torch_tweak.torch.module.sample_metadata import SampleMetadata
 from torch_tweak.torch.utils.path_utils import sanitize_filename
 from torch_tweak.utils.permissions import secure_file
@@ -63,6 +64,7 @@ class RecordingModule:
         self._samples_dir = Path(self._temp_dir.name)
         self._graph_specs: OrderedDict[SampleMetadata, GraphSpec] = OrderedDict()
         self._graphs_counter = itertools.count()
+        self.adds_to_collected_outputs = False
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         """Record a sample and run the module.
@@ -73,7 +75,9 @@ class RecordingModule:
         logger.debug("Calling recording %s module.", self._name)
         inputs_metadata = SampleMetadata.from_inputs(args, kwargs, strict=self._config.strict_mode)
         original_args, original_kwargs = self._copy_inputs(args, kwargs)
-        outputs = self._forward_call(*args, **kwargs)
+        # `TunableModule` removes the hooks of the module itself for this call, so only its submodules add here.
+        outputs, adds = call_and_check_collected_outputs(lambda: self._forward_call(*args, **kwargs))
+        self.adds_to_collected_outputs |= adds
         outputs_metadata = SampleMetadata.from_outputs(outputs, strict=self._config.strict_mode)
 
         self.record_sample((original_args, original_kwargs), inputs_metadata, outputs_metadata)

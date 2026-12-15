@@ -307,6 +307,7 @@ class TunableModule(wrapt.CallableObjectProxy):
         device = device or self._self_device or torch.device("cpu")
 
         recording = cast(RecordingModule, self._self_wrapper)
+        self._check_recording_collects_no_outputs(recording, dry_run)
         backends: OrderedDict[SampleMetadata, Backend] = OrderedDict()
         strategies = self._get_strategies_for_graph_specs(strategy, recording.graph_specs, device)
 
@@ -348,6 +349,19 @@ class TunableModule(wrapt.CallableObjectProxy):
                 self._self_wrapper = tuned
             finally:
                 recording.cleanup()
+
+    def _check_recording_collects_no_outputs(self, recording: RecordingModule, dry_run: bool) -> None:
+        """Raises, or warns in a dry run, when submodules added to the outputs transformers collects."""
+        if not recording.adds_to_collected_outputs:
+            return
+        message = (
+            f"TunableModule: '{self._self_name}' cannot be tuned. Hooks of its submodules add to the "
+            "`hidden_states` or `attentions` that transformers collects for the caller, and a tuned backend "
+            "does not run them."
+        )
+        if not dry_run:
+            raise ValueError(message)
+        logger.warning(message)
 
     def _create_graph_cache_dir(self, graph_spec: GraphSpec) -> Path:
         """Create a cache directory for the graph."""
