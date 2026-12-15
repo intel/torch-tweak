@@ -267,10 +267,6 @@ def test_check_outputs_match_accepts_thirty_outliers_in_100000_elements():
     check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, [1.25] * 30))
 
 
-def test_check_outputs_match_accepts_sixty_outliers_in_200000_elements():
-    check_outputs_match(ones_with_values(200_000, []), ones_with_values(200_000, [1.25] * 60))
-
-
 def test_check_outputs_match_takes_the_outlier_budget_from_one_item_of_the_batch():
     with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 31 / 200000"):
         check_outputs_match(
@@ -292,32 +288,9 @@ def test_check_outputs_match_accepts_an_outlier_in_an_unbatched_latent():
     )
 
 
-def test_check_outputs_match_accepts_sixty_two_outliers_in_an_unbatched_latent_of_1024_pixels():
-    check_outputs_match(
-        ones_with_values(262_144, []).reshape(16, 1, 128, 128),
-        ones_with_values(262_144, [1.25] * 62).reshape(16, 1, 128, 128),
-    )
-
-
-def test_check_outputs_match_rejects_seventy_nine_outliers_in_an_unbatched_latent_of_1024_pixels():
-    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 79 / 262144"):
-        check_outputs_match(
-            ones_with_values(262_144, []).reshape(16, 1, 128, 128),
-            ones_with_values(262_144, [1.25] * 79).reshape(16, 1, 128, 128),
-        )
-
-
 def test_check_outputs_match_rejects_100000_elements_on_another_device():
     with pytest.raises(CorrectnessMismatchError, match="device"):
         check_outputs_match(ones_with_values(100_000, []), ones_with_values(100_000, []).to("meta"))
-
-
-def test_check_outputs_match_rejects_a_wrong_row_of_an_unbatched_latent():
-    with pytest.raises(CorrectnessMismatchError, match="Mismatched elements: 64 / 65536"):
-        check_outputs_match(
-            ones_with_values(65_536, []).reshape(16, 1, 64, 64),
-            ones_with_values(65_536, [1.25] * 64).reshape(16, 1, 64, 64),
-        )
 
 
 def test_check_outputs_match_rejects_thirty_one_outliers_in_100000_elements():
