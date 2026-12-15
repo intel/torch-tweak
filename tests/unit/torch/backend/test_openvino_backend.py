@@ -423,6 +423,12 @@ def _caching_backend(**fields) -> OpenVINOBackend:
     return OpenVINOBackend(OpenVINOBackendConfig(cache_compiled=CompiledCache.ALL, **fields))
 
 
+_CACHE_TEST_DEVICES = [
+    pytest.param(torch.device("cpu"), id="cpu"),
+    pytest.param(torch.device("xpu"), id="xpu", marks=requires_leo),
+]
+
+
 def test_openvino_backend_config_round_trips_the_compiled_cache():
     config = OpenVINOBackendConfig(cache_compiled=CompiledCache.ALL)
 
@@ -453,53 +459,58 @@ def test_openvino_backend_with_compiled_cache_all_keeps_the_compiled_model_on_cp
     assert [path.suffix for path in (tmp_path / "openvino_compiled").iterdir()] == [".blob"]
 
 
-def test_openvino_backend_with_compiled_cache_none_keeps_no_compiled_model(tmp_path):
-    sample = ((torch.tensor([[1.0, 2.0]]),), {})
+@pytest.mark.parametrize("cache_device", _CACHE_TEST_DEVICES)
+def test_openvino_backend_with_compiled_cache_none_keeps_no_compiled_model(tmp_path, cache_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=cache_device),), {})
     backend_build(
         OpenVINOBackend(OpenVINOBackendConfig(cache_compiled=CompiledCache.NONE)),
         _scaling(2.0),
         [sample],
         tmp_path,
-        torch.device("cpu"),
+        cache_device,
     )
 
     assert not (tmp_path / "openvino_compiled").exists()
 
 
-def test_openvino_backend_converting_a_new_ir_drops_the_old_compiled_model(tmp_path):
-    sample = ((torch.tensor([[1.0, 2.0]]),), {})
-    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch.device("cpu"))
-    backend_build(_caching_backend(), _scaling(3.0), [sample], tmp_path, torch.device("cpu"))
+@pytest.mark.parametrize("cache_device", _CACHE_TEST_DEVICES)
+def test_openvino_backend_converting_a_new_ir_drops_the_old_compiled_model(tmp_path, cache_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=cache_device),), {})
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, cache_device)
+    backend_build(_caching_backend(), _scaling(3.0), [sample], tmp_path, cache_device)
 
     assert len(list((tmp_path / "openvino_compiled").iterdir())) == 1
 
 
-def test_openvino_backend_converting_an_ir_drops_files_a_hit_would_keep(tmp_path):
-    sample = ((torch.tensor([[1.0, 2.0]]),), {})
-    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch.device("cpu"))
+@pytest.mark.parametrize("cache_device", _CACHE_TEST_DEVICES)
+def test_openvino_backend_converting_an_ir_drops_files_a_hit_would_keep(tmp_path, cache_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=cache_device),), {})
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, cache_device)
     (tmp_path / "openvino_compiled" / "left_by_an_ended_process.blob").write_bytes(b"")
 
-    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch.device("cpu"))
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, cache_device)
 
     assert "left_by_an_ended_process.blob" not in [path.name for path in (tmp_path / "openvino_compiled").iterdir()]
 
 
-def test_openvino_backend_compiling_a_replaced_ir_drops_the_old_compiled_model(tmp_path):
-    sample = ((torch.tensor([[1.0, 2.0]]),), {})
+@pytest.mark.parametrize("cache_device", _CACHE_TEST_DEVICES)
+def test_openvino_backend_compiling_a_replaced_ir_drops_the_old_compiled_model(tmp_path, cache_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=cache_device),), {})
     (tmp_path / "old").mkdir()
     (tmp_path / "new").mkdir()
-    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path / "old", torch.device("cpu"))
-    backend_build(_caching_backend(), _scaling(3.0), [sample], tmp_path / "new", torch.device("cpu"))
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path / "old", cache_device)
+    backend_build(_caching_backend(), _scaling(3.0), [sample], tmp_path / "new", cache_device)
     shutil.copytree(tmp_path / "new" / "openvino", tmp_path / "old" / "openvino", dirs_exist_ok=True)
 
-    backend_build(_caching_backend(reuse_ir=True), _scaling(3.0), [sample], tmp_path / "old", torch.device("cpu"))
+    backend_build(_caching_backend(reuse_ir=True), _scaling(3.0), [sample], tmp_path / "old", cache_device)
 
     assert len(list((tmp_path / "old" / "openvino_compiled").iterdir())) == 1
 
 
-def test_openvino_backend_saves_only_the_ir_in_a_checkpoint(tmp_path):
-    sample = ((torch.tensor([[1.0, 2.0]]),), {})
-    backend = backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch.device("cpu"))
+@pytest.mark.parametrize("cache_device", _CACHE_TEST_DEVICES)
+def test_openvino_backend_saves_only_the_ir_in_a_checkpoint(tmp_path, cache_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=cache_device),), {})
+    backend = backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, cache_device)
 
     saved_dir = backend.to_dict()[OpenVINOBackend.STATE_OV_MODEL_DIR]
 
@@ -507,24 +518,26 @@ def test_openvino_backend_saves_only_the_ir_in_a_checkpoint(tmp_path):
     assert [path.suffix for path in (tmp_path / "openvino_compiled").iterdir()] == [".blob"]
 
 
-def test_openvino_backend_compiles_when_it_cannot_create_the_compiled_directory(tmp_path):
-    sample = ((torch.tensor([[1.0, 2.0]]),), {})
+@pytest.mark.parametrize("cache_device", _CACHE_TEST_DEVICES)
+def test_openvino_backend_compiles_when_it_cannot_create_the_compiled_directory(tmp_path, cache_device):
+    sample = ((torch.tensor([[1.0, 2.0]], device=cache_device),), {})
     # A file in its place stops root too, which a read-only parent does not.
     (tmp_path / "openvino_compiled").write_bytes(b"")
-    backend = backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch.device("cpu"))
+    backend = backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, cache_device)
 
     actual = backend.infer(*sample[0])
 
     torch.testing.assert_close(actual.cpu(), torch.tensor([[2.0, 4.0]]))
 
 
-def test_openvino_backend_logs_why_it_cannot_create_the_compiled_directory_as_text(caplog, tmp_path):
+@pytest.mark.parametrize("cache_device", _CACHE_TEST_DEVICES)
+def test_openvino_backend_logs_why_it_cannot_create_the_compiled_directory_as_text(caplog, tmp_path, cache_device):
     """A record whose args hold the exception keeps its frames and the model they reference."""
-    sample = ((torch.tensor([[1.0, 2.0]]),), {})
+    sample = ((torch.tensor([[1.0, 2.0]], device=cache_device),), {})
     (tmp_path / "openvino_compiled").write_bytes(b"")
 
     with caplog.at_level(logging.WARNING):
-        backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch.device("cpu"))
+        backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, cache_device)
 
     (record,) = [record for record in caplog.records if "compiled model is not kept" in record.getMessage()]
     assert isinstance(record.args[1], str)
