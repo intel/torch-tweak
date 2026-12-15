@@ -6,6 +6,8 @@
 """Simple accelerator utilities (Intel XPU-first)."""
 
 import re
+from collections.abc import Generator
+from contextlib import contextmanager
 from logging import getLogger
 from pathlib import Path
 
@@ -21,6 +23,86 @@ _RUN_ON_CPU = (
     'To tune on CPU instead, or if PyTorch XPU does not support this GPU, pass device="cpu" to tune() '
     "or set TORCH_TWEAK_DEVICE=cpu."
 )
+# After a copy fails with UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY, the next work on the queue never finishes.
+# The engine resets, and the call that waits for that work neither returns nor raises.
+_DEVICE_FAILURE_RESULTS = (
+    "UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY",
+    "UR_RESULT_ERROR_OUT_OF_RESOURCES",
+    "UR_RESULT_ERROR_DEVICE_LOST",
+)
+
+
+class DeviceFailedError(RuntimeError):
+    """The XPU runtime failed, and the next work on the device can hang the process.
+
+    `__cause__` is the caught error. The error of the runtime is that error or one in its chain.
+    """
+
+
+def _runtime_message(error: BaseException) -> str | None:
+    """The argument of `error` that names a failure of the XPU runtime.
+
+    `args` instead of `str(error)`, since the `__str__` of any exception can raise or format a device tensor.
+    """
+    return next(
+        (
+            arg
+            for arg in error.args
+            if isinstance(arg, str) and any(result in arg for result in _DEVICE_FAILURE_RESULTS)
+        ),
+        None,
+    )
+
+
+def _device_failure(error: BaseException) -> BaseException | None:
+    """`error` or the first error in its causes and contexts that is a failure of the XPU runtime."""
+    seen: set[int] = set()
+    pending = [error]
+    while pending:
+        chained = pending.pop()
+        if id(chained) in seen:
+            continue
+        seen.add(id(chained))
+        if isinstance(chained, DeviceFailedError) or _runtime_message(chained) is not None:
+            return chained
+        pending += [linked for linked in (chained.__context__, chained.__cause__) if linked is not None]
+    return None
+
+
+def is_device_failure(error: BaseException) -> bool:
+    """Whether `error`, one of its causes, or one of its contexts is a failure of the XPU runtime."""
+    return _device_failure(error) is not None
+
+
+def raise_if_device_failed(error: BaseException) -> None:
+    """Raises `DeviceFailedError` when `is_device_failure(error)`.
+
+    Re-raises `error` when it already is a `DeviceFailedError`.
+    """
+    failure = _device_failure(error)
+    if failure is None:
+        return
+    if failure is error and isinstance(error, DeviceFailedError):
+        raise error
+    if isinstance(failure, DeviceFailedError):
+        message = str(failure)
+    else:
+        message = (
+            f"The XPU runtime failed: {_runtime_message(failure)}\n"
+            "Torch Tweak stops, because the next work on this device can hang the process. Start a new process. "
+            "After an out-of-memory error, also lower the batch sizes or tune fewer modules at once."
+        )
+    raise DeviceFailedError(message) from error
+
+
+@contextmanager
+def stop_on_device_failure() -> Generator[None]:
+    """Raises `DeviceFailedError` for a failure of the XPU runtime in the block. Other errors pass unchanged."""
+    try:
+        yield
+    except Exception as error:
+        raise_if_device_failed(error)
+        raise
 
 
 def has_intel_gpu() -> bool:

@@ -12,15 +12,19 @@ import pytest
 import torch
 from torch.utils.data import Dataset
 
-from tests.toy_backends import BuildFailsBackend, SleepBackend
+from tests.toy_backends import LEVEL_ZERO_OUT_OF_DEVICE_MEMORY, BuildFailsBackend, DeviceFailsBackend, SleepBackend
 from tests.utilities.helpers import requires_xpu
 from torch_tweak.torch import tuning
+from torch_tweak.torch.checkpoint.local_torch_storage import LocalTorchStorage
 from torch_tweak.torch.dataloader import DataLoaderFactory
+from torch_tweak.torch.module.recording_module import RecordingModule
 from torch_tweak.torch.module.tunable_module import ModuleState, TunableModule
+from torch_tweak.torch.module.tuned_module import TunedModule
 from torch_tweak.torch.module_registry import MODULE_REGISTRY
 from torch_tweak.torch.tune_strategy import OneBackendStrategy
 from torch_tweak.torch.tuning import LOG_FORMAT, tune
 from torch_tweak.torch.utils import xpu
+from torch_tweak.torch.utils.xpu import DeviceFailedError
 
 
 class DummyDataset(Dataset):
@@ -320,3 +324,108 @@ def test_ignored_module_failure_logs_the_traceback_as_text_without_frames(torch_
     assert failure.levelno == logging.ERROR
     assert failure.exc_info is None
     assert "ValueError: Build failed" in failure.getMessage()
+
+
+def test_device_failure_stops_tuning_that_ignores_failing_modules(torch_device):
+    module = TunableModule(
+        torch.nn.Linear(2, 1, bias=False).to(torch_device),
+        "fails-on-the-device",
+        strategy=OneBackendStrategy(DeviceFailsBackend()).enable_find_max_batch_size(False),
+    )
+    sample = torch.tensor([[1.0, 2.0]], device=torch_device)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune(module, [sample], batch_sizes=[1], device=torch_device, ignore_failing_modules=True)
+
+
+class _FailsOnTheDeviceFromTheSecondCall(torch.nn.Linear):
+    calls = 0
+
+    def forward(self, x):
+        self.calls += 1
+        if self.calls > 1:
+            raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+        return super().forward(x)
+
+
+def test_device_failure_before_the_first_backend_stops_tuning(torch_device):
+    module = TunableModule(
+        _FailsOnTheDeviceFromTheSecondCall(2, 1, bias=False).to(torch_device),
+        "fails-on-the-device",
+        strategy=OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False),
+    )
+    sample = torch.tensor([[1.0, 2.0]], device=torch_device)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune(module, [sample], batch_sizes=[1], device=torch_device, ignore_failing_modules=False)
+
+
+def test_device_failure_while_recording_stops_tuning(torch_device):
+    module = TunableModule(
+        _FailsOnTheDeviceFromTheSecondCall(2, 1, bias=False).to(torch_device),
+        "fails-on-the-device",
+        strategy=OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False),
+    )
+    sample = torch.tensor([[1.0, 2.0]], device=torch_device)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune(module, [sample, sample], batch_sizes=[1], device=torch_device)
+
+
+def test_device_failure_in_the_final_activation_stops_tuning(mocker, torch_device):
+    module = TunableModule(
+        torch.nn.Linear(2, 1, bias=False).to(torch_device),
+        "fails-on-the-device",
+        strategy=OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False),
+    )
+    mocker.patch.object(tuning, "_activate_tuned_modules", side_effect=RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY))
+    sample = torch.tensor([[1.0, 2.0]], device=torch_device)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune(module, [sample], batch_sizes=[1], device=torch_device)
+
+
+def test_device_failure_while_loading_the_samples_reaches_the_caller(mocker, torch_device):
+    module = TunableModule(
+        torch.nn.Linear(2, 1, bias=False).to(torch_device),
+        "fails-on-the-device",
+        strategy=OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False),
+    )
+    module(torch.tensor([[1.0, 2.0]], device=torch_device))
+    mocker.patch.object(
+        RecordingModule, "samples_for_graph_spec", side_effect=RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+    )
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        module.tune(device=torch_device)
+
+
+def test_device_failure_while_loading_a_checkpoint_is_not_reported_as_a_corrupt_file(mocker, tmp_path, torch_device):
+    module = TunableModule(
+        torch.nn.Linear(2, 1, bias=False).to(torch_device),
+        "linear",
+        strategy=OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False),
+    )
+    tune(module, [torch.tensor([[1.0, 2.0]], device=torch_device)], batch_sizes=[1], device=torch_device)
+    storage = LocalTorchStorage(tmp_path)
+    tuning.save(module, "model.tt", storage=storage)
+    mocker.patch("torch.load", side_effect=RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY))
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tuning.load(torch.nn.Linear(2, 1, bias=False).to(torch_device), "model.tt", storage=storage)
+
+
+def test_device_failure_in_the_activation_does_not_deactivate_the_backends(mocker, torch_device):
+    module = TunableModule(
+        torch.nn.Linear(2, 1, bias=False).to(torch_device),
+        "fails-on-the-device",
+        strategy=OneBackendStrategy(SleepBackend()).enable_find_max_batch_size(False),
+    )
+    mocker.patch.object(TunableModule, "_activate_wrapper", side_effect=RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY))
+    deactivate = mocker.spy(TunedModule, "deactivate")
+    sample = torch.tensor([[1.0, 2.0]], device=torch_device)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune(module, [sample], batch_sizes=[1], device=torch_device)
+
+    deactivate.assert_not_called()

@@ -12,6 +12,7 @@ import pytest
 import torch
 import torch.nn as nn
 
+from tests.toy_backends import LEVEL_ZERO_OUT_OF_DEVICE_MEMORY
 from tests.utilities.helpers import requires_xpu
 from torch_tweak.torch.backend.xpu_graph_backend import XPUGraphBackend, XPUGraphBackendConfig
 from torch_tweak.torch.checkpoint.storage_tasks import TorchLoadTask, TorchSaveTask
@@ -22,6 +23,7 @@ from torch_tweak.torch.module.tunable_module import TunableModule
 from torch_tweak.torch.module_registry import MODULE_REGISTRY
 from torch_tweak.torch.tune_strategy import HighestThroughputStrategy, OneBackendStrategy
 from torch_tweak.torch.tuning import tune
+from torch_tweak.torch.utils.xpu import DeviceFailedError
 
 
 class LinearRelu(nn.Module):
@@ -469,6 +471,63 @@ def test_out_of_memory_warning_holds_the_error_message_as_text(model, torch_devi
 
     (warning,) = [record for record in caplog.records if "Out of memory" in record.getMessage()]
     assert warning.args == (16, "XPU out of memory")
+
+
+@requires_xpu
+def test_out_of_memory_caused_by_a_device_failure_stops_the_recording(model, torch_device, tmp_path, monkeypatch):
+    record_size = XPUGraphBackend._record_size
+
+    def device_failure_above_8(self, size, *rest):
+        if size > 8:
+            raise torch.OutOfMemoryError("XPU out of memory") from RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+        return record_size(self, size, *rest)
+
+    monkeypatch.setattr(XPUGraphBackend, "_record_size", device_failure_above_8)
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        batched_build(model, torch_device, tmp_path, largest=16)
+
+
+class FailsOnTheDeviceAtBatchSize8(LinearRelu):
+    fails = False
+
+    def forward(self, x):
+        if self.fails and x.shape[0] == 8:
+            raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+        return super().forward(x)
+
+
+@requires_xpu
+def test_device_failure_while_recording_a_graph_does_not_reset_it(torch_device, tmp_path, mocker):
+    module = FailsOnTheDeviceAtBatchSize8().to(torch_device).eval()
+    small = ((rows(1, 16, device=torch_device),), {})
+    large = ((rows(16, 16, device=torch_device),), {})
+    spec = seen_graph_spec(module, small, large, 16)
+    module.fails = True
+    reset = mocker.spy(torch.xpu.XPUGraph, "reset")
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        XPUGraphBackend().build(module, spec, [small, large], torch_device, tmp_path)
+
+    reset.assert_not_called()
+
+
+@requires_xpu
+def test_device_failure_after_a_recorded_graph_does_not_reset_it(model, torch_device, tmp_path, monkeypatch, mocker):
+    record_size = XPUGraphBackend._record_size
+
+    def device_failure_below_16(self, size, *rest):
+        if size < 16:
+            raise torch.OutOfMemoryError("XPU out of memory") from RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+        return record_size(self, size, *rest)
+
+    monkeypatch.setattr(XPUGraphBackend, "_record_size", device_failure_below_16)
+    reset = mocker.spy(torch.xpu.XPUGraph, "reset")
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        batched_build(model, torch_device, tmp_path, largest=16)
+
+    reset.assert_not_called()
 
 
 @requires_xpu
