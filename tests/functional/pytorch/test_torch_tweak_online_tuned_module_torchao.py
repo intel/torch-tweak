@@ -34,8 +34,8 @@ def test_online_tuned_module_keeps_two_torchao_shapes_active(torch_device):
     online(two)
     online(one)
 
-    torch.testing.assert_close(online(one), expected_one, rtol=1e-2, atol=1e-2)
-    torch.testing.assert_close(online(two), expected_two, rtol=1e-2, atol=1e-2)
+    torch.testing.assert_close(online(one), expected_one, rtol=0.01, atol=0.01)
+    torch.testing.assert_close(online(two), expected_two, rtol=0.01, atol=0.01)
     assert [backend.is_active for backend in online.backends.values()] == [True, True]
 
 
