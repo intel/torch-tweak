@@ -9,9 +9,9 @@ from torch_tweak.torch.backend.torchao_backend import TorchAOBackend, TorchAOBac
 
 
 @pytest.mark.functional
-def test_online_tuned_module_keeps_two_torchao_shapes_active():
+def test_online_tuned_module_keeps_two_torchao_shapes_active(torch_device):
     torch.manual_seed(0)
-    model = torch.nn.Sequential(torch.nn.Linear(64, 64), torch.nn.ReLU()).eval()
+    model = torch.nn.Sequential(torch.nn.Linear(64, 64), torch.nn.ReLU()).to(torch_device).eval()
     strategy = OneBackendStrategy(
         TorchAOBackend(TorchAOBackendConfig(quantization="int8wo", offload_module=False))
     ).enable_find_max_batch_size(False)
@@ -22,8 +22,8 @@ def test_online_tuned_module_keeps_two_torchao_shapes_active():
         max_active_shapes=2,
         max_active_weight_copies=2,
     )
-    one = torch.randn(1, 64)
-    two = torch.randn(2, 64)
+    one = torch.randn(1, 64, device=torch_device)
+    two = torch.randn(2, 64, device=torch_device)
     with torch.no_grad():
         expected_one = model(one)
         expected_two = model(two)
@@ -34,8 +34,8 @@ def test_online_tuned_module_keeps_two_torchao_shapes_active():
     online(two)
     online(one)
 
-    torch.testing.assert_close(online(one), expected_one, rtol=0.2, atol=0.2)
-    torch.testing.assert_close(online(two), expected_two, rtol=0.2, atol=0.2)
+    torch.testing.assert_close(online(one), expected_one, rtol=1e-2, atol=1e-2)
+    torch.testing.assert_close(online(two), expected_two, rtol=1e-2, atol=1e-2)
     assert [backend.is_active for backend in online.backends.values()] == [True, True]
 
 

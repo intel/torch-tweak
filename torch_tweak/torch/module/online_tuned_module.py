@@ -156,7 +156,7 @@ class OnlineTunedModule:
     A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not
     decide which backend wins, and an XPU graph never replays weights that a candidate moved and moved back.
     Returning to a deactivated shape activates its backend again, which can record or compile it again.
-    Activation and out-of-memory retries are described in `_activate` and `_run_alone_on_oom`.
+    Activation and out-of-memory retries are described in the tuning guide (`docs/guides/tuning.md`).
     A `forward` that changes the module state or its inputs repeats the changes made before the error.
     Tuning, switching shapes, and `reset` leave the torch.compile state and the garbage collector of the process
     alone, since the process owns other compiled code and may be inside a loop that a collection disturbs.
