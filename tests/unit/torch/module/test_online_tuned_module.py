@@ -2034,6 +2034,34 @@ def test_inference_next_to_one_that_fails_to_deactivate_is_not_run_again():
     assert one.inferences == 1
 
 
+class AlwaysOOMBackend(SleepBackend):
+    """Raises `torch.OutOfMemoryError` from every inference, and counts them."""
+
+    error = torch.OutOfMemoryError
+    inferences = 0
+
+    def _infer(self, *args, **kwargs):
+        self.inferences += 1
+        raise self.error("XPU out of memory")
+
+
+def test_inference_that_fails_twice_is_retried_once_and_the_shape_is_not_failed():
+    online = OnlineTunedModule(doubling(), "doubling", strategy=unchecked_strategy(AlwaysOOMBackend()))
+    online(rows(1))
+    online(rows(2))
+    one: AlwaysOOMBackend
+    two: AlwaysOOMBackend
+    one, two = online.backends.values()
+
+    with pytest.raises(torch.OutOfMemoryError, match="XPU out of memory"):
+        online(rows(1))
+
+    assert two.is_active is False
+    assert list(online.backends.values()) == [one, two]
+    # One retry only, and the shape keeps its backend: the OOM is not swallowed into a `_failed` marker.
+    assert one.inferences == 2
+
+
 class FitsNextToOneBackendModule(torch.nn.Module):
     """Doubles its input. Runs out of memory while more than one of `backends` is active."""
 
@@ -2041,15 +2069,17 @@ class FitsNextToOneBackendModule(torch.nn.Module):
         super().__init__()
         self.linear = doubling()
         self.backends = ()
+        self.calls = 0
 
     def forward(self, x):
+        self.calls += 1
         if sum(backend.is_active for backend in self.backends) > 1:
             raise torch.OutOfMemoryError("XPU out of memory")
         return self.linear(x)
 
 
-def crowded_shape_without_a_backend() -> OnlineTunedModule:
-    """Three rows have no backend, and their module call fits next to one of the two active backends."""
+def crowded_shape_without_a_backend() -> tuple[FitsNextToOneBackendModule, OnlineTunedModule]:
+    """Three rows have no backend. The module call works with one active backend, but runs out of memory with two."""
     module = FitsNextToOneBackendModule()
     online = OnlineTunedModule(module, "doubling", strategy=sleep_strategy([SmallInputBackend()]))
     online(rows(3))
@@ -2057,19 +2087,22 @@ def crowded_shape_without_a_backend() -> OnlineTunedModule:
     online(rows(2))
     online(rows(1))
     module.backends = list(online.backends.values())
-    return online
+    return module, online
 
 
 def test_shape_without_a_backend_that_fits_next_to_one_backend_returns_the_module_output():
-    online = crowded_shape_without_a_backend()
+    module, online = crowded_shape_without_a_backend()
+    calls_before = module.calls
 
     actual = online(torch.tensor([[1.0, 3.0], [1.0, 3.0], [1.0, 3.0]]))
 
     torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0], [2.0, 6.0], [2.0, 6.0]]))
+    # The first run ran out of memory next to two active backends; the second computed the output.
+    assert module.calls - calls_before == 2
 
 
 def test_module_call_that_passes_alone_names_the_limit_to_lower(caplog):
-    online = crowded_shape_without_a_backend()
+    _, online = crowded_shape_without_a_backend()
 
     online(rows(3))
 
