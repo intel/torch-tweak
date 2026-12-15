@@ -42,12 +42,10 @@ from torch_tweak.utils.permissions import secure_mkdir
 
 logger = logging.getLogger(__name__)
 
-OV_COMPILED_DIR_SUFFIX = "_compiled"
-
 
 def _compiled_dir(model_dir: Path) -> Path:
     # A sibling of model_dir, since a checkpoint copies model_dir and the compiled model fits only this device.
-    return model_dir.with_name(model_dir.name + OV_COMPILED_DIR_SUFFIX)
+    return model_dir.with_name(model_dir.name + "_compiled")
 
 
 def _prepared_compiled_dir(model_dir: Path) -> Path | None:
@@ -175,17 +173,17 @@ class OpenVINOBackendConfig(BackendConfig):
             The IR holds the weights, so the caller keys that directory by the weights and the shapes.
             An IR that a decomposition from ``register_decomposition`` changed is reused only when the backend
             holds decompositions of the same operators, versions, and fingerprints.
-        cache_compiled: Keep the compiled model in ``openvino_compiled`` next to the IR directory, and load it instead
-            of compiling the IR again on a later activation or in a later process. A checkpoint leaves it out.
-            It takes up to as much disk as the IR. Compiling the SDXL UNet on an Arc B70 takes 4.9 s, loading 1.6 s.
-            None keeps it on XPU only. On a Xeon w9-3575X, the SD1.5 UNet loads in 1.06 s and compiles in 1.05 s.
+        cache_compiled: On XPU, keep the compiled model in ``openvino_compiled`` next to the IR directory, and load it
+            instead of compiling the IR again on a later activation or in a later process. This makes the first call
+            after a restart faster, at up to as much disk as the IR. A checkpoint leaves it out.
+            Set False to stop keeping it. On CPU, loading takes as long as compiling, so the backend keeps none there.
     """
 
     use_dynamo: bool = True
     performance_hint: str = "LATENCY"
     offload_module: bool = True
     reuse_ir: bool = False
-    cache_compiled: bool | None = None
+    cache_compiled: bool = True
 
     @classmethod
     def from_dict(cls, state_dict: dict):
@@ -317,10 +315,8 @@ class OpenVINOBackend(Backend):
             port for port in [*ov_model.inputs, *ov_model.outputs] if port.get_element_type() == ov.Type.bf16
         ])
         compile_config = {}
-        cache_compiled = self._config.cache_compiled
-        if cache_compiled is None:
-            cache_compiled = self._device.type == "xpu"
-        compiled_dir = _prepared_compiled_dir(self._ov_model_xml.parent) if cache_compiled else None
+        use_cache = self._config.cache_compiled and self._device.type == "xpu"
+        compiled_dir = _prepared_compiled_dir(self._ov_model_xml.parent) if use_cache else None
         earlier_files = {}
         if compiled_dir is not None:
             compile_config["CACHE_DIR"] = str(compiled_dir)
@@ -338,7 +334,6 @@ class OpenVINOBackend(Backend):
             self._compiled_model = compiled_model
         elif self._device.type == "cpu":
             compiled_model = core.compile_model(ov_model, "CPU", compile_config)
-            _remove_unchanged(compiled_model, earlier_files)
             self._compiled_model = compiled_model
         else:
             raise ValueError(f"Device {self._device.type} is not supported by OpenVINO backend")

@@ -74,12 +74,11 @@ The flag controls only the backend build.
 `reuse_ir=True` compiles the IR already in the build directory instead of converting the module.
 The IR holds the weights, so the caller keys that directory by the weights and the shapes, as `OnlineTunedModule` does.
 
-On XPU, the backend keeps the compiled model in `openvino_compiled` next to the IR directory, and a later activation or process loads it instead of compiling the IR again.
-On an Arc B70, the SDXL UNet compiles in 4.9 s and loads in 1.6 s.
-The compiled model takes up to as much disk as the IR, 4.9 GB for that UNet.
+On XPU, the backend keeps the compiled model in `openvino_compiled` next to the IR directory, so a later activation or a restarted process loads it instead of compiling the IR again.
+That makes the first call after a restart faster, and the compiled model takes up to as much disk as the IR.
 A new IR replaces it, and a checkpoint leaves it out, since it fits only the device that compiled it.
-On CPU, loading takes as long as compiling: 1.06 s and 1.05 s for the SD1.5 UNet on a Xeon w9-3575X.
-`cache_compiled=True` keeps the compiled model on CPU too, and `cache_compiled=False` keeps it on neither device.
+`cache_compiled=False` stops keeping it.
+On CPU, loading takes as long as compiling, so the backend keeps none there.
 
 ## Custom Operators
 
