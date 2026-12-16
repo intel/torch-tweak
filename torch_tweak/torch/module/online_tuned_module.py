@@ -60,7 +60,7 @@ LINKED_FILE_MIN_BYTES = 1 << 20
 # An inference refreshes the mtime of its published selection at most this often, since a write on every call
 # would slow the hot path.
 PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS = 60
-# `_model_key` and `_published_dir` name the two levels of a published selection this way.
+# The model key and the digest of `_published_dir` name the two levels of a published selection this way.
 PUBLISHED_NAME = re.compile(r"[0-9a-f]{16}")
 
 
