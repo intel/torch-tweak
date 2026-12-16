@@ -147,8 +147,6 @@ def _remove_abandoned_private_dirs(parent: Path) -> None:
         _remove_private_dir(path, descriptor)
 
 
-# The bytes under a published selection, by path, with the inode of its marker. A restore changes only the
-# mtime of the marker, and a selection published again replaces it, so the inode identifies the files measured.
 _PUBLISHED_SIZES: dict[Path, tuple[int, int]] = {}
 
 
@@ -167,14 +165,27 @@ def _published_entries(cache_dir: Path) -> list[tuple[int, int, Path]]:
     return sorted(entries, key=lambda entry: (entry[0], entry[2]))
 
 
-def _tree_bytes(path: Path) -> int:
-    """The bytes of the files under `path`."""
-    total = 0
+def _file_stats(path: Path) -> Generator[os.stat_result]:
+    """The `lstat` of every file under `path`, skipping one that vanished or cannot be read."""
     for root, _, files in os.walk(path):
         for name in files:
             with contextlib.suppress(OSError):
-                total += os.lstat(os.path.join(root, name)).st_size
-    return total
+                yield os.lstat(os.path.join(root, name))
+
+
+def _tree_bytes(path: Path) -> int:
+    """The bytes of the files under `path`."""
+    return sum(info.st_size for info in _file_stats(path))
+
+
+def _has_shared_file(path: Path) -> bool:
+    """Whether a file under `path` has another link, so removing `path` would not free that file."""
+    return any(info.st_nlink > 1 for info in _file_stats(path))
+
+
+def _unshared_bytes(path: Path) -> int:
+    """The bytes of the files under `path` that removing `path` frees."""
+    return sum(info.st_size for info in _file_stats(path) if info.st_nlink == 1)
 
 
 def _published_size(published: Path, marker_inode: int) -> int:
@@ -246,6 +257,9 @@ class OnlineTunedModule:
     unless set. 0 sets no limit. A successful restore and an inference refresh that order, the inference at
     most once a minute. It keeps the selection it published and newer ones, even over the limit, and then
     warns. A process keeps running a backend whose selection another process removed.
+    A removal frees only the bytes that no running process links, since a published file of 1 MiB or more is
+    a hard link to the private file of the process that published or restored it. So a selection that a
+    running process still links stays published, and becomes removable after those processes end or reset.
     A new instance also removes the private directories of processes that ended without removing them.
     It tells them apart with `flock`, so processes on different hosts share the cache only on a file system
     whose `flock` locks across hosts.
@@ -746,7 +760,7 @@ class OnlineTunedModule:
         if total > self._published_max_bytes and not self._warned_over_limit:
             self._warned_over_limit = True
             logger.warning(
-                "The published selections under %s take %d bytes, over the limit of %d bytes set by %s",
+                "The published selections under %s take %d bytes on disk, over the limit of %d bytes set by %s",
                 torch_tweak_cache_dir(),
                 total,
                 self._published_max_bytes,
@@ -778,6 +792,7 @@ class OnlineTunedModule:
         """Removes selections whose `(mtime, path)` sorts before `newest_kept` and returns the bytes left.
 
         A one-element `newest_kept` keeps every selection from that mtime on.
+        A selection whose files a running process links stays, since removing it would free no space.
         """
         cache_dir = torch_tweak_cache_dir()
         for name_dir in cache_dir.iterdir():
@@ -792,40 +807,44 @@ class OnlineTunedModule:
             try:
                 restored = (entry / SELECTED_BACKEND_FILE).stat().st_mtime_ns != mtime
             except FileNotFoundError:
-                total -= sizes[entry]
-                _PUBLISHED_SIZES.pop(entry, None)
+                restored = False
+            if restored or _has_shared_file(entry):
                 continue
-            if restored or not self._discard(entry):
+            freed = self._discard(entry)
+            if freed is None:
                 continue
-            total -= sizes[entry]
+            total -= freed
             logger.info(
-                "Removed the published selection %s of %d bytes to keep %s under %d bytes",
+                "Removed the published selection %s, freeing %d of its %d bytes, to keep %s under %d bytes",
                 entry,
+                freed,
                 sizes[entry],
                 cache_dir,
                 self._published_max_bytes,
             )
         return total
 
-    def _discard(self, published: Path) -> bool:
-        """Removes `published` and returns whether it is gone.
+    def _discard(self, published: Path) -> int | None:
+        """Removes `published` and returns the bytes that the removal frees, or None when it cannot remove it.
 
         Renames it into the private directory first, so no process restores a half removed selection, and the
         cleanup of abandoned private directories removes what a killed process leaves.
+        A file that a running process links keeps its bytes after the removal, so fewer bytes come back.
         """
         trash = self._private_dir / f"discarded-{next(self._discarded_names)}"
         try:
             published.rename(trash)
         except FileNotFoundError:
             _PUBLISHED_SIZES.pop(published, None)
-            return True
+            return 0
         except OSError as error:
             logger.warning("Cannot remove the published selection %s: %s", published, str(error))
-            return False
+            return None
+        freed = _unshared_bytes(trash)
         # `published.parent` stays even when empty, since another process may be about to publish into it.
         shutil.rmtree(trash, ignore_errors=True)
         _PUBLISHED_SIZES.pop(published, None)
-        return True
+        return freed
 
     def _raise_if_moved(self, backend: Backend) -> None:
         misplaced = _misplaced(self._module, self._device)

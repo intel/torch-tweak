@@ -296,6 +296,8 @@ The limit is 64 GiB when the variable is unset, and `0` sets no limit.
 A successful restore and an inference refresh that order, the inference at most once a minute.
 The selection just published and newer ones stay even over the limit, and the instance then logs a warning.
 A process keeps running a backend whose published selection another process removed.
+A published file of 1 MiB or more is a hard link to the file of the process that published or restored it.
+Removing such a selection would free no space, so eviction keeps it while those processes run.
 
 ## Dry Run Mode
 

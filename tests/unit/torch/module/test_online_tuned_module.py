@@ -2414,6 +2414,17 @@ def test_module_with_a_sparse_buffer_is_tuned_and_not_published(tmp_path):
     assert ([type(backend) for backend in online.backends.values()], published) == ([SleepBackend], [])
 
 
+def test_inference_without_a_published_selection_runs_the_backend():
+    module = doubling()
+    module.register_buffer("mask", torch.eye(2).to_sparse())
+    online = OnlineTunedModule(module, "sparse", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
 class UndescribedBackendsStrategy(CountingStrategy):
     """Describes itself without its backends, as a strategy with the default backends does."""
 
@@ -2809,6 +2820,26 @@ def test_publishing_under_the_limit_keeps_every_selection(tmp_path, monkeypatch)
     assert published_names(tmp_path) == ["new", "old"]
 
 
+def test_eviction_keeps_a_selection_that_a_running_process_links(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "100")
+    held = tmp_path / "held" / "0000000000000001" / "0000000000000002"
+    held.mkdir(parents=True)
+    (held / "selected_backend.txt").write_text("SleepBackend")
+    (held / "model.bin").write_bytes(b"x" * 1000)
+    os.link(held / "model.bin", tmp_path / "held-model.bin")
+    set_used_at(tmp_path, "held", 1_000_000_000)
+    unheld = tmp_path / "unheld" / "0000000000000003" / "0000000000000004"
+    unheld.mkdir(parents=True)
+    (unheld / "selected_backend.txt").write_text("SleepBackend")
+    (unheld / "model.bin").write_bytes(b"y" * 20)
+    set_used_at(tmp_path, "unheld", 2_000_000_000)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["held", "new"]
+    assert "take 1012 bytes on disk, over the limit of 100 bytes" in caplog.text
+
+
 def test_restoring_a_selection_keeps_it_over_one_published_later(tmp_path, monkeypatch):
     monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "30")
     publish("restored")
@@ -2835,7 +2866,7 @@ def test_selections_left_over_the_limit_are_logged(tmp_path, monkeypatch, caplog
 
     publish("doubling")
 
-    assert f"The published selections under {tmp_path} take 12 bytes, over the limit of 1 bytes" in caplog.text
+    assert f"The published selections under {tmp_path} take 12 bytes on disk, over the limit of 1 bytes" in caplog.text
 
 
 def test_selection_used_after_the_new_one_stays_published(tmp_path, monkeypatch):
@@ -3025,6 +3056,51 @@ def test_inference_refreshes_the_published_selection_at_most_once_per_interval(
     publish("new")
 
     assert published_names(tmp_path) == expected
+
+
+def test_inference_after_its_selection_was_removed_keeps_the_backend(tmp_path, monkeypatch):
+    monkeypatch.setattr(online_tuned_module, "PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS", 0)
+    publish("doubling")
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    [selected] = tmp_path.glob("doubling/*/*/selected_backend.txt")
+    selected.unlink()
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
+def test_inference_keeps_running_when_it_cannot_refresh_the_selection(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(online_tuned_module, "PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS", 0)
+    publish("doubling")
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+
+    def fail_utime(*args, **kwargs):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(online_tuned_module.os, "utime", fail_utime)
+    caplog.set_level(logging.DEBUG)
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+    assert "Refreshing the published selection" in caplog.text
+
+
+def test_eviction_failure_does_not_fail_tuning(monkeypatch, caplog):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+    def fail_removal(_parent):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(online_tuned_module, "_remove_abandoned_private_dirs", fail_removal)
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert "Removing old published selections failed" in caplog.text
 
 
 def test_republished_selection_is_measured_again(tmp_path, monkeypatch):
