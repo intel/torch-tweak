@@ -61,6 +61,24 @@ class SleepBackend(Backend):
         return cls(sleep_time=state_dict["sleep_time"])
 
 
+class SnapshotBackend(SleepBackend):
+    """Runs a copy of the module as it was when the backend was built.
+
+    A backend that runs the live module reads the current weights, so only a snapshot shows that a stale
+    selection was kept after the weights changed.
+    """
+
+    requires_original_module = False
+
+    def _build(self, module: Any, graph_spec: Any, data: list[Any], cache_dir: Path) -> Backend:
+        self._snapshot = copy.deepcopy(module)
+        self._activate()
+        return self
+
+    def _infer(self, *args, **kwargs):
+        return self._snapshot(*args, **kwargs)
+
+
 class FastBackend(SleepBackend):
     """Calls the module without sleeping, so it is faster than `SleepBackend`."""
 

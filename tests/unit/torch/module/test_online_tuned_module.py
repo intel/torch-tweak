@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for OnlineTunedModule."""
 
+import copy
 import enum
 import errno
 import functools
@@ -29,6 +30,7 @@ from tests.toy_backends import (
     OffloadingBackend,
     OffsetBackend,
     SleepBackend,
+    SnapshotBackend,
     UnavailableBackend,
 )
 from tests.utilities.helpers import requires_leo, requires_xpu
@@ -4071,3 +4073,600 @@ def test_tune_pending_builds_on_the_stream_of_the_first_call():
 
     (backend,) = online.backends.values()
     assert backend.stream == side
+
+
+def test_in_place_weight_change_is_detected_and_snapshots_the_new_weights():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with torch.no_grad():
+        module.weight.add_(1.0)
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 2
+
+
+def test_steady_state_tunes_once():
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    first_key, first_backend = next(iter(online.backends.items()))
+
+    online(torch.tensor([[1.0, 3.0]]))
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert (strategy.tune_calls, online.backends) == (1, {first_key: first_backend})
+
+
+def test_data_write_is_not_detected():
+    module = doubling()
+    online = OnlineTunedModule(module, "doubling", strategy=sleep_strategy([SnapshotBackend()]))
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with torch.no_grad():
+        module.weight.data.add_(1.0)
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+
+
+def test_mark_dirty_after_a_data_write_tunes_again():
+    module = doubling()
+    online = OnlineTunedModule(module, "doubling", strategy=sleep_strategy([SnapshotBackend()]))
+    online(torch.tensor([[1.0, 3.0]]))
+    with torch.no_grad():
+        module.weight.data.add_(1.0)
+
+    online.mark_dirty("data write")
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+
+
+def test_reassigned_data_is_detected():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    module.weight.data = torch.tensor([[3.0, 1.0], [1.0, 3.0]])
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 2
+
+
+def test_replaced_parameter_is_detected_when_the_old_one_is_freed():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    module.weight = torch.nn.Parameter(torch.tensor([[3.0, 1.0], [1.0, 3.0]]))
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 2
+
+
+def test_a_replacement_that_keeps_the_old_parameter_alive_is_not_detected():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    kept_alive = module.weight
+
+    module.weight = torch.nn.Parameter(torch.tensor([[3.0, 1.0], [1.0, 3.0]]))
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert kept_alive is not module.weight
+    assert strategy.tune_calls == 1
+
+
+def test_mark_dirty_after_a_replacement_that_keeps_the_old_parameter_alive():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    kept_alive = module.weight
+
+    module.weight = torch.nn.Parameter(torch.tensor([[3.0, 1.0], [1.0, 3.0]]))
+
+    online.mark_dirty("replaced")
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert kept_alive is not module.weight
+    assert strategy.tune_calls == 2
+
+
+def test_reset_after_a_replacement_tracks_the_new_parameter():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    kept_alive = module.weight
+    module.weight = torch.nn.Parameter(torch.tensor([[3.0, 1.0], [1.0, 3.0]]))
+
+    online.reset()
+    online(torch.tensor([[1.0, 3.0]]))
+    with torch.no_grad():
+        module.weight.add_(1.0)
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[10.0, 14.0]]))
+    assert kept_alive is not module.weight
+    assert strategy.tune_calls == 3
+
+
+class DoublingWithCallsBuffer(torch.nn.Module):
+    """Doubles a row and counts its calls in a buffer."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.tensor([[2.0, 0.0], [0.0, 2.0]]))
+        self.register_buffer("calls", torch.zeros(()))
+
+    def forward(self, x):
+        self.calls += 1
+        return x @ self.weight
+
+
+def test_buffer_changed_by_forward_is_not_tracked():
+    strategy = sleep_strategy()
+    online = OnlineTunedModule(DoublingWithCallsBuffer(), "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert strategy.tune_calls == 1
+
+
+class AddsOneOnBuildBackend(SleepBackend):
+    """Adds one to its module's only parameter when it builds."""
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        with torch.no_grad():
+            module.weight.add_(1.0)
+        return super()._build(module, graph_spec, data, cache_dir)
+
+
+def test_a_build_that_changes_a_weight_tunes_once():
+    strategy = sleep_strategy([AddsOneOnBuildBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+    later = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    torch.testing.assert_close(later, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 1
+
+
+class SnapshotsAgainOnActivationBackend(SleepBackend):
+    """Adds one to the live weight when it activates again after the activation of its tuning."""
+
+    requires_original_module = False
+
+    def __init__(self):
+        super().__init__()
+        self._snapshot = None
+        self._activations = 0
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        self._module = module
+        self._snapshot = copy.deepcopy(module)
+        return self
+
+    def _activate(self):
+        self._activations += 1
+        if self._activations == 2:
+            with torch.no_grad():
+                self._module.weight.add_(1.0)
+        self._snapshot = copy.deepcopy(self._module)
+
+    def _infer(self, *args, **kwargs):
+        return self._snapshot(*args, **kwargs)
+
+
+def test_activating_a_backend_that_changes_a_weight_drops_the_other_shapes():
+    strategy = sleep_strategy([SnapshotsAgainOnActivationBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+    later = online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    torch.testing.assert_close(later, torch.tensor([[6.0, 10.0], [22.0, 26.0]]))
+    assert strategy.tune_calls == 2
+
+
+class ScalarMultiplier(torch.nn.Module):
+    """Multiplies any input by a scalar parameter."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.tensor(2.0))
+
+    def forward(self, x):
+        return x * self.weight
+
+
+class AddsOneOnBuildButNotForLengthThreeBackend(SleepBackend):
+    """Adds one to its module's only weight when it builds, but cannot build an input of length three."""
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        (args, _) = data[0]
+        if args[0].shape[1] == 3:
+            raise RuntimeError("Cannot build length three")
+        with torch.no_grad():
+            module.weight.add_(1.0)
+        return super()._build(module, graph_spec, data, cache_dir)
+
+
+def test_a_backend_weight_change_leaves_a_failed_shape_failed():
+    strategy = sleep_strategy([AddsOneOnBuildButNotForLengthThreeBackend()])
+    online = OnlineTunedModule(ScalarMultiplier(), "scalar", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    online(torch.tensor([[1.0, 3.0, 5.0]]))
+    online(torch.tensor([[1.0, 3.0, 5.0, 7.0]]))
+
+    actual = online(torch.tensor([[1.0, 3.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[4.0, 12.0, 20.0]]))
+    assert strategy.tune_calls == 3
+
+
+def test_untuned_new_shape_leaves_a_stale_selection_active():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    with torch.no_grad():
+        module.weight.add_(1.0)
+
+    with online.untuned():
+        online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+        (only_backend,) = online.backends.values()
+        active = only_backend.is_active
+
+    assert (strategy.tune_calls, active) == (1, True)
+
+
+def test_untuned_tuned_shape_after_a_change_drops_the_shapes_without_tuning():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    with torch.no_grad():
+        module.weight.add_(1.0)
+
+    with online.untuned():
+        actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert (strategy.tune_calls, online.backends) == (1, {})
+
+
+def test_a_tuned_call_after_a_change_made_in_untuned_tunes_again():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with online.untuned():
+        with torch.no_grad():
+            module.weight.add_(1.0)
+        online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 2
+
+
+def test_track_weights_false_keeps_the_stale_selection():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy, track_weights=False)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with torch.no_grad():
+        module.weight.add_(1.0)
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert strategy.tune_calls == 1
+
+
+def test_inference_tensor_parameters_do_not_raise():
+    with torch.inference_mode():
+        module = torch.nn.Linear(2, 2, bias=False)
+        with torch.no_grad():
+            module.weight.copy_(torch.tensor([[2.0, 0.0], [0.0, 2.0]]))
+    strategy = sleep_strategy()
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+
+    online(torch.tensor([[1.0, 3.0]]))
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert strategy.tune_calls == 1
+
+
+def test_a_later_module_with_the_changed_weights_restores_the_selection():
+    module = doubling()
+    first = OnlineTunedModule(module, "doubling", strategy=sleep_strategy())
+    first(torch.tensor([[1.0, 3.0]]))
+    with torch.no_grad():
+        module.weight.add_(1.0)
+    first(torch.tensor([[1.0, 3.0]]))
+    changed = torch.nn.Linear(2, 2, bias=False)
+    with torch.no_grad():
+        changed.weight.copy_(torch.tensor([[3.0, 1.0], [1.0, 3.0]]))
+    strategy = sleep_strategy()
+
+    later = OnlineTunedModule(changed, "doubling", strategy=strategy)
+    actual = later(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 0
+
+
+class HoldsSparseParameter(torch.nn.Module):
+    """Has a parameter without an address, which only the weak reference can watch."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.tensor([[2.0, 0.0], [0.0, 2.0]]))
+        self.sparse = torch.nn.Parameter(
+            torch.sparse_coo_tensor([[0], [0]], [1.0], (2, 2), check_invariants=False),
+            requires_grad=False,
+        )
+
+    def forward(self, x):
+        return x @ self.weight
+
+
+def test_a_parameter_without_an_address_does_not_crash():
+    strategy = sleep_strategy()
+    online = OnlineTunedModule(HoldsSparseParameter(), "sparse", strategy=strategy)
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert strategy.tune_calls == 1
+
+
+def test_mark_dirty_after_an_inference_tensor_write_tunes_again():
+    with torch.inference_mode():
+        module = torch.nn.Linear(2, 2, bias=False)
+        module.weight.copy_(torch.tensor([[2.0, 0.0], [0.0, 2.0]]))
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with torch.inference_mode():
+        module.weight.add_(1.0)
+    stale = online(torch.tensor([[1.0, 3.0]]))
+    online.mark_dirty("inference write")
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(stale, torch.tensor([[2.0, 6.0]]))
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 2
+
+
+def test_mark_dirty_after_tracking_is_off_tunes_again():
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy, track_weights=False)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with torch.no_grad():
+        module.weight.add_(1.0)
+    online.mark_dirty("after tracking off")
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 2
+
+
+class ExtraTerm(torch.nn.Module):
+    """Adds a parameter that is registered after the first tune."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.tensor([[2.0, 0.0], [0.0, 2.0]]))
+        self.extra = None
+
+    def forward(self, x):
+        y = x @ self.weight
+        return y if self.extra is None else y + self.extra
+
+
+def test_reset_after_an_added_parameter_tracks_the_new_parameter():
+    module = ExtraTerm()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "extra", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    module.extra = torch.nn.Parameter(torch.tensor(1.0))
+    online.reset()
+    after_reset = online(torch.tensor([[1.0, 3.0]]))
+    with torch.no_grad():
+        module.extra.add_(1.0)
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(after_reset, torch.tensor([[3.0, 7.0]]))
+    torch.testing.assert_close(actual, torch.tensor([[4.0, 8.0]]))
+    assert strategy.tune_calls == 3
+
+
+def test_revision_change_drops_the_tuned_shapes():
+    state = SimpleNamespace(revision=0)
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "doubling", strategy=strategy, revision=lambda: state.revision)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    module.weight.data.add_(1.0)
+    state.revision += 2
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 2
+
+
+def test_revision_change_drops_the_tuned_shapes_when_track_weights_is_false():
+    state = SimpleNamespace(revision=0)
+    module = doubling()
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(
+        module,
+        "doubling",
+        strategy=strategy,
+        track_weights=False,
+        revision=lambda: state.revision,
+    )
+    online(torch.tensor([[1.0, 3.0]]))
+
+    module.weight.data.add_(1.0)
+    state.revision += 1
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert strategy.tune_calls == 2
+
+
+def test_an_unchanged_revision_keeps_the_tuned_shapes():
+    state = SimpleNamespace(revision=7)
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy, revision=lambda: state.revision)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    online(torch.tensor([[1.0, 3.0]]))
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert strategy.tune_calls == 1
+
+
+def test_revision_is_not_read_at_construction():
+    calls = []
+
+    def revision():
+        calls.append(None)
+        return 0
+
+    OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), revision=revision)
+
+    assert calls == []
+
+
+def test_reset_reads_the_revision():
+    calls = []
+
+    def revision():
+        calls.append(None)
+        return 0
+
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), revision=revision)
+    online.reset()
+
+    assert calls == [None]
+
+
+def test_revision_must_be_callable():
+    with pytest.raises(TypeError, match="revision"):
+        OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), revision=1)
+
+
+class BumpsRevisionOnBuildBackend(SleepBackend):
+    """Runs the shared bump before every build."""
+
+    def __init__(self, bump):
+        super().__init__()
+        self._bump = bump
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        self._bump()
+        return super()._build(module, graph_spec, data, cache_dir)
+
+
+def test_a_revision_change_during_a_retune_leaves_no_backend():
+    revision = [0]
+    bumps = iter([0, 1])
+
+    def bump_revision():
+        revision[0] += next(bumps)
+
+    strategy = sleep_strategy([BumpsRevisionOnBuildBackend(bump_revision)])
+    module = doubling()
+    # A sparse buffer makes the weights unfingerprintable, so the second call tunes instead of restoring.
+    module.register_buffer("mask", torch.eye(2).to_sparse())
+    online = OnlineTunedModule(module, "revision", strategy=strategy, revision=lambda: revision[0])
+    online(torch.tensor([[1.0, 3.0]]))
+    revision[0] += 1
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert (strategy.tune_calls, online.backends) == (2, {})
+
+
+class BumpsRevisionOnActivationBackend(SnapshotBackend):
+    """Runs the shared bump when it activates again."""
+
+    def __init__(self, bump):
+        super().__init__()
+        self._bump = bump
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        self._snapshot = copy.deepcopy(module)
+        return self
+
+    def _activate(self):
+        self._bump()
+
+
+def test_a_revision_change_during_an_activation_runs_the_module():
+    revision = [0]
+    bumps = iter([0, 0, 1])
+
+    def bump_revision():
+        revision[0] += next(bumps)
+
+    strategy = sleep_strategy([BumpsRevisionOnActivationBackend(bump_revision)])
+    module = doubling()
+    online = OnlineTunedModule(
+        module,
+        "revision",
+        strategy=strategy,
+        max_active_shapes=1,
+        revision=lambda: revision[0],
+    )
+    online(torch.tensor([[1.0, 3.0]]))
+    module.weight.data.add_(1.0)
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert (strategy.tune_calls, online.backends) == (2, {})
