@@ -330,7 +330,7 @@ To write a custom backend, extend the `Backend` base class and `BackendConfig` d
 - `to_dict()` - Serializes backend state; includes `Path` objects for artifacts to bundle in checkpoints.
 - `from_dict()` - Reconstructs a backend instance from the serialized state.
 - `_build()` - Builds backend artifacts for a specific module/graph and returns a ready backend.
-- `_activate()` - Loads/initializes the backend for inference after it was inactive or checkpoint-loaded.
+- `_activate()` - Loads/initializes the backend for inference after it was inactive or checkpoint-loaded. When it raises, it must leave nothing that a later `_activate()` relies on, since `OnlineTunedModule` activates once more after a failure. It must keep the addresses of the module parameters and buffers, since an active XPU graph of another shape keeps reading them.
 - `_deactivate()` - Releases runtime resources and makes the backend inactive.
 - `_deploy()` - Finalizes the backend for deployment; after this it cannot change state.
 - `_infer()` - Executes inference with the backend for the provided inputs.
@@ -344,6 +344,9 @@ magnitude. The default is `0.0`, which keeps the tolerance of the output dtype.
 Override `check_available(device)` to raise `BackendUnavailableError` when the backend cannot run on that device in
 this process, for example when a driver feature is missing. Strategies then skip it without building it and log the
 reason once per process.
+
+Set `holds_weight_copy` to `True` when the active backend holds its own copy of the module weights on the device.
+`OnlineTunedModule` then keeps at most `max_active_weight_copies` such backends active. The default is `False`.
 
 For serialization with `tt.load` and `tt.save`, the `to_dict` and `from_dict` methods are used. Anything placed in the dictionary will be saved and restored as a checkpoint. Path objects will be copied to the checkpoints folder and can be used by a backend in the `_deploy` method.
 

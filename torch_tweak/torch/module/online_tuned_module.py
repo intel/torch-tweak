@@ -10,7 +10,8 @@ import os
 import shutil
 import tempfile
 import weakref
-from collections.abc import Generator, Hashable
+from collections import OrderedDict
+from collections.abc import Callable, Generator, Hashable
 from contextlib import contextmanager
 from copy import deepcopy
 from logging import getLogger
@@ -149,8 +150,14 @@ class OnlineTunedModule:
 
     The first call with new shapes runs `module`, then tunes those shapes with `strategy`.
     Later calls with the same shapes run the selected backend.
-    Only the backend of the last call stays active, since an OpenVINO model holds its own copy of the weights.
-    Returning to other shapes activates their backend again, which can recompile it.
+    The backends of at most `max_active_shapes` shapes stay active, the least recently used is deactivated first.
+    Of the backends that hold their own copy of the weights, such as OpenVINO, at most `max_active_weight_copies`
+    stay active.
+    A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not
+    decide which backend wins, and an XPU graph never replays weights that a candidate moved and moved back.
+    Returning to a deactivated shape activates its backend again, which can record or compile it again.
+    Activation and out-of-memory retries are described in the tuning guide (`docs/guides/tuning.md`).
+    A `forward` that changes the module state or its inputs repeats the changes made before the error.
     Tuning, switching shapes, and `reset` leave the torch.compile state and the garbage collector of the process
     alone, since the process owns other compiled code and may be inside a loop that a collection disturbs.
     A shape whose backend would pass `torch._dynamo.config.accumulated_recompile_limit` compilations of one
@@ -161,9 +168,7 @@ class OnlineTunedModule:
     Each new non-tensor value tunes apart, so pass a value that changes on every call as a tensor.
     The backends run under `torch.no_grad`, so only the first call with new shapes records autograd history.
 
-    Inside `with untuned():`, a call with shapes that have no selected backend only runs `module`,
-    and a new shape stays new. Each such call uses the caller's grad mode, as `module` does.
-    Use it for a call whose shapes no request repeats, such as a warm-up on dummy inputs.
+    Inside `with untuned():`, calls do not tune their shapes. See `untuned`.
 
     Each instance tunes in a private directory under `<cache>/<name>`, since a backend reads its files again
     when it activates. `reset` removes that directory, and so does the end of the instance or of the process.
@@ -189,6 +194,8 @@ class OnlineTunedModule:
     values in place. A backend serves the weights it was built on. OpenVINO keeps a snapshot
     of their values, and other backends hold their addresses. Call it also after the owner changes an attribute
     that `forward` reads.
+    `forward` must not replace a parameter or buffer either, since an active XPU graph of another shape keeps
+    reading the replaced one.
     Every parameter and buffer of `module` must already be on `device`, since the backends build on that device and
     leave the module there.
 
@@ -207,6 +214,9 @@ class OnlineTunedModule:
         name: str,
         strategy: TuneStrategy | None = None,
         device: torch.device | None = None,
+        *,
+        max_active_shapes: int = 4,
+        max_active_weight_copies: int = 1,
     ):
         """Initializes module.
 
@@ -214,13 +224,27 @@ class OnlineTunedModule:
             module: Module with all its parameters and buffers on `device`.
             name: Names the cache directory of the private and the published graphs.
             strategy: Tunes each new shape. Defaults to `borrowed_module_strategy(device)`.
-                Its backends must leave `module` and its weights on `device`.
+                Its backends must leave `module` and its weights on `device`, at the same addresses, since an
+                active XPU graph of another shape keeps reading them.
                 `OpenVINOBackendConfig(offload_module=False)` and `TorchAOBackendConfig(offload_module=False)`
                 do that.
                 A call that tunes and finds a parameter or buffer moved off `device` raises `ValueError`.
             device: Device to tune and run on. Defaults to the device of the module parameters, or of its
                 buffers when it has no parameters.
+            max_active_shapes: Shapes whose backends stay active at once. Each active XPU graph keeps its own
+                memory pool. Lower it when the owner of the module runs out of device memory, or when
+                "Lower max_active_shapes" is logged.
+            max_active_weight_copies: Active backends that hold their own copy of the weights, such as OpenVINO.
+                Shapes past it compile their backend again on every switch. Raise it when the device has room.
+                Lower it when "or max_active_weight_copies" is logged.
         """
+        if max_active_shapes < 1 or max_active_weight_copies < 1:
+            raise ValueError(
+                "max_active_shapes and max_active_weight_copies must be at least 1,"
+                f" got {max_active_shapes} and {max_active_weight_copies}"
+            )
+        self._max_active_shapes = max_active_shapes
+        self._max_active_weight_copies = max_active_weight_copies
         self._module = module
         self._name = sanitize_model_name(name)
         self._device = device or get_module_device(module)
@@ -233,9 +257,11 @@ class OnlineTunedModule:
             )
         self._strategy = strategy or borrowed_module_strategy(self._device)
         self._backends: dict[Hashable, Backend] = {}
-        self._active: Backend | None = None
+        # Least recently used first. A key is present only while its backend is active.
+        self._active: OrderedDict[Hashable, Backend] = OrderedDict()
         self._failed: set[Hashable] = set()
         self._warned_unkeyed: set[tuple[type, str]] = set()
+        self._warned_crowded: set[str] = set()
         self._weights_key: str | None = None
         self._graph_names = itertools.count()
         self._untuned_depth = 0
@@ -256,8 +282,8 @@ class OnlineTunedModule:
         """Runs the calls inside the block without tuning their shapes, such as a warm-up on dummy inputs.
 
         A call with shapes that have no selected backend runs `module` and nothing else.
-        It does not copy the inputs, tune, restore a published selection, deactivate the active backend,
-        or mark the shapes failed.
+        It does not copy the inputs, tune, restore a published selection, deactivate the active backends,
+        or mark the shapes failed. Its `torch.OutOfMemoryError` reaches the caller without a second run.
         A new shape stays new: its first call after the block tunes it or restores its published selection.
         A call with shapes that have a selected backend runs that backend, as outside the block.
         Blocks nest. A block covers every call to this instance until it ends, from any thread.
@@ -274,16 +300,14 @@ class OnlineTunedModule:
         The next call outside `untuned` restores a published selection for the current weights and settings or tunes
         again.
         The next call that tunes or restores a shape creates a new private directory.
-        An error from deactivating the active backend or from removing the directory is logged and not raised,
+        An error from deactivating an active backend or from removing the directory is logged and not raised,
         so a caller can reset while it handles another exception. The tuned shapes are dropped either way.
         """
         try:
             with keep_process_state():
-                self._deactivate_active()
-        except Exception:
-            logger.warning("Deactivating the backend failed for %s", self._name, exc_info=True)
+                self._deactivate_all_logging_errors()
         finally:
-            self._active = None
+            self._active.clear()
             self._backends.clear()
             self._failed.clear()
             self._weights_key = None
@@ -307,30 +331,17 @@ class OnlineTunedModule:
                     exc_info=True,
                 )
                 self._warned_unkeyed.add(error_kind)
-            return self._module(*args, **kwargs)
+            return self._run_module(args, kwargs)
         if backend is not None:
-            if backend is not self._active:
-                self._deactivate_active()
-                try:
-                    backend.activate()
-                except Exception:
-                    del self._backends[key]
-                    self._mark_failed(key, "Activating the backend")
-                    return self._module(*args, **kwargs)
-                self._active = backend
-            return backend.infer(*args, **kwargs)
-        if self._untuned_depth or key in self._failed:
+            return self._infer(key, backend, args, kwargs)
+        if self._untuned_depth:
             return self._module(*args, **kwargs)
-        return self._run_and_tune(key, inputs, args, kwargs)
-
-    def _run_and_tune(self, key: Hashable, inputs: SampleMetadata, args: tuple, kwargs: dict) -> Any:
-        """Runs the module on the first call with new shapes and tunes a backend for them."""
-        try:
-            sample = deepcopy((args, kwargs))
-        except Exception:
-            self._mark_failed(key, "Copying the inputs")
-            return self._module(*args, **kwargs)
-        output, adds_to_collected_outputs = call_and_check_collected_outputs(lambda: self._module(*args, **kwargs))
+        if key in self._failed:
+            return self._run_module(args, kwargs)
+        sample = self._copy_inputs_and_deactivate_all(key, args, kwargs)
+        if sample is None:
+            return self._run_module(args, kwargs)
+        output, adds_to_collected_outputs = call_and_check_collected_outputs(lambda: self._run_module(args, kwargs))
         if adds_to_collected_outputs:
             logger.warning(
                 "%s adds to the `hidden_states` or `attentions` that transformers collects for the caller, and a "
@@ -339,7 +350,6 @@ class OnlineTunedModule:
             )
             self._failed.add(key)
             return output
-        self._deactivate_active()
         graph_spec = GraphSpec(
             name=str(next(self._graph_names)),
             input_spec=inputs,
@@ -350,19 +360,142 @@ class OnlineTunedModule:
         except NoCorrectBackendError:
             self._mark_failed(key, "Every backend")
         else:
-            self._active = self._backends[key] = backend
+            self._active[key] = self._backends[key] = backend
         return output
+
+    def _infer(self, key: Hashable, backend: Backend, args: tuple, kwargs: dict) -> Any:
+        if key in self._active:
+            self._active.move_to_end(key)
+        elif not self._activate(key, backend):
+            return self._run_module(args, kwargs)
+        return self._run_alone_on_oom("Inference", key, backend, backend.infer, args, kwargs)
+
+    def _run_module(self, args: tuple, kwargs: dict) -> Any:
+        return self._run_alone_on_oom("Running the module", None, None, self._module, args, kwargs)
+
+    def _run_alone_on_oom(
+        self, step: str, key: Hashable | None, backend: Backend | None, run: Callable, args: tuple, kwargs: dict
+    ) -> Any:
+        """Runs `run`, and once more after an out-of-memory error when other shapes had active backends.
+
+        The second run follows the deactivation of the backends of shapes other than `key`, unless one stays active.
+        """
+        try:
+            return run(*args, **kwargs)
+        except torch.OutOfMemoryError as error:
+            others = [other for active, other in self._active.items() if active != key]
+            if not others:
+                raise
+            first_error = repr(error)
+        # Retried outside `except`: the handled exception holds the tensors of the failed call.
+        self._deactivate_all_logging_errors(keep=key)
+        if any(active != key for active in self._active):
+            raise torch.OutOfMemoryError(f"{first_error}, and another backend stays active")
+        output = run(*args, **kwargs)
+        self._warn_crowded(step, others, backend, first_error)
+        return output
+
+    def _copy_inputs_and_deactivate_all(self, key: Hashable, args: tuple, kwargs: dict) -> tuple[tuple, dict] | None:
+        """Copies the inputs of a new shape, then deactivates every backend. None when the copy fails.
+
+        A failed copy leaves the backends active, unless it ran out of memory: that copy is retried once
+        the backends have released their memory.
+        """
+        try:
+            sample = deepcopy((args, kwargs))
+        except torch.OutOfMemoryError:
+            sample = None
+        except Exception:
+            self._mark_failed(key, "Copying the inputs")
+            return None
+        for active_key in list(self._active):
+            self._deactivate(active_key)
+        if sample is not None:
+            return sample
+        try:
+            return deepcopy((args, kwargs))
+        except Exception:
+            self._mark_failed(key, "Copying the inputs")
+            return None
+
+    def _activate(self, key: Hashable, backend: Backend) -> bool:
+        """Activates the backend of `key` after evicting the least recently used ones. False when it fails.
+
+        A backend that fails next to other active backends is activated once more after they are deactivated,
+        unless one of them stays active.
+        """
+        if backend.holds_weight_copy:
+            while sum(active.holds_weight_copy for active in self._active.values()) >= self._max_active_weight_copies:
+                self._deactivate(next(k for k, active in self._active.items() if active.holds_weight_copy))
+        while len(self._active) >= self._max_active_shapes:
+            self._deactivate(next(iter(self._active)))
+        others = list(self._active.values())
+        try:
+            backend.activate()
+        except Exception as error:
+            if not others:
+                self._drop_failed(key)
+                return False
+            first_error = repr(error)
+        else:
+            self._active[key] = backend
+            return True
+        # Retried outside `except`: the handled exception holds the frames of the failed activation and their
+        # device memory.
+        self._deactivate_all_logging_errors()
+        try:
+            if self._active:
+                raise RuntimeError(f"{first_error}, and another backend stays active")
+            backend.activate()
+        except Exception:
+            self._drop_failed(key)
+            return False
+        self._active[key] = backend
+        self._warn_crowded("Activating the backend", others, backend, first_error)
+        return True
+
+    def _warn_crowded(self, step: str, others: list[Backend], backend: Backend | None, first_error: str) -> None:
+        limits = f"max_active_shapes, now {self._max_active_shapes}"
+        if backend is not None and backend.holds_weight_copy and any(other.holds_weight_copy for other in others):
+            limits += f", or max_active_weight_copies, now {self._max_active_weight_copies}"
+        if limits in self._warned_crowded:
+            return
+        logger.warning(
+            "%s failed next to %d active backends for %s and passed after they were deactivated: %s."
+            " Lower %s, when the backends do not fit the device together.",
+            step,
+            len(others),
+            self._name,
+            first_error,
+            limits,
+        )
+        self._warned_crowded.add(limits)
+
+    def _drop_failed(self, key: Hashable) -> None:
+        del self._backends[key]
+        self._mark_failed(key, "Activating the backend")
+
+    def _deactivate(self, key: Hashable) -> None:
+        """Deactivates the backend of `key`. A backend still active after an error stays, and the next eviction retries."""
+        backend = self._active[key]
+        try:
+            backend.deactivate()
+        finally:
+            if not backend.is_active:
+                del self._active[key]
+
+    def _deactivate_all_logging_errors(self, keep: Hashable | None = None) -> None:
+        for key in [active for active in self._active if active != keep]:
+            try:
+                self._deactivate(key)
+            except Exception:
+                logger.warning("Deactivating the backend failed for %s", self._name, exc_info=True)
 
     def _mark_failed(self, key: Hashable, step: str) -> None:
         logger.warning(
             "%s failed for %s. This shape runs the module without a backend.", step, self._name, exc_info=True
         )
         self._failed.add(key)
-
-    def _deactivate_active(self) -> None:
-        if self._active is not None:
-            self._active.deactivate()
-            self._active = None
 
     def _create_private_dir(self) -> None:
         parent = torch_tweak_cache_dir() / self._name
