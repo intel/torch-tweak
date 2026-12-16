@@ -19,6 +19,13 @@ SPDX-License-Identifier: Apache-2.0
       show_root_heading: true
       heading_level: 3
 
+## CompiledCache
+
+::: torch_tweak.torch.backend.CompiledCache
+    options:
+      show_root_heading: true
+      heading_level: 3
+
 ## register_decomposition
 
 ::: torch_tweak.torch.backend.openvino.register_decomposition

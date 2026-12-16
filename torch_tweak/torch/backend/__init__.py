@@ -12,7 +12,7 @@ import importlib
 from typing import TYPE_CHECKING, Any
 
 from torch_tweak.torch.backend.backend import Backend, BackendUnavailableError
-from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendConfig
+from torch_tweak.torch.backend.openvino import CompiledCache, OpenVINOBackend, OpenVINOBackendConfig
 from torch_tweak.torch.backend.torch_eager import TorchEagerBackend, TorchEagerBackendConfig
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackend, TorchInductorBackendConfig
 from torch_tweak.torch.backend.xpu_graph_backend import XPUGraphBackend, XPUGraphBackendConfig
@@ -42,6 +42,7 @@ def import_optional_backend(name: str) -> None:
 __all__ = [
     "Backend",
     "BackendUnavailableError",
+    "CompiledCache",
     "OpenVINOBackend",
     "OpenVINOBackendConfig",
     "TorchInductorBackend",

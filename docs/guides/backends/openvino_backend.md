@@ -74,6 +74,13 @@ The flag controls only the backend build.
 `reuse_ir=True` compiles the IR already in the build directory instead of converting the module.
 The IR holds the weights, so the caller keys that directory by the weights and the shapes, as `OnlineTunedModule` does.
 
+On XPU, the backend keeps the compiled model in `openvino_compiled` next to the IR directory, so a later activation or a restarted process loads it instead of compiling the IR again.
+That makes the first call after a restart faster, and the compiled model takes up to as much disk as the IR.
+A new IR replaces it, and a checkpoint leaves it out, since it fits only the device that compiled it.
+`cache_compiled` selects the devices that keep it: `CompiledCache.XPU`, the default, keeps it on an XPU only.
+`CompiledCache.ALL` keeps it on a CPU too, and `CompiledCache.NONE` keeps it on neither device.
+On a CPU, loading takes as long as compiling, so keeping it there is not worth the disk by default.
+
 ## Custom Operators
 
 OVC has no conversion rule for a custom operator, so a module that calls one fails to convert.
@@ -101,7 +108,7 @@ Register before creating a strategy or an `OnlineTunedModule`, because they crea
 The backend description names the operator, the version of the decomposition, and a hash of its code, constants, and defaults.
 A backend selected with another version or hash is therefore not restored for the same shapes, and they tune again.
 `reuse_ir` compiles an IR that a decomposition of the same version and hash changed, in any process.
-`OnlineTunedModule` builds OpenVINO with `reuse_ir`, so a restored selection compiles the published IR instead of converting the module again.
+`OnlineTunedModule` builds OpenVINO with `reuse_ir`, so a restored selection loads the published compiled model, or compiles the published IR, instead of converting the module again.
 
 The version is `initialversion` unless you pass another one:
 

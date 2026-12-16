@@ -4,10 +4,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
+import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -39,6 +42,49 @@ from torch_tweak.utils.hashing import hash_string
 from torch_tweak.utils.permissions import secure_mkdir
 
 logger = logging.getLogger(__name__)
+
+
+def _compiled_dir(model_dir: Path) -> Path:
+    # A sibling of model_dir, since a checkpoint copies model_dir and the compiled model fits only this device.
+    return model_dir.with_name(model_dir.name + "_compiled")
+
+
+def _prepared_compiled_dir(model_dir: Path) -> Path | None:
+    """The directory of the compiled model, or None when it does not exist and cannot be created.
+
+    OpenVINO raises when it cannot create ``CACHE_DIR``, and skips the write into one it cannot write.
+    """
+    compiled_dir = _compiled_dir(model_dir)
+    try:
+        secure_mkdir(compiled_dir)
+    except OSError as error:
+        if not compiled_dir.is_dir():
+            # `str(error)`, because a record whose args hold `error` keeps its frames and the model they reference.
+            logger.warning("Cannot create %s, so the compiled model is not kept: %s", compiled_dir, str(error))
+            return None
+    return compiled_dir
+
+
+def _modification_times(directory: Path) -> dict[Path, int]:
+    times = {}
+    for path in directory.iterdir():
+        # Another process can remove the file after iterdir lists it.
+        with contextlib.suppress(OSError):
+            times[path] = path.stat().st_mtime_ns
+    return times
+
+
+def _remove_unchanged(compiled_model: ov.CompiledModel, earlier_files: dict[Path, int]) -> None:
+    """Removes the files that a compile which missed the cache left unchanged.
+
+    OpenVINO names a compiled model by a hash of the IR and never removes the one of an older IR.
+    """
+    if not earlier_files or compiled_model.get_property("LOADED_FROM_CACHE"):
+        return
+    for path, mtime in earlier_files.items():
+        with contextlib.suppress(OSError):
+            if path.stat().st_mtime_ns == mtime:
+                path.unlink()
 
 
 def _port_names(ports: Sequence[ov.ConstOutput]) -> set[str]:
@@ -111,6 +157,14 @@ def openvino_device_for_xpu(core: ov.Core, device: torch.device) -> str:
     raise RuntimeError(f"No OpenVINO GPU matches {device} (UUID {uuid}). OpenVINO GPUs: {gpus}.")
 
 
+class CompiledCache(StrEnum):
+    """The devices that keep the compiled model of ``OpenVINOBackend`` next to the IR."""
+
+    NONE = "none"
+    XPU = "xpu"
+    ALL = "all"
+
+
 @dataclass
 class OpenVINOBackendConfig(BackendConfig):
     """Configuration for OpenVINO backend.
@@ -128,12 +182,30 @@ class OpenVINOBackendConfig(BackendConfig):
             The IR holds the weights, so the caller keys that directory by the weights and the shapes.
             An IR that a decomposition from ``register_decomposition`` changed is reused only when the backend
             holds decompositions of the same operators, versions, and fingerprints.
+        cache_compiled: The devices that keep the compiled model in ``openvino_compiled`` next to the IR directory,
+            and load it instead of compiling the IR again on a later activation or in a later process.
+            ``CompiledCache.XPU``, the default, keeps it on an XPU, where compiling takes much longer than loading.
+            ``CompiledCache.ALL`` keeps it on a CPU too, where loading takes as long as compiling, and
+            ``CompiledCache.NONE`` keeps it on neither device.
+            This makes the first call after a restart faster, at up to as much disk as the IR.
+            A checkpoint leaves the compiled model out.
     """
 
     use_dynamo: bool = True
     performance_hint: str = "LATENCY"
     offload_module: bool = True
     reuse_ir: bool = False
+    cache_compiled: CompiledCache = CompiledCache.XPU
+
+    def __post_init__(self):
+        """Accepts the value of a ``CompiledCache`` from a checkpoint as well as the member."""
+        self.cache_compiled = CompiledCache(self.cache_compiled)
+
+    def to_dict(self):
+        """Returns the state_dict of the backend."""
+        state_dict = super().to_dict()
+        state_dict["cache_compiled"] = self.cache_compiled.value
+        return state_dict
 
     @classmethod
     def from_dict(cls, state_dict: dict):
@@ -222,6 +294,8 @@ class OpenVINOBackend(Backend):
             logger.info("Reusing OpenVINO IR: %s", model_xml)
             self._ov_model_xml = model_xml
         else:
+            # _remove_unchanged runs only after a compile, so a process that ends before it leaves the old files.
+            shutil.rmtree(_compiled_dir(model_dir), ignore_errors=True)
             converter = OpenVINOModelConverter(
                 output_dir=model_dir,
                 use_dynamo=self._config.use_dynamo,
@@ -264,18 +338,28 @@ class OpenVINOBackend(Backend):
             port for port in [*ov_model.inputs, *ov_model.outputs] if port.get_element_type() == ov.Type.bf16
         ])
         compile_config = {}
+        cache = self._config.cache_compiled
+        use_cache = cache == CompiledCache.ALL or (cache == CompiledCache.XPU and self._device.type == "xpu")
+        compiled_dir = _prepared_compiled_dir(self._ov_model_xml.parent) if use_cache else None
+        earlier_files = {}
+        if compiled_dir is not None:
+            compile_config["CACHE_DIR"] = str(compiled_dir)
+            earlier_files = _modification_times(compiled_dir)
         if self._config.performance_hint:
             compile_config["PERFORMANCE_HINT"] = self._config.performance_hint
         if self._device.type == "xpu":
             context = xpu_remote_context(core, self._device, openvino_device_for_xpu(core, self._device))
             compiled_model = core.compile_model(ov_model, context, compile_config)
+            _remove_unchanged(compiled_model, earlier_files)
             self._xpu_request = XpuInferRequest(compiled_model, context, self._device)
             self._shape_model = ov_model
             self._xpu_output_specs = _tensor_specs_by_port(ov_model.outputs, self._graph_spec.output_spec.tensor_specs)
             # _is_compiled reads only _compiled_model, so it is set after the request exists.
             self._compiled_model = compiled_model
         elif self._device.type == "cpu":
-            self._compiled_model = core.compile_model(ov_model, "CPU", compile_config)
+            compiled_model = core.compile_model(ov_model, "CPU", compile_config)
+            _remove_unchanged(compiled_model, earlier_files)
+            self._compiled_model = compiled_model
         else:
             raise ValueError(f"Device {self._device.type} is not supported by OpenVINO backend")
 
