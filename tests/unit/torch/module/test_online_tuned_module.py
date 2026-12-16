@@ -2991,3 +2991,37 @@ def test_backend_whose_selection_was_removed_returns_the_module_output_again(tmp
     actual = online(torch.tensor([[4.0, 5.0]]))
 
     torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
+def test_failed_restore_does_not_mark_the_selection_used(tmp_path):
+    publish("doubling")
+    set_used_at(tmp_path, "doubling", 1_000_000_000)
+    strategy = sleep_strategy(backends=[RestoreFailsBackend(RecompileLimitError)])
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    [selected] = tmp_path.glob("doubling/*/*/selected_backend.txt")
+    assert selected.stat().st_mtime_ns == 1_000_000_000
+
+
+@pytest.mark.parametrize(
+    ("interval", "expected"),
+    [(0, ["new", "used"]), (10**9, ["new", "other"])],
+)
+def test_inference_refreshes_the_published_selection_at_most_once_per_interval(
+    tmp_path, monkeypatch, interval, expected
+):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "24")
+    monkeypatch.setattr(online_tuned_module, "PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS", interval)
+    publish("used")
+    publish("other")
+    set_used_at(tmp_path, "used", 1_000_000_000)
+    set_used_at(tmp_path, "other", 2_000_000_000)
+    online = OnlineTunedModule(doubling(), "used", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    set_used_at(tmp_path, "used", 1_000_000_000)
+
+    online(torch.tensor([[4.0, 5.0]]))
+    publish("new")
+
+    assert published_names(tmp_path) == expected

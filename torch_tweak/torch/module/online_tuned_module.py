@@ -57,6 +57,9 @@ SELECTED_BACKEND_FILE = "selected_backend.txt"
 PRIVATE_DIR_PREFIX = "private-"
 PRIVATE_DIR_LOCK = ".lock"
 LINKED_FILE_MIN_BYTES = 1 << 20
+# An inference refreshes the mtime of its published selection at most this often, since a write on every call
+# would slow the hot path.
+PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS = 60
 # `_model_key` and `_published_dir` name the two levels of a published selection this way.
 PUBLISHED_NAME = re.compile(r"[0-9a-f]{16}")
 
@@ -218,10 +221,11 @@ class OnlineTunedModule:
     When that backend does not match the module output of the first call, as the correctness check of `strategy`
     decides, the process removes the published directory and tunes the shapes again.
     A module that gives another output for the same input is not compared, as in `TuneStrategy.tune`.
-    Before it tunes and after it publishes, an instance removes the selections under `<cache>` restored or
-    published longest ago until they fit `TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES`, 64 GiB unless set.
-    0 sets no limit. It keeps the selection it published and newer ones, even over the limit, and then warns.
-    A process keeps running a backend whose selection another process removed.
+    Before it tunes and after it publishes, an instance removes the selections under `<cache>` restored,
+    inferred, or published longest ago until they fit `TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES`, 64 GiB
+    unless set. 0 sets no limit. A successful restore and an inference refresh that order, the inference at
+    most once a minute. It keeps the selection it published and newer ones, even over the limit, and then
+    warns. A process keeps running a backend whose selection another process removed.
     A new instance also removes the private directories of processes that ended without removing them.
     It tells them apart with `flock`, so processes on different hosts share the cache only on a file system
     whose `flock` locks across hosts.
@@ -306,6 +310,8 @@ class OnlineTunedModule:
         self._graph_names = itertools.count()
         self._untuned_depth = 0
         self._discarded_names = itertools.count()
+        self._published_dirs: dict[Hashable, Path] = {}
+        self._published_touched: dict[Hashable, float] = {}
         self._published_max_bytes = torch_tweak_published_cache_max_bytes()
         self._warned_over_limit = False
         self._create_private_dir()
@@ -353,6 +359,8 @@ class OnlineTunedModule:
             self._active.clear()
             self._backends.clear()
             self._failed.clear()
+            self._published_dirs.clear()
+            self._published_touched.clear()
             self._weights_key = None
         self._private_dir = None
         try:
@@ -411,6 +419,7 @@ class OnlineTunedModule:
             self._active.move_to_end(key)
         elif not self._activate(key, backend):
             return self._run_module(args, kwargs)
+        self._mark_published_used(key)
         return self._run_alone_on_oom("Inference", key, backend, backend.infer, args, kwargs)
 
     def _run_module(self, args: tuple, kwargs: dict) -> Any:
@@ -516,6 +525,8 @@ class OnlineTunedModule:
 
     def _drop_failed(self, key: Hashable) -> None:
         del self._backends[key]
+        self._published_dirs.pop(key, None)
+        self._published_touched.pop(key, None)
         self._mark_failed(key, "Activating the backend")
 
     def _deactivate(self, key: Hashable) -> None:
@@ -565,6 +576,7 @@ class OnlineTunedModule:
         if published is not None:
             backend = self._restore(published, available, graph_spec, sample, output, graph_dir)
             if backend is not None:
+                self._remember_published(key, published)
                 return backend
         self._evict_published(keep=None)
         backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
@@ -576,6 +588,7 @@ class OnlineTunedModule:
             except OSError:
                 logger.warning("Publishing %s to %s failed", backend.describe(), published, exc_info=True)
             else:
+                self._remember_published(key, published)
                 self._evict_published(keep=published)
         return backend
 
@@ -639,9 +652,6 @@ class OnlineTunedModule:
                 break
         else:
             return None
-        # The mtime of `selected` orders the published selections for `_evict_published`.
-        with contextlib.suppress(OSError):
-            os.utime(selected)
         backend = deepcopy(candidate)
         backend_dir = graph_dir / backend_key
         try:
@@ -671,6 +681,9 @@ class OnlineTunedModule:
                 if not isinstance(error, RecompileLimitError):
                     self._discard(published)
                 return None
+        # The mtime of `selected` orders the published selections for `_evict_published`.
+        with contextlib.suppress(OSError):
+            os.utime(selected)
         logger.info("Restored %s from %s", backend.describe(), published)
         return backend
 
@@ -684,6 +697,11 @@ class OnlineTunedModule:
         except CorrectnessMismatchError:
             return True
         return False
+
+    def _remember_published(self, key: Hashable, published: Path) -> None:
+        """Records the published selection of `key` and when this process last used it."""
+        self._published_dirs[key] = published
+        self._published_touched[key] = time.monotonic()
 
     def _evict_published(self, keep: Path | None) -> None:
         """Removes the oldest published selections under the cache until they fit the limit.
@@ -714,6 +732,27 @@ class OnlineTunedModule:
                 self._published_max_bytes,
                 PUBLISHED_CACHE_MAX_BYTES_VARIABLE,
             )
+
+    def _mark_published_used(self, key: Hashable) -> None:
+        """Refreshes the mtime of the published selection of `key`, at most once per interval.
+
+        The mtime orders the published selections for `_evict_published`, so an inference tells eviction that
+        this process uses the selection. A selection another process removed drops its record.
+        """
+        published = self._published_dirs.get(key)
+        if published is None:
+            return
+        now = time.monotonic()
+        if now - self._published_touched.get(key, 0.0) < PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS:
+            return
+        self._published_touched[key] = now
+        try:
+            os.utime(published / SELECTED_BACKEND_FILE)
+        except FileNotFoundError:
+            self._published_dirs.pop(key, None)
+            self._published_touched.pop(key, None)
+        except OSError:
+            logger.debug("Refreshing the published selection %s failed", published, exc_info=True)
 
     def _evict_older_than(self, newest_kept: tuple) -> int:
         """Removes selections whose `(mtime, path)` sorts before `newest_kept` and returns the bytes left.
