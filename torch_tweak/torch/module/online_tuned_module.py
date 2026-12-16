@@ -912,6 +912,7 @@ def _publish(backend_dir: Path, backend_key: str, published: Path, staging_paren
     The first process to publish wins, and later ones drop their copy.
     `staging_parent` is the private directory, which other processes remove when this one ends.
     """
+    secure_mkdir(published.parent)
     staging = Path(tempfile.mkdtemp(dir=staging_parent))
     try:
         target = staging / backend_key
@@ -922,7 +923,6 @@ def _publish(backend_dir: Path, backend_key: str, published: Path, staging_paren
         selected = staging / SELECTED_BACKEND_FILE
         selected.write_text(backend_key, encoding="utf-8")
         secure_file(selected)
-        secure_mkdir(published.parent)
         try:
             staging.rename(published)
         except OSError:
