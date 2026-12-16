@@ -147,18 +147,24 @@ def _remove_abandoned_private_dirs(parent: Path) -> None:
         _remove_private_dir(path, descriptor)
 
 
-def _published_entries(cache_dir: Path) -> list[tuple[int, Path]]:
-    """The mtime of the marker and the path of every published selection under `cache_dir`, oldest first."""
+# The bytes under a published selection, by path, with the inode of its marker. A restore changes only the
+# mtime of the marker, and a selection published again replaces it, so the inode identifies the files measured.
+_PUBLISHED_SIZES: dict[Path, tuple[int, int]] = {}
+
+
+def _published_entries(cache_dir: Path) -> list[tuple[int, int, Path]]:
+    """The mtime and inode of the marker, and the path of every published selection under `cache_dir`, oldest first."""
     entries = []
     for selected in cache_dir.glob(f"*/*/*/{SELECTED_BACKEND_FILE}"):
         published = selected.parent
         if not (PUBLISHED_NAME.fullmatch(published.name) and PUBLISHED_NAME.fullmatch(published.parent.name)):
             continue
         try:
-            entries.append((selected.stat().st_mtime_ns, published))
+            marker = selected.stat()
         except OSError:
             continue
-    return sorted(entries)
+        entries.append((marker.st_mtime_ns, marker.st_ino, published))
+    return sorted(entries, key=lambda entry: (entry[0], entry[2]))
 
 
 def _tree_bytes(path: Path) -> int:
@@ -169,6 +175,20 @@ def _tree_bytes(path: Path) -> int:
             with contextlib.suppress(OSError):
                 total += os.lstat(os.path.join(root, name)).st_size
     return total
+
+
+def _published_size(published: Path, marker_inode: int) -> int:
+    """The bytes under `published`, measured once per process for each selection.
+
+    A restore changes only the mtime of the marker, and a selection published again replaces it, so the inode
+    of the marker identifies the files that were measured.
+    """
+    measured = _PUBLISHED_SIZES.get(published)
+    if measured is not None and measured[0] == marker_inode:
+        return measured[1]
+    size = _tree_bytes(published)
+    _PUBLISHED_SIZES[published] = (marker_inode, size)
+    return size
 
 
 def _shapes_key(metadata: SampleMetadata) -> Hashable:
@@ -764,15 +784,16 @@ class OnlineTunedModule:
             if name_dir.is_dir():
                 _remove_abandoned_private_dirs(name_dir)
         entries = _published_entries(cache_dir)
-        sizes = {entry: _tree_bytes(entry) for _, entry in entries}
+        sizes = {entry: _published_size(entry, inode) for _, inode, entry in entries}
         total = sum(sizes.values())
-        for mtime, entry in entries:
+        for mtime, _, entry in entries:
             if total <= self._published_max_bytes or (mtime, entry) >= newest_kept:
                 break
             try:
                 restored = (entry / SELECTED_BACKEND_FILE).stat().st_mtime_ns != mtime
             except FileNotFoundError:
                 total -= sizes[entry]
+                _PUBLISHED_SIZES.pop(entry, None)
                 continue
             if restored or not self._discard(entry):
                 continue
@@ -796,12 +817,14 @@ class OnlineTunedModule:
         try:
             published.rename(trash)
         except FileNotFoundError:
+            _PUBLISHED_SIZES.pop(published, None)
             return True
         except OSError as error:
             logger.warning("Cannot remove the published selection %s: %s", published, str(error))
             return False
         # `published.parent` stays even when empty, since another process may be about to publish into it.
         shutil.rmtree(trash, ignore_errors=True)
+        _PUBLISHED_SIZES.pop(published, None)
         return True
 
     def _raise_if_moved(self, backend: Backend) -> None:

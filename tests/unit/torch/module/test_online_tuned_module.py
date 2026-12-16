@@ -3025,3 +3025,19 @@ def test_inference_refreshes_the_published_selection_at_most_once_per_interval(
     publish("new")
 
     assert published_names(tmp_path) == expected
+
+
+def test_republished_selection_is_measured_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "24")
+    publish("old")
+    [selected] = tmp_path.glob("old/*/*/selected_backend.txt")
+    replacement = selected.with_name("replacement")
+    replacement.write_text("SleepBackend")
+    (selected.parent / "extra.bin").write_bytes(b"x" * 100)
+    selected.unlink()
+    replacement.rename(selected)
+    set_used_at(tmp_path, "old", 1_000_000_000)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["new"]
