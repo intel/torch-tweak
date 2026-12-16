@@ -3164,7 +3164,7 @@ disabled, or when the module gives different outputs for the same inputs.</p>
 <li><code>to_dict()</code> - Serializes backend state; includes <code>Path</code> objects for artifacts to bundle in checkpoints.</li>
 <li><code>from_dict()</code> - Reconstructs a backend instance from the serialized state.</li>
 <li><code>_build()</code> - Builds backend artifacts for a specific module/graph and returns a ready backend.</li>
-<li><code>_activate()</code> - Loads/initializes the backend for inference after it was inactive or checkpoint-loaded.</li>
+<li><code>_activate()</code> - Loads/initializes the backend for inference after it was inactive or checkpoint-loaded. When it raises, it must leave nothing that a later <code>_activate()</code> relies on, since <code>OnlineTunedModule</code> activates once more after a failure. It must keep the addresses of the module parameters and buffers, since an active XPU graph of another shape keeps reading them.</li>
 <li><code>_deactivate()</code> - Releases runtime resources and makes the backend inactive.</li>
 <li><code>_deploy()</code> - Finalizes the backend for deployment; after this it cannot change state.</li>
 <li><code>_infer()</code> - Executes inference with the backend for the provided inputs.</li>
@@ -3176,6 +3176,8 @@ magnitude. The default is <code>0.0</code>, which keeps the tolerance of the out
 <p>Override <code>check_available(device)</code> to raise <code>BackendUnavailableError</code> when the backend cannot run on that device in
 this process, for example when a driver feature is missing. Strategies then skip it without building it and log the
 reason once per process.</p>
+<p>Set <code>holds_weight_copy</code> to <code>True</code> when the active backend holds its own copy of the module weights on the device.
+<code>OnlineTunedModule</code> then keeps at most <code>max_active_weight_copies</code> such backends active. The default is <code>False</code>.</p>
 <p>For serialization with <code>tt.load</code> and <code>tt.save</code>, the <code>to_dict</code> and <code>from_dict</code> methods are used. Anything placed in the dictionary will be saved and restored as a checkpoint. Path objects will be copied to the checkpoints folder and can be used by a backend in the <code>_deploy</code> method.</p>
 <h2 id="monitoring-the-workflow">Monitoring the Workflow</h2>
 <p>Torch Tweak provides detailed logging throughout the tuning process.</p>
