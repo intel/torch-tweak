@@ -2629,6 +2629,12 @@ The weights then exist twice on the device: in the module and in the compiled mo
 <code>TunableModule</code> replaces the module's forward, so after tuning it still moves the module to <code>config.device_after_tuning</code>.</p>
 <p><code>reuse_ir=True</code> compiles the IR already in the build directory instead of converting the module.
 The IR holds the weights, so the caller keys that directory by the weights and the shapes, as <code>OnlineTunedModule</code> does.</p>
+<p>On XPU, the backend keeps the compiled model in <code>openvino_compiled</code> next to the IR directory, so a later activation or a restarted process loads it instead of compiling the IR again.
+That makes the first call after a restart faster, and the compiled model takes up to as much disk as the IR.
+A new IR replaces it, and a checkpoint leaves it out, since it fits only the device that compiled it.
+<code>cache_compiled</code> selects the devices that keep it: <code>CompiledCache.XPU</code>, the default, keeps it on an XPU only.
+<code>CompiledCache.ALL</code> keeps it on a CPU too, and <code>CompiledCache.NONE</code> keeps it on neither device.
+On a CPU, loading takes as long as compiling, so keeping it there is not worth the disk by default.</p>
 <h2 id="custom-operators">Custom Operators</h2>
 <p>OVC has no conversion rule for a custom operator, so a module that calls one fails to convert.
 <code>register_decomposition</code> replaces the operator with PyTorch operators that OVC converts:</p>
@@ -2652,7 +2658,7 @@ Register before creating a strategy or an <code>OnlineTunedModule</code>, becaus
 The backend description names the operator, the version of the decomposition, and a hash of its code, constants, and defaults.
 A backend selected with another version or hash is therefore not restored for the same shapes, and they tune again.
 <code>reuse_ir</code> compiles an IR that a decomposition of the same version and hash changed, in any process.
-<code>OnlineTunedModule</code> builds OpenVINO with <code>reuse_ir</code>, so a restored selection compiles the published IR instead of converting the module again.</p>
+<code>OnlineTunedModule</code> builds OpenVINO with <code>reuse_ir</code>, so a restored selection loads the published compiled model, or compiles the published IR, instead of converting the module again.</p>
 <p>The version is <code>initialversion</code> unless you pass another one:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">register_decomposition</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">mylib</span><span class="o">.</span><span class="n">layer_norm</span><span class="o">.</span><span class="n">default</span><span class="p">,</span> <span class="n">layer_norm</span><span class="p">,</span> <span class="n">version</span><span class="o">=</span><span class="s2">"2"</span><span class="p">)</span>
 </code></pre></div>
