@@ -319,6 +319,19 @@ def test_default_strategy_selects_weight_copies_up_to_their_limit(monkeypatch):
     assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "FastWeightCopyBackend"]
 
 
+def test_default_strategy_selects_a_plain_backend_for_a_pending_shape_past_the_limit(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling", tune_on_call=False)
+
+    online(rows(1))
+    online(rows(2))
+    online.tune_pending()
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
 def test_switching_weight_copies_of_a_passed_strategy_is_logged_once(caplog):
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([AlwaysWeightCopyBackend()]))
     online(rows(1))
