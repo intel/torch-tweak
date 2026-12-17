@@ -2886,7 +2886,8 @@ def test_eviction_does_not_trust_the_local_clock(tmp_path, monkeypatch):
     now = time.time_ns()
     set_used_at(tmp_path, "kept", now + 60_000_000_000)
     monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
-    monkeypatch.setattr(online_tuned_module.time, "time_ns", lambda: now + 120_000_000_000)
+    clock = SimpleNamespace(time_ns=lambda: now + 120_000_000_000, monotonic=time.monotonic)
+    monkeypatch.setattr(online_tuned_module, "time", clock)
 
     publish("new")
 
@@ -2916,13 +2917,17 @@ def test_selection_removed_by_another_process_counts_as_freed(tmp_path, monkeypa
 
 
 def test_eviction_skips_a_selection_whose_marker_cannot_be_read(tmp_path, monkeypatch):
-    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    publish("old")
+    set_used_at(tmp_path, "old", 1_000_000_000)
     broken = tmp_path / "broken" / "0000000000000001" / "0000000000000002"
     broken.mkdir(parents=True)
     (broken / "selected_backend.txt").symlink_to(broken / "missing")
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "12")
 
     publish("new")
 
+    assert not list((tmp_path / "old").glob("*/*/selected_backend.txt"))
+    assert list((tmp_path / "new").glob("*/*/selected_backend.txt"))
     assert (broken / "selected_backend.txt").is_symlink()
 
 
