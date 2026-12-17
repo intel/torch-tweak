@@ -105,3 +105,16 @@ def test_online_encoder_that_adds_hidden_states_for_the_caller_runs_without_a_ba
         model(IDS, output_hidden_states=True)
 
     assert online.backends == {}
+
+
+def test_deferred_online_encoder_that_adds_hidden_states_for_the_caller_keeps_no_shape():
+    model = _text_model()
+    # transformers installs its hooks on the first call, while `_Calls` does not hide the layers yet.
+    with torch.no_grad():
+        model(IDS, output_hidden_states=True)
+    online = OnlineTunedModule(model.encoder, "encoder", strategy=_sleep_strategy(), tune_on_call=False)
+    model.encoder = _Calls(online)
+    with torch.no_grad():
+        model(IDS, output_hidden_states=True)
+
+    assert (online.pending_shapes, online.backends, online.tune_pending()) == (0, {}, 0)
