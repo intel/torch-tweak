@@ -2,13 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tunes every new input shape on its first call, inside the process that serves it."""
 
+import contextlib
 import enum
 import hashlib
 import itertools
 import json
 import os
+import re
 import shutil
 import tempfile
+import time
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Hashable
@@ -30,7 +33,11 @@ except ImportError:
 from torch_tweak.torch.backend.backend import Backend, BackendUnavailableError
 from torch_tweak.torch.backend.openvino import OpenVINOBackend, OpenVINOBackendConfig
 from torch_tweak.torch.checkpoint.checkpoint_header import tuning_environment
-from torch_tweak.torch.config import torch_tweak_cache_dir
+from torch_tweak.torch.config import (
+    PUBLISHED_CACHE_MAX_BYTES_VARIABLE,
+    torch_tweak_cache_dir,
+    torch_tweak_published_cache_max_bytes,
+)
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.output_capturing import call_and_check_collected_outputs
 from torch_tweak.torch.module.sample_metadata import CHECKPOINTABLE_VALUE_TYPES, SampleMetadata
@@ -50,6 +57,11 @@ SELECTED_BACKEND_FILE = "selected_backend.txt"
 PRIVATE_DIR_PREFIX = "private-"
 PRIVATE_DIR_LOCK = ".lock"
 LINKED_FILE_MIN_BYTES = 1 << 20
+# An inference refreshes the mtime of its published selection at most this often, since a write on every call
+# would slow the hot path.
+PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS = 60
+# The model key and the digest of `_published_dir` name the two levels of a published selection this way.
+PUBLISHED_NAME = re.compile(r"[0-9a-f]{16}")
 
 
 def borrowed_module_strategy(device: torch.device) -> HighestThroughputStrategy:
@@ -135,6 +147,61 @@ def _remove_abandoned_private_dirs(parent: Path) -> None:
         _remove_private_dir(path, descriptor)
 
 
+_PUBLISHED_SIZES: dict[Path, tuple[int, int]] = {}
+
+
+def _published_entries(cache_dir: Path) -> list[tuple[int, int, Path]]:
+    """The mtime and inode of the marker, and the path of every published selection under `cache_dir`, oldest first."""
+    entries = []
+    for selected in cache_dir.glob(f"*/*/*/{SELECTED_BACKEND_FILE}"):
+        published = selected.parent
+        if not (PUBLISHED_NAME.fullmatch(published.name) and PUBLISHED_NAME.fullmatch(published.parent.name)):
+            continue
+        try:
+            marker = selected.stat()
+        except OSError:
+            continue
+        entries.append((marker.st_mtime_ns, marker.st_ino, published))
+    return sorted(entries, key=lambda entry: (entry[0], entry[2]))
+
+
+def _file_stats(path: Path) -> Generator[os.stat_result]:
+    """The `lstat` of every file under `path`, skipping one that vanished or cannot be read."""
+    for root, _, files in os.walk(path):
+        for name in files:
+            with contextlib.suppress(OSError):
+                yield os.lstat(os.path.join(root, name))
+
+
+def _tree_bytes(path: Path) -> int:
+    """The bytes of the files under `path`."""
+    return sum(info.st_size for info in _file_stats(path))
+
+
+def _has_shared_file(path: Path) -> bool:
+    """Whether a file under `path` has another link, so removing `path` would not free that file."""
+    return any(info.st_nlink > 1 for info in _file_stats(path))
+
+
+def _unshared_bytes(path: Path) -> int:
+    """The bytes of the files under `path` that removing `path` frees."""
+    return sum(info.st_size for info in _file_stats(path) if info.st_nlink == 1)
+
+
+def _published_size(published: Path, marker_inode: int) -> int:
+    """The bytes under `published`, measured once per process for each selection.
+
+    A restore changes only the mtime of the marker, and a selection published again replaces it, so the inode
+    of the marker identifies the files that were measured.
+    """
+    measured = _PUBLISHED_SIZES.get(published)
+    if measured is not None and measured[0] == marker_inode:
+        return measured[1]
+    size = _tree_bytes(published)
+    _PUBLISHED_SIZES[published] = (marker_inode, size)
+    return size
+
+
 def _shapes_key(metadata: SampleMetadata) -> Hashable:
     """Names the place, shape, and dtype of every tensor, and every non-tensor value.
 
@@ -185,6 +252,14 @@ class OnlineTunedModule:
     When that backend does not match the module output of the first call, as the correctness check of `strategy`
     decides, the process removes the published directory and tunes the shapes again.
     A module that gives another output for the same input is not compared, as in `TuneStrategy.tune`.
+    Before it tunes and after it publishes, an instance removes the selections under `<cache>` restored,
+    inferred, or published longest ago until they fit `TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES`, 64 GiB
+    unless set. 0 sets no limit. A successful restore and an inference refresh that order, the inference at
+    most once a minute. It keeps the selection it published and newer ones, even over the limit, and then
+    warns. A process keeps running a backend whose selection another process removed.
+    A removal frees only the bytes that no running process links, since a published file of 1 MiB or more is
+    a hard link to the private file of the process that published or restored it. So a selection that a
+    running process still links stays published, and becomes removable after those processes end or reset.
     A new instance also removes the private directories of processes that ended without removing them.
     It tells them apart with `flock`, so processes on different hosts share the cache only on a file system
     whose `flock` locks across hosts.
@@ -237,6 +312,9 @@ class OnlineTunedModule:
             max_active_weight_copies: Active backends that hold their own copy of the weights, such as OpenVINO.
                 Shapes past it compile their backend again on every switch. Raise it when the device has room.
                 Lower it when "or max_active_weight_copies" is logged.
+
+        Raises:
+            ValueError: `TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES` is not a non-negative integer.
         """
         if max_active_shapes < 1 or max_active_weight_copies < 1:
             raise ValueError(
@@ -265,6 +343,11 @@ class OnlineTunedModule:
         self._weights_key: str | None = None
         self._graph_names = itertools.count()
         self._untuned_depth = 0
+        self._discarded_names = itertools.count()
+        self._published_dirs: dict[Hashable, Path] = {}
+        self._published_touched: dict[Hashable, float] = {}
+        self._published_max_bytes = torch_tweak_published_cache_max_bytes()
+        self._warned_over_limit = False
         self._create_private_dir()
 
     @property
@@ -310,6 +393,8 @@ class OnlineTunedModule:
             self._active.clear()
             self._backends.clear()
             self._failed.clear()
+            self._published_dirs.clear()
+            self._published_touched.clear()
             self._weights_key = None
         self._private_dir = None
         try:
@@ -368,6 +453,7 @@ class OnlineTunedModule:
             self._active.move_to_end(key)
         elif not self._activate(key, backend):
             return self._run_module(args, kwargs)
+        self._mark_published_used(key)
         return self._run_alone_on_oom("Inference", key, backend, backend.infer, args, kwargs)
 
     def _run_module(self, args: tuple, kwargs: dict) -> Any:
@@ -473,6 +559,8 @@ class OnlineTunedModule:
 
     def _drop_failed(self, key: Hashable) -> None:
         del self._backends[key]
+        self._published_dirs.pop(key, None)
+        self._published_touched.pop(key, None)
         self._mark_failed(key, "Activating the backend")
 
     def _deactivate(self, key: Hashable) -> None:
@@ -522,15 +610,20 @@ class OnlineTunedModule:
         if published is not None:
             backend = self._restore(published, available, graph_spec, sample, output, graph_dir)
             if backend is not None:
+                self._remember_published(key, published)
                 return backend
+        self._evict_published(keep=None, started=graph_dir)
         backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
         self._raise_if_moved(backend)
         # `_restore` finds only the keys of `available`, and the tune can select a backend whose check failed for it.
         if published is not None and backend.key() in {candidate.key() for candidate in available}:
             try:
-                _publish(graph_dir / backend.key(), backend.key(), published)
+                _publish(graph_dir / backend.key(), backend.key(), published, self._private_dir)
             except OSError:
                 logger.warning("Publishing %s to %s failed", backend.describe(), published, exc_info=True)
+            else:
+                self._remember_published(key, published)
+                self._evict_published(keep=published, started=graph_dir)
         return backend
 
     def _published_dir(self, key: Hashable, available: list[Backend]) -> Path | None:
@@ -584,9 +677,10 @@ class OnlineTunedModule:
         that `forward` reads. A published OpenVINO IR keeps the `forward` of the process that converted it.
         """
         selected = published / SELECTED_BACKEND_FILE
-        if not selected.exists():
+        try:
+            backend_key = selected.read_text(encoding="utf-8").strip()
+        except OSError:
             return None
-        backend_key = selected.read_text(encoding="utf-8").strip()
         for candidate in available:
             if candidate.key() == backend_key:
                 break
@@ -603,7 +697,7 @@ class OnlineTunedModule:
             # The limit counts the compilations of this process, and availability is a property of this process,
             # so the published files still serve other processes.
             if not isinstance(error, RecompileLimitError | BackendUnavailableError):
-                shutil.rmtree(published, ignore_errors=True)
+                self._discard(published)
             return None
         self._raise_if_moved(backend)
         try:
@@ -619,8 +713,11 @@ class OnlineTunedModule:
                 backend.deactivate()
                 shutil.rmtree(backend_dir, ignore_errors=True)
                 if not isinstance(error, RecompileLimitError):
-                    shutil.rmtree(published, ignore_errors=True)
+                    self._discard(published)
                 return None
+        # The mtime of `selected` orders the published selections for `_evict_published`.
+        with contextlib.suppress(OSError):
+            os.utime(selected)
         logger.info("Restored %s from %s", backend.describe(), published)
         return backend
 
@@ -634,6 +731,121 @@ class OnlineTunedModule:
         except CorrectnessMismatchError:
             return True
         return False
+
+    def _remember_published(self, key: Hashable, published: Path) -> None:
+        """Records the published selection of `key` and when this process last used it."""
+        self._published_dirs[key] = published
+        self._published_touched[key] = time.monotonic()
+
+    def _evict_published(self, keep: Path | None, *, started: Path) -> None:
+        """Removes the oldest published selections under the cache until they fit the limit.
+
+        Removes only selections older than `keep`, or than the mtime of `started` when `keep` is None, so a
+        publisher never removes a selection newer than its own. `started` is the directory this tuning created;
+        its mtime comes from the file server, like the markers, while the local clock can differ.
+        Logs instead of raising, since a failure here must not fail the call.
+        """
+        if self._published_max_bytes is None:
+            return
+        try:
+            if keep is None:
+                newest_kept = (started.stat().st_mtime_ns,)
+            else:
+                newest_kept = ((keep / SELECTED_BACKEND_FILE).stat().st_mtime_ns, keep)
+            total = self._evict_older_than(newest_kept)
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            logger.warning("Removing old published selections failed: %s", str(error))
+            return
+        if total > self._published_max_bytes and not self._warned_over_limit:
+            self._warned_over_limit = True
+            logger.warning(
+                "The published selections under %s take %d bytes on disk, over the limit of %d bytes set by %s",
+                torch_tweak_cache_dir(),
+                total,
+                self._published_max_bytes,
+                PUBLISHED_CACHE_MAX_BYTES_VARIABLE,
+            )
+
+    def _mark_published_used(self, key: Hashable) -> None:
+        """Refreshes the mtime of the published selection of `key`, at most once per interval.
+
+        The mtime orders the published selections for `_evict_published`, so an inference tells eviction that
+        this process uses the selection. A selection another process removed drops its record.
+        """
+        published = self._published_dirs.get(key)
+        if published is None:
+            return
+        now = time.monotonic()
+        if now - self._published_touched.get(key, 0.0) < PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS:
+            return
+        self._published_touched[key] = now
+        try:
+            os.utime(published / SELECTED_BACKEND_FILE)
+        except FileNotFoundError:
+            self._published_dirs.pop(key, None)
+            self._published_touched.pop(key, None)
+        except OSError:
+            logger.debug("Refreshing the published selection %s failed", published, exc_info=True)
+
+    def _evict_older_than(self, newest_kept: tuple) -> int:
+        """Removes selections whose `(mtime, path)` sorts before `newest_kept` and returns the bytes left.
+
+        A one-element `newest_kept` keeps every selection from that mtime on.
+        A selection whose files a running process links stays, since removing it would free no space.
+        """
+        cache_dir = torch_tweak_cache_dir()
+        for name_dir in cache_dir.iterdir():
+            if name_dir.is_dir():
+                _remove_abandoned_private_dirs(name_dir)
+        entries = _published_entries(cache_dir)
+        sizes = {entry: _published_size(entry, inode) for _, inode, entry in entries}
+        total = sum(sizes.values())
+        for mtime, _, entry in entries:
+            if total <= self._published_max_bytes or (mtime, entry) >= newest_kept:
+                break
+            try:
+                restored = (entry / SELECTED_BACKEND_FILE).stat().st_mtime_ns != mtime
+            except FileNotFoundError:
+                restored = False
+            if restored or _has_shared_file(entry):
+                continue
+            freed = self._discard(entry)
+            if freed is None:
+                continue
+            total -= freed
+            logger.info(
+                "Removed the published selection %s, freeing %d of its %d bytes, to keep %s under %d bytes",
+                entry,
+                freed,
+                sizes[entry],
+                cache_dir,
+                self._published_max_bytes,
+            )
+        return total
+
+    def _discard(self, published: Path) -> int | None:
+        """Removes `published` and returns the bytes that the removal frees, or None when it cannot remove it.
+
+        Renames it into the private directory first, so no process restores a half removed selection, and the
+        cleanup of abandoned private directories removes what a killed process leaves.
+        A file that a running process links keeps its bytes after the removal, so fewer bytes come back.
+        """
+        trash = self._private_dir / f"discarded-{next(self._discarded_names)}"
+        try:
+            published.rename(trash)
+        except FileNotFoundError:
+            # Another process removed it, so count the bytes this process measured as freed.
+            return _PUBLISHED_SIZES.pop(published, (0, 0))[1]
+        except OSError as error:
+            logger.warning("Cannot remove the published selection %s: %s", published, str(error))
+            return None
+        freed = _unshared_bytes(trash)
+        # `published.parent` stays even when empty, since another process may be about to publish into it.
+        shutil.rmtree(trash, ignore_errors=True)
+        _PUBLISHED_SIZES.pop(published, None)
+        return freed
 
     def _raise_if_moved(self, backend: Backend) -> None:
         misplaced = _misplaced(self._module, self._device)
@@ -735,14 +947,16 @@ def _link_or_copy(source: str, target: str) -> None:
     shutil.copy2(source, target)
 
 
-def _publish(backend_dir: Path, backend_key: str, published: Path) -> None:
+def _publish(backend_dir: Path, backend_key: str, published: Path, staging_parent: Path) -> None:
     """Publishes the build directory of the selected backend once, with a single rename.
 
-    A published directory never changes, since other processes read the IR in it when they activate a backend.
+    The files of a published directory never change, since other processes read the IR in them when they
+    activate a backend.
     The first process to publish wins, and later ones drop their copy.
+    `staging_parent` is the private directory, which other processes remove when this one ends.
     """
     secure_mkdir(published.parent)
-    staging = Path(tempfile.mkdtemp(dir=published.parent))
+    staging = Path(tempfile.mkdtemp(dir=staging_parent))
     try:
         target = staging / backend_key
         if backend_dir.is_dir():

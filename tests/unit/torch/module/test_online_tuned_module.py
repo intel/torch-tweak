@@ -8,7 +8,9 @@ import functools
 import gc
 import logging
 import os
+import shutil
 import threading
+import time
 import weakref
 from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +43,7 @@ from torch_tweak.torch.backend.openvino import (
 from torch_tweak.torch.backend.openvino import decompositions as decompositions_module
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackendConfig
 from torch_tweak.torch.backend.torchao_backend import TorchAOBackend, TorchAOBackendConfig
+from torch_tweak.torch.config import torch_tweak_published_cache_max_bytes
 from torch_tweak.torch.module import online_tuned_module
 from torch_tweak.torch.utils.compile import RecompileLimitError
 
@@ -2413,6 +2416,17 @@ def test_module_with_a_sparse_buffer_is_tuned_and_not_published(tmp_path):
     assert ([type(backend) for backend in online.backends.values()], published) == ([SleepBackend], [])
 
 
+def test_inference_without_a_published_selection_runs_the_backend():
+    module = doubling()
+    module.register_buffer("mask", torch.eye(2).to_sparse())
+    online = OnlineTunedModule(module, "sparse", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
 class UndescribedBackendsStrategy(CountingStrategy):
     """Describes itself without its backends, as a strategy with the default backends does."""
 
@@ -2772,3 +2786,402 @@ def test_every_restored_shape_is_compared_with_the_module():
     later(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
 
     assert strategy.tune_calls == 2
+
+
+def publish(name: str) -> None:
+    """Publishes one `SleepBackend` selection of 12 bytes, the text of its marker, under `<cache>/<name>`."""
+    OnlineTunedModule(doubling(), name, strategy=sleep_strategy())(torch.tensor([[1.0, 3.0]]))
+
+
+def set_used_at(cache: Path, name: str, nanoseconds: int) -> None:
+    [selected] = cache.glob(f"{name}/*/*/selected_backend.txt")
+    os.utime(selected, ns=(nanoseconds, nanoseconds))
+
+
+def published_names(cache: Path) -> list[str]:
+    return sorted(selected.parts[-4] for selected in cache.glob("*/*/*/selected_backend.txt"))
+
+
+def test_publishing_over_the_limit_removes_the_selection_used_longest_ago(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "20")
+    publish("old")
+    set_used_at(tmp_path, "old", 1_000_000_000)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["new"]
+
+
+def test_publishing_under_the_limit_keeps_every_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "24")
+    publish("old")
+    set_used_at(tmp_path, "old", 1_000_000_000)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["new", "old"]
+
+
+def test_eviction_keeps_a_selection_that_a_running_process_links(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "100")
+    held = tmp_path / "held" / "0000000000000001" / "0000000000000002"
+    held.mkdir(parents=True)
+    (held / "selected_backend.txt").write_text("SleepBackend")
+    (held / "model.bin").write_bytes(b"x" * 1000)
+    os.link(held / "model.bin", tmp_path / "held-model.bin")
+    set_used_at(tmp_path, "held", 1_000_000_000)
+    unheld = tmp_path / "unheld" / "0000000000000003" / "0000000000000004"
+    unheld.mkdir(parents=True)
+    (unheld / "selected_backend.txt").write_text("SleepBackend")
+    (unheld / "model.bin").write_bytes(b"y" * 20)
+    set_used_at(tmp_path, "unheld", 2_000_000_000)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["held", "new"]
+    assert "take 1012 bytes on disk, over the limit of 100 bytes" in caplog.text
+
+
+def test_restoring_a_selection_keeps_it_over_one_published_later(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "30")
+    publish("restored")
+    publish("unused")
+    set_used_at(tmp_path, "restored", 1_000_000_000)
+    set_used_at(tmp_path, "unused", 2_000_000_000)
+    publish("restored")
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["new", "restored"]
+
+
+def test_selection_over_the_limit_by_itself_stays_published(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+
+    publish("doubling")
+
+    assert published_names(tmp_path) == ["doubling"]
+
+
+def test_selections_left_over_the_limit_are_logged(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+
+    publish("doubling")
+
+    assert f"The published selections under {tmp_path} take 12 bytes on disk, over the limit of 1 bytes" in caplog.text
+
+
+def test_selection_used_after_the_new_one_stays_published(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "20")
+    publish("concurrent")
+    set_used_at(tmp_path, "concurrent", 4_000_000_000_000_000_000)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["concurrent", "new"]
+
+
+def test_eviction_does_not_trust_the_local_clock(tmp_path, monkeypatch):
+    publish("kept")
+    now = time.time_ns()
+    set_used_at(tmp_path, "kept", now + 60_000_000_000)
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    clock = SimpleNamespace(time_ns=lambda: now + 120_000_000_000, monotonic=time.monotonic)
+    monkeypatch.setattr(online_tuned_module, "time", clock)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["kept", "new"]
+
+
+def test_selection_removed_by_another_process_counts_as_freed(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "30")
+    publish("a")
+    set_used_at(tmp_path, "a", 1_000_000_000)
+    publish("b")
+    set_used_at(tmp_path, "b", 2_000_000_000)
+    listed = online_tuned_module._published_entries
+
+    def list_then_remove_a(cache_dir):
+        """Lists the selections, then removes `a` as another process evicting at the same time would."""
+        entries = listed(cache_dir)
+        if len(entries) == 3:
+            shutil.rmtree(tmp_path / "a")
+        return entries
+
+    monkeypatch.setattr(online_tuned_module, "_published_entries", list_then_remove_a)
+
+    publish("c")
+
+    assert published_names(tmp_path) == ["b", "c"]
+
+
+def test_eviction_skips_a_selection_whose_marker_cannot_be_read(tmp_path, monkeypatch):
+    publish("old")
+    set_used_at(tmp_path, "old", 1_000_000_000)
+    broken = tmp_path / "broken" / "0000000000000001" / "0000000000000002"
+    broken.mkdir(parents=True)
+    (broken / "selected_backend.txt").symlink_to(broken / "missing")
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "12")
+
+    publish("new")
+
+    assert not list((tmp_path / "old").glob("*/*/selected_backend.txt"))
+    assert list((tmp_path / "new").glob("*/*/selected_backend.txt"))
+    assert (broken / "selected_backend.txt").is_symlink()
+
+
+def test_eviction_keeps_a_selection_it_cannot_rename(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    publish("kept")
+    set_used_at(tmp_path, "kept", 1_000_000_000)
+    online = OnlineTunedModule(doubling(), "new", strategy=sleep_strategy())
+    [private] = (tmp_path / "new").glob("private-*")
+    for name in ("discarded-0", "discarded-1"):
+        (private / name).mkdir()
+        (private / name / "blocker").write_text("blocker")
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert published_names(tmp_path) == ["kept", "new"]
+    assert "Cannot remove the published selection" in caplog.text
+
+
+def test_zero_limit_keeps_every_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "0")
+    publish("old")
+    set_used_at(tmp_path, "old", 1_000_000_000)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["new", "old"]
+
+
+def test_published_cache_limit_defaults_to_64_gib(monkeypatch):
+    monkeypatch.delenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", raising=False)
+
+    assert torch_tweak_published_cache_max_bytes() == 68_719_476_736
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [("64G", "must be a number of bytes, not '64G'"), ("-1", "must not be negative, not '-1'")],
+)
+def test_invalid_published_cache_limit_is_rejected(monkeypatch, value, message):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", value)
+
+    with pytest.raises(ValueError, match=f"TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES {message}"):
+        OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+
+def test_publishing_over_the_limit_keeps_the_private_directory_of_a_live_instance(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    live = OnlineTunedModule(doubling(), "live", strategy=sleep_strategy())
+
+    publish("doubling")
+
+    assert len(list((tmp_path / "live").glob("private-*"))) == 1
+    del live
+
+
+def test_publishing_over_the_limit_keeps_the_files_of_a_tunable_module(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    tuned = tmp_path / "tuned" / "0" / "SleepBackend"
+    tuned.mkdir(parents=True)
+    (tuned / "model.bin").write_bytes(b"weights")
+
+    publish("doubling")
+
+    assert (tuned / "model.bin").read_bytes() == b"weights"
+
+
+class RecordingStrategy(CountingStrategy):
+    """Records the names of the published selections when it starts to tune."""
+
+    def __init__(self, backends, cache: Path):
+        super().__init__(backends=backends)
+        self.cache = cache
+        self.published_when_tuning: list[str] | None = None
+        self.enable_find_max_batch_size(False)
+        self.enable_correctness_check(False)
+
+    def tune(self, *args, **kwargs):
+        self.published_when_tuning = published_names(self.cache)
+        return super().tune(*args, **kwargs)
+
+
+def test_tuning_over_the_limit_removes_old_selections_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    publish("old")
+    set_used_at(tmp_path, "old", 1_000_000_000)
+    strategy = RecordingStrategy([SleepBackend()], tmp_path)
+
+    OnlineTunedModule(doubling(), "new", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.published_when_tuning == []
+
+
+def test_published_selection_with_an_unreadable_marker_is_tuned_again(tmp_path):
+    publish("doubling")
+    [selected] = tmp_path.glob("doubling/*/*/selected_backend.txt")
+    selected.unlink()
+    selected.mkdir()
+    strategy = sleep_strategy()
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    assert strategy.tune_calls == 1
+
+
+def test_publishing_into_a_directory_without_a_marker_does_not_warn(tmp_path, caplog):
+    publish("doubling")
+    [selected] = tmp_path.glob("doubling/*/*/selected_backend.txt")
+    selected.unlink()
+    caplog.clear()
+
+    publish("doubling")
+
+    assert "Removing old published selections failed" not in caplog.text
+
+
+def test_publishing_removes_the_private_directory_of_an_ended_process_under_another_name(tmp_path):
+    abandoned = tmp_path / "other" / "private-abandoned"
+    abandoned.mkdir(parents=True)
+    (abandoned / ".lock").touch()
+
+    publish("doubling")
+
+    assert abandoned.exists() is False
+
+
+def test_publishing_over_the_limit_keeps_a_selection_another_process_is_staging(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    staged = tmp_path / "other" / "private-live" / "tmpstaging" / "selected_backend.txt"
+    staged.parent.mkdir(parents=True)
+    staged.write_text("SleepBackend")
+    os.utime(staged, ns=(1_000_000_000, 1_000_000_000))
+
+    publish("doubling")
+
+    assert staged.read_text() == "SleepBackend"
+
+
+def test_publishing_stages_the_selection_in_the_private_directory(tmp_path, monkeypatch):
+    staged = []
+
+    def recording_secure_file(path):
+        staged.append(len(list((tmp_path / "doubling").glob("private-*/*/selected_backend.txt"))))
+
+    monkeypatch.setattr(online_tuned_module, "secure_file", recording_secure_file)
+
+    publish("doubling")
+
+    assert staged == [1]
+
+
+def test_backend_whose_selection_was_removed_returns_the_module_output_again(tmp_path, monkeypatch):
+    OnlineTunedModule(doubling(), "doubling", strategy=openvino_strategy())(torch.tensor([[1.0, 3.0]]))
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    online = OnlineTunedModule(doubling(), "doubling", strategy=openvino_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    set_used_at(tmp_path, "doubling", 1_000_000_000)
+    online(torch.tensor([[1.0, 3.0], [5.0, 7.0]]))
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
+def test_failed_restore_does_not_mark_the_selection_used(tmp_path):
+    publish("doubling")
+    set_used_at(tmp_path, "doubling", 1_000_000_000)
+    strategy = sleep_strategy(backends=[RestoreFailsBackend(RecompileLimitError)])
+
+    OnlineTunedModule(doubling(), "doubling", strategy=strategy)(torch.tensor([[1.0, 3.0]]))
+
+    [selected] = tmp_path.glob("doubling/*/*/selected_backend.txt")
+    assert selected.stat().st_mtime_ns == 1_000_000_000
+
+
+@pytest.mark.parametrize(
+    ("interval", "expected"),
+    [(0, ["new", "used"]), (10**9, ["new", "other"])],
+)
+def test_inference_refreshes_the_published_selection_at_most_once_per_interval(
+    tmp_path, monkeypatch, interval, expected
+):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "24")
+    monkeypatch.setattr(online_tuned_module, "PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS", interval)
+    publish("used")
+    publish("other")
+    set_used_at(tmp_path, "used", 1_000_000_000)
+    set_used_at(tmp_path, "other", 2_000_000_000)
+    online = OnlineTunedModule(doubling(), "used", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    set_used_at(tmp_path, "used", 1_000_000_000)
+
+    online(torch.tensor([[4.0, 5.0]]))
+    publish("new")
+
+    assert published_names(tmp_path) == expected
+
+
+def test_inference_after_its_selection_was_removed_keeps_the_backend(tmp_path, monkeypatch):
+    monkeypatch.setattr(online_tuned_module, "PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS", 0)
+    publish("doubling")
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+    [selected] = tmp_path.glob("doubling/*/*/selected_backend.txt")
+    selected.unlink()
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+
+
+def test_inference_keeps_running_when_it_cannot_refresh_the_selection(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(online_tuned_module, "PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS", 0)
+    publish("doubling")
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+    online(torch.tensor([[1.0, 3.0]]))
+
+    def fail_utime(*args, **kwargs):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(online_tuned_module.os, "utime", fail_utime)
+    caplog.set_level(logging.DEBUG)
+
+    actual = online(torch.tensor([[4.0, 5.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[8.0, 10.0]]))
+    assert "Refreshing the published selection" in caplog.text
+
+
+def test_eviction_failure_does_not_fail_tuning(monkeypatch, caplog):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
+
+    def fail_removal(_parent):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(online_tuned_module, "_remove_abandoned_private_dirs", fail_removal)
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
+    assert "Removing old published selections failed" in caplog.text
+
+
+def test_republished_selection_is_measured_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "24")
+    publish("old")
+    [selected] = tmp_path.glob("old/*/*/selected_backend.txt")
+    replacement = selected.with_name("replacement")
+    replacement.write_text("SleepBackend")
+    (selected.parent / "extra.bin").write_bytes(b"x" * 100)
+    selected.unlink()
+    replacement.rename(selected)
+    set_used_at(tmp_path, "old", 1_000_000_000)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["new"]
