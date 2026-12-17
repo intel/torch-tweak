@@ -15,6 +15,7 @@ from torch_tweak.torch import DeviceFailedError, tweaking
 from torch_tweak.torch.backend import TorchEagerBackend
 from torch_tweak.torch.config import torch_tweak_cache_dir
 from torch_tweak.torch.dataloader import DataLoaderFactory
+from torch_tweak.torch.module.recording_module import RecordingModule
 from torch_tweak.torch.module.tunable_module import TunableModule
 from torch_tweak.torch.module_registry import MODULE_REGISTRY
 from torch_tweak.torch.tune_strategy import FirstWinsStrategy, HighestThroughputStrategy
@@ -357,6 +358,21 @@ def test_modules_that_failed_to_tune_are_not_installed(mocker, model, sample):
     assert sorted(MODULE_REGISTRY.modules) == ["layers.0", "layers.1"]
 
 
+def test_tweak_removes_the_samples_it_recorded(mocker, model, sample):
+    _fake_measure(mocker, [10.0, 5.0, 1.0, 3.0])
+    created = mocker.spy(RecordingModule, "__init__")
+
+    _tweak(model, sample, strategy=FirstWinsStrategy(backends=[_FailingOnHeadBackend()]))
+
+    _assert_samples_removed(created)
+
+
+def _assert_samples_removed(created):
+    recordings = [call.args[0] for call in created.call_args_list]
+    assert recordings
+    assert not [r._samples_dir for r in recordings if r._samples_dir.exists()]
+
+
 def test_parameters_after_dataset_are_keyword_only(model, sample):
     with pytest.raises(TypeError, match="positional"):
         tweak(model, sample, None)
@@ -662,6 +678,17 @@ def test_registry_is_empty_when_the_search_fails(mocker, model, sample):
         _tweak(model, sample, strategy=strategy, min_depth=1, max_depth=1)
 
     assert MODULE_REGISTRY.modules == {}
+
+
+def test_tweak_removes_the_samples_it_recorded_when_deactivation_fails(mocker, model, sample):
+    _fake_measure(mocker, [10.0, 5.0])
+    created = mocker.spy(RecordingModule, "__init__")
+    strategy = FirstWinsStrategy(backends=[_FailingToDeactivateBackend()])
+
+    with pytest.raises(RuntimeError, match="deactivation failed"):
+        _tweak(model, sample, strategy=strategy, min_depth=1, max_depth=1)
+
+    _assert_samples_removed(created)
 
 
 def test_winner_stays_installed_when_offloading_fails(mocker, model, sample):

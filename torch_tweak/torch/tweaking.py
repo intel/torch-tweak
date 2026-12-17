@@ -378,10 +378,14 @@ def _tune_and_measure_depth(
         result.error = f"{type(e).__name__}: {e}"
     finally:
         attached = [(m, installed[_path(m)]) for m in modules if _path(m) in installed]
-        if device_failed:
-            _detach_all(attached)
-        else:
-            _detach_and_deactivate(attached)
+        try:
+            if device_failed:
+                _detach_all(attached)
+            else:
+                _detach_and_deactivate(attached)
+        finally:
+            for wrapper in installed.values():
+                wrapper.cleanup()
     return result
 
 

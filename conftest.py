@@ -48,6 +48,8 @@ def module_registry_cleanup():
     try:
         yield
     finally:
+        for module in MODULE_REGISTRY.modules.values():
+            module.cleanup()
         MODULE_REGISTRY.clear()
 
 

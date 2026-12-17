@@ -224,6 +224,18 @@ class TunableModule(wrapt.CallableObjectProxy):
             wrapper = cast(TunedModule, self._self_wrapper)
             wrapper.deactivate()
 
+    def cleanup(self) -> None:
+        """Releases temporary samples held by this module."""
+        if self._self_state == ModuleState.RECORDING:
+            cast(RecordingModule, self._self_wrapper).cleanup()
+            self._self_state = ModuleState.PASSTHROUGH
+            self._self_wrapper = PassthroughModule(self.__wrapped__, self._self_device)
+        if self._self_prev_recording is not None:
+            self._self_prev_recording.cleanup()
+            # A tuned module still reports its graph specs; a paused recording cannot resume without its samples.
+            if self._self_state != ModuleState.TUNED:
+                self._self_prev_recording = None
+
     @staticmethod
     def is_state_dict_valid(state_dict: dict):
         """Check if the state dictionary has a tunable module."""
