@@ -223,6 +223,13 @@ class TunableModule(wrapt.CallableObjectProxy):
             wrapper = cast(TunedModule, self._self_wrapper)
             wrapper.deactivate()
 
+    def cleanup(self) -> None:
+        """Releases temporary samples held by this module."""
+        if self._self_state == ModuleState.RECORDING:
+            cast(RecordingModule, self._self_wrapper).cleanup()
+        if self._self_prev_recording is not None:
+            self._self_prev_recording.cleanup()
+
     @staticmethod
     def is_state_dict_valid(state_dict: dict):
         """Check if the state dictionary has a tunable module."""
