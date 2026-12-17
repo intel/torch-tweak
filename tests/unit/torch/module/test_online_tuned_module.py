@@ -8,6 +8,7 @@ import functools
 import gc
 import logging
 import os
+import shutil
 import threading
 import weakref
 from collections import OrderedDict, deque
@@ -2877,6 +2878,28 @@ def test_selection_used_after_the_new_one_stays_published(tmp_path, monkeypatch)
     publish("new")
 
     assert published_names(tmp_path) == ["concurrent", "new"]
+
+
+def test_selection_removed_by_another_process_counts_as_freed(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "30")
+    publish("a")
+    set_used_at(tmp_path, "a", 1_000_000_000)
+    publish("b")
+    set_used_at(tmp_path, "b", 2_000_000_000)
+    listed = online_tuned_module._published_entries
+
+    def list_then_remove_a(cache_dir):
+        """Lists the selections, then removes `a` as another process evicting at the same time would."""
+        entries = listed(cache_dir)
+        if len(entries) == 3:
+            shutil.rmtree(tmp_path / "a")
+        return entries
+
+    monkeypatch.setattr(online_tuned_module, "_published_entries", list_then_remove_a)
+
+    publish("c")
+
+    assert published_names(tmp_path) == ["b", "c"]
 
 
 def test_zero_limit_keeps_every_selection(tmp_path, monkeypatch):

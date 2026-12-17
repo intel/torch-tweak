@@ -835,8 +835,8 @@ class OnlineTunedModule:
         try:
             published.rename(trash)
         except FileNotFoundError:
-            _PUBLISHED_SIZES.pop(published, None)
-            return 0
+            # Another process removed it, so count the bytes this process measured as freed.
+            return _PUBLISHED_SIZES.pop(published, (0, 0))[1]
         except OSError as error:
             logger.warning("Cannot remove the published selection %s: %s", published, str(error))
             return None
