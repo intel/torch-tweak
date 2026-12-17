@@ -2062,17 +2062,18 @@ def test_dynamo_converter_handles_positional_only_mixed_with_kwarg(tmp_path, tor
     """End-to-end conversion of a forward mixing a positional-only arg and a keyword arg.
 
     Inference runs at batch size 2, which was never recorded, so the batch axis must have stayed dynamic.
+    Weights and inputs are small integers, so the result is exact at any inference precision OpenVINO picks.
     """
-    torch.manual_seed(0)
     model = _PositionalOnlyModel().to(torch_device).eval()
-    graph_spec, samples = _graph_spec_over_batch_sizes(model, [1, 8], device=torch_device, b_as_kwarg=True)
-
-    # Compute the reference before build(), which offloads the module.
-    bs = 2
-    a = torch.rand(bs, DIM, device=torch_device)
-    b = torch.rand(bs, DIM_B, device=torch_device)
     with torch.no_grad():
-        ref = model(a, b=b)
+        model.proj_a.weight.copy_(torch.eye(DIM))
+        model.proj_a.bias.zero_()
+        model.proj_b.weight.copy_(2 * torch.eye(DIM, DIM_B))
+        model.proj_b.bias.zero_()
+    graph_spec, samples = _graph_spec_over_batch_sizes(model, [1, 8], device=torch_device, b_as_kwarg=True)
+    a = torch.arange(2 * DIM, dtype=torch.float32, device=torch_device).reshape(2, DIM)
+    b = torch.arange(2 * DIM_B, dtype=torch.float32, device=torch_device).reshape(2, DIM_B)
+    expected = a + 2 * b[:, :DIM]
 
     converter = OpenVINOModelConverter(output_dir=tmp_path / "ov", use_dynamo=True)
     assert converter.convert(module=model, sample=samples[-1], graph_spec=graph_spec).exists()
@@ -2082,7 +2083,7 @@ def test_dynamo_converter_handles_positional_only_mixed_with_kwarg(tmp_path, tor
     backend = OpenVINOBackend(config=OpenVINOBackendConfig(use_dynamo=True))
     backend = backend.build(model, graph_spec=graph_spec, data=samples, device=torch_device, cache_dir=be_cache)
 
-    torch.testing.assert_close(backend.infer(a, b=b), ref, rtol=2e-3, atol=2e-3)
+    torch.testing.assert_close(backend.infer(a, b=b), expected, rtol=0, atol=0)
 
 
 class _FakeCore:
