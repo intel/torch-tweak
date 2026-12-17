@@ -10,6 +10,7 @@ import logging
 import os
 import shutil
 import threading
+import time
 import weakref
 from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
@@ -2878,6 +2879,18 @@ def test_selection_used_after_the_new_one_stays_published(tmp_path, monkeypatch)
     publish("new")
 
     assert published_names(tmp_path) == ["concurrent", "new"]
+
+
+def test_eviction_does_not_trust_the_local_clock(tmp_path, monkeypatch):
+    publish("kept")
+    now = time.time_ns()
+    set_used_at(tmp_path, "kept", now + 60_000_000_000)
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    monkeypatch.setattr(online_tuned_module.time, "time_ns", lambda: now + 120_000_000_000)
+
+    publish("new")
+
+    assert published_names(tmp_path) == ["kept", "new"]
 
 
 def test_selection_removed_by_another_process_counts_as_freed(tmp_path, monkeypatch):

@@ -612,7 +612,7 @@ class OnlineTunedModule:
             if backend is not None:
                 self._remember_published(key, published)
                 return backend
-        self._evict_published(keep=None)
+        self._evict_published(keep=None, started=graph_dir)
         backend = self._strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
         self._raise_if_moved(backend)
         # `_restore` finds only the keys of `available`, and the tune can select a backend whose check failed for it.
@@ -623,7 +623,7 @@ class OnlineTunedModule:
                 logger.warning("Publishing %s to %s failed", backend.describe(), published, exc_info=True)
             else:
                 self._remember_published(key, published)
-                self._evict_published(keep=published)
+                self._evict_published(keep=published, started=graph_dir)
         return backend
 
     def _published_dir(self, key: Hashable, available: list[Backend]) -> Path | None:
@@ -737,18 +737,19 @@ class OnlineTunedModule:
         self._published_dirs[key] = published
         self._published_touched[key] = time.monotonic()
 
-    def _evict_published(self, keep: Path | None) -> None:
+    def _evict_published(self, keep: Path | None, *, started: Path) -> None:
         """Removes the oldest published selections under the cache until they fit the limit.
 
-        Removes only selections older than `keep`, or than now when `keep` is None, so a publisher never removes
-        a selection newer than its own.
+        Removes only selections older than `keep`, or than the mtime of `started` when `keep` is None, so a
+        publisher never removes a selection newer than its own. `started` is the directory this tuning created;
+        its mtime comes from the file server, like the markers, while the local clock can differ.
         Logs instead of raising, since a failure here must not fail the call.
         """
         if self._published_max_bytes is None:
             return
         try:
             if keep is None:
-                newest_kept = (time.time_ns(),)
+                newest_kept = (started.stat().st_mtime_ns,)
             else:
                 newest_kept = ((keep / SELECTED_BACKEND_FILE).stat().st_mtime_ns, keep)
             total = self._evict_older_than(newest_kept)
