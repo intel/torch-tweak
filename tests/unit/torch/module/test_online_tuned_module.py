@@ -2915,6 +2915,33 @@ def test_selection_removed_by_another_process_counts_as_freed(tmp_path, monkeypa
     assert published_names(tmp_path) == ["b", "c"]
 
 
+def test_eviction_skips_a_selection_whose_marker_cannot_be_read(tmp_path, monkeypatch):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    broken = tmp_path / "broken" / "0000000000000001" / "0000000000000002"
+    broken.mkdir(parents=True)
+    (broken / "selected_backend.txt").symlink_to(broken / "missing")
+
+    publish("new")
+
+    assert (broken / "selected_backend.txt").is_symlink()
+
+
+def test_eviction_keeps_a_selection_it_cannot_rename(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "1")
+    publish("kept")
+    set_used_at(tmp_path, "kept", 1_000_000_000)
+    online = OnlineTunedModule(doubling(), "new", strategy=sleep_strategy())
+    [private] = (tmp_path / "new").glob("private-*")
+    for name in ("discarded-0", "discarded-1"):
+        (private / name).mkdir()
+        (private / name / "blocker").write_text("blocker")
+
+    online(torch.tensor([[1.0, 3.0]]))
+
+    assert published_names(tmp_path) == ["kept", "new"]
+    assert "Cannot remove the published selection" in caplog.text
+
+
 def test_zero_limit_keeps_every_selection(tmp_path, monkeypatch):
     monkeypatch.setenv("TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES", "0")
     publish("old")
