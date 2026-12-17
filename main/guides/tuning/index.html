@@ -893,6 +893,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Tuning on the First Call">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#tuning-when-the-process-is-idle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tuning When the Process Is Idle
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2765,6 +2782,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Tuning on the First Call">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#tuning-when-the-process-is-idle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tuning When the Process Is Idle
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3050,56 +3084,90 @@ The selection just published and newer ones stay even over the limit, and the in
 A process keeps running a backend whose published selection another process removed.
 A published file of 1 MiB or more is a hard link to the file of the process that published or restored it.
 Removing such a selection would free no space, so eviction keeps it while those processes run.</p>
+<h3 id="tuning-when-the-process-is-idle">Tuning When the Process Is Idle</h3>
+<p>Tuning one shape can take minutes, and a server cannot hold a request that long.
+With <code>tune_on_call=False</code>, the first call with new shapes runs the model, keeps one copy of its inputs, and returns.
+<code>tune_pending()</code> restores or tunes the kept shapes later, on the calling thread:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">module</span> <span class="o">=</span> <span class="n">tt</span><span class="o">.</span><span class="n">OnlineTunedModule</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"mlp-idle"</span><span class="p">,</span> <span class="n">tune_on_call</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">no_grad</span><span class="p">():</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>    <span class="n">module</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"xpu"</span><span class="p">))</span>  <span class="c1"># runs the model, keeps shape [4, 32]</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>    <span class="n">module</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"xpu"</span><span class="p">))</span>  <span class="c1"># runs the model</span>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="n">module</span><span class="o">.</span><span class="n">tune_pending</span><span class="p">()</span>  <span class="c1"># tunes shape [4, 32]</span>
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">no_grad</span><span class="p">():</span>
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>    <span class="n">module</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"xpu"</span><span class="p">))</span>  <span class="c1"># runs the selected backend</span>
+</code></pre></div>
+<p>Call <code>tune_pending()</code> when no request is waiting, for example after the request queue stayed empty for a few seconds.
+Nothing interrupts a shape once it started, so a request that arrives meanwhile waits for it.
+<code>max_shapes=1</code> tunes one shape and returns, so the server can look at its queue again.
+<code>max_seconds</code> starts no new shape after that time. A started shape still finishes.
+Neither limit counts the activations at the end, described below.
+<code>pending_shapes</code> tells whether there is anything to tune.
+<code>tune_pending()</code> must not run while another thread calls the module.</p>
+<p>A call with a new shape in this mode does not tune, restore a published selection, fingerprint the weights, or deactivate a backend, except for the out-of-memory retry of the module call.
+<code>tune_pending()</code> does all of that, so a shape published by another process also waits for it.
+It works under the inference, grad, and autocast modes and on the stream of the first call of each shape, so the backend matches the calls that follow.
+Only the stream of the module's device is recorded. An input on another device is read on the current stream of that device.
+Other context of the call, such as a framework's own forward context, is the caller's to set around <code>tune_pending()</code>, and it must suit every shape of the module.
+Each shape deactivates every backend before it tunes, as on the first call.
+At the end, also after an error, the backends that were active before <code>tune_pending()</code> and those it tuned activate again as far as <code>max_active_shapes</code> and <code>max_active_weight_copies</code> allow.
+The limits keep the shapes it tuned before those that were active, and the most recent first within each group.
+An activation that fails there is logged and ends the activations. Each remaining shape activates on its next call.
+An interrupt such as Ctrl+C skips these activations, and each backend activates on the next call of its shape.
+<code>max_pending_shapes</code> (default 16) bounds the kept shapes, each one copy of its inputs on their device.
+Further new shapes run the model and are not kept until a kept shape is tuned. This is logged once.
+A shape whose inputs cannot be copied, or that no backend runs, runs the model from then on.
+Any other error reaches the caller of <code>tune_pending()</code>, and its shape goes to the back of the queue.
+Calls inside <code>untuned()</code> keep nothing, and <code>reset()</code> drops the kept shapes.</p>
 <h2 id="dry-run-mode">Dry Run Mode</h2>
 <p>You can run tuning in dry-run mode. It records samples of data, detects batch and dynamic axes, and detects graphs of execution but does not call the actual backend to tune. This allows debugging if everything is working as expected.</p>
 <p>The dry-run mode can be turned on with the <code>dry_run</code> argument. This example tunes a small MLP on Intel XPU and stops before any backend is built:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">torch</span><span class="w"> </span><span class="kn">import</span> <span class="n">nn</span>
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>
-<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch_tweak.torch</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">tt</span>
-<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>
-<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="n">model</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">Sequential</span><span class="p">(</span><span class="n">nn</span><span class="o">.</span><span class="n">Linear</span><span class="p">(</span><span class="mi">32</span><span class="p">,</span> <span class="mi">32</span><span class="p">),</span> <span class="n">nn</span><span class="o">.</span><span class="n">ReLU</span><span class="p">(),</span> <span class="n">nn</span><span class="o">.</span><span class="n">Linear</span><span class="p">(</span><span class="mi">32</span><span class="p">,</span> <span class="mi">8</span><span class="p">))</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
-<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="n">module</span> <span class="o">=</span> <span class="n">tt</span><span class="o">.</span><span class="n">TunableModule</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"mlp"</span><span class="p">)</span>
-<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a><span class="n">sample</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">32</span><span class="p">)</span>
-<a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a><span class="n">tt</span><span class="o">.</span><span class="n">tune</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">batch_sizes</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="n">device</span><span class="o">=</span><span class="s2">"xpu"</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">torch</span><span class="w"> </span><span class="kn">import</span> <span class="n">nn</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch_tweak.torch</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">tt</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="n">model</span> <span class="o">=</span> <span class="n">nn</span><span class="o">.</span><span class="n">Sequential</span><span class="p">(</span><span class="n">nn</span><span class="o">.</span><span class="n">Linear</span><span class="p">(</span><span class="mi">32</span><span class="p">,</span> <span class="mi">32</span><span class="p">),</span> <span class="n">nn</span><span class="o">.</span><span class="n">ReLU</span><span class="p">(),</span> <span class="n">nn</span><span class="o">.</span><span class="n">Linear</span><span class="p">(</span><span class="mi">32</span><span class="p">,</span> <span class="mi">8</span><span class="p">))</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
+<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a><span class="n">module</span> <span class="o">=</span> <span class="n">tt</span><span class="o">.</span><span class="n">TunableModule</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"mlp"</span><span class="p">)</span>
+<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a><span class="n">sample</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">32</span><span class="p">)</span>
+<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a><span class="n">tt</span><span class="o">.</span><span class="n">tune</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">batch_sizes</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="n">device</span><span class="o">=</span><span class="s2">"xpu"</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
 <p>Example output from that command, with the cache directory set to <code>/tmp/torch-tweak</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>2026-10-01 06:19:51,358 - INFO - ════════════════════════════════════════════════════════════════
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>2026-10-01 06:19:51,358 - INFO - 🎯 Tuning module: `mlp` (all graphs)
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>2026-10-01 06:19:51,359 - INFO - ------------------------------------------------------------
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>2026-10-01 06:19:51,359 - INFO - 🚀 Tuning graph `0` for module `mlp` (DRY RUN):
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>2026-10-01 06:19:51,359 - INFO -   number of parameters: 1320
-<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>2026-10-01 06:19:51,359 - INFO -   number of layers: 3
-<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>2026-10-01 06:19:51,359 - INFO -   precisions: torch.float32
-<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>2026-10-01 06:19:51,359 - INFO -   graph_spec:
-<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a>2026-10-01 06:19:51,359 - INFO -     input_spec:
-<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a> Tensors:
-<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a>╒═══════════╤════════╤════════════════╤═════════════╤═════════════╤═══════════════╕
-<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a>│ Locator   │ Name   │ Shape          │ Min Shape   │ Max Shape   │ Dtype         │
-<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a>╞═══════════╪════════╪════════════════╪═════════════╪═════════════╪═══════════════╡
-<a id="__codelineno-13-14" name="__codelineno-13-14" href="#__codelineno-13-14"></a>│ [0]       │ args_0 │ ['batch0', 32] │ [1, 32]     │ [4, 32]     │ torch.float32 │
-<a id="__codelineno-13-15" name="__codelineno-13-15" href="#__codelineno-13-15"></a>╘═══════════╧════════╧════════════════╧═════════════╧═════════════╧═══════════════╛
-<a id="__codelineno-13-16" name="__codelineno-13-16" href="#__codelineno-13-16"></a>
-<a id="__codelineno-13-17" name="__codelineno-13-17" href="#__codelineno-13-17"></a>2026-10-01 06:19:51,359 - INFO -     output_spec:
-<a id="__codelineno-13-18" name="__codelineno-13-18" href="#__codelineno-13-18"></a> Tensors:
-<a id="__codelineno-13-19" name="__codelineno-13-19" href="#__codelineno-13-19"></a>╒═══════════╤═════════╤═══════════════╤═════════════╤═════════════╤═══════════════╕
-<a id="__codelineno-13-20" name="__codelineno-13-20" href="#__codelineno-13-20"></a>│ Locator   │ Name    │ Shape         │ Min Shape   │ Max Shape   │ Dtype         │
-<a id="__codelineno-13-21" name="__codelineno-13-21" href="#__codelineno-13-21"></a>╞═══════════╪═════════╪═══════════════╪═════════════╪═════════════╪═══════════════╡
-<a id="__codelineno-13-22" name="__codelineno-13-22" href="#__codelineno-13-22"></a>│           │ outputs │ ['batch0', 8] │ [1, 8]      │ [4, 8]      │ torch.float32 │
-<a id="__codelineno-13-23" name="__codelineno-13-23" href="#__codelineno-13-23"></a>╘═══════════╧═════════╧═══════════════╧═════════════╧═════════════╧═══════════════╛
-<a id="__codelineno-13-24" name="__codelineno-13-24" href="#__codelineno-13-24"></a>
-<a id="__codelineno-13-25" name="__codelineno-13-25" href="#__codelineno-13-25"></a>2026-10-01 06:19:51,359 - INFO -   num samples: 1
-<a id="__codelineno-13-26" name="__codelineno-13-26" href="#__codelineno-13-26"></a>2026-10-01 06:19:51,359 - INFO -   device: xpu:0
-<a id="__codelineno-13-27" name="__codelineno-13-27" href="#__codelineno-13-27"></a>2026-10-01 06:19:51,359 - INFO -   cache_dir: /tmp/torch-tweak/mlp/0
-<a id="__codelineno-13-28" name="__codelineno-13-28" href="#__codelineno-13-28"></a>2026-10-01 06:19:51,359 - INFO -   strategy:
-<a id="__codelineno-13-29" name="__codelineno-13-29" href="#__codelineno-13-29"></a>2026-10-01 06:19:51,359 - INFO -     name: First Wins Strategy
-<a id="__codelineno-13-30" name="__codelineno-13-30" href="#__codelineno-13-30"></a>2026-10-01 06:19:51,359 - INFO -     description: evaluate backends in order, return first working backend
-<a id="__codelineno-13-31" name="__codelineno-13-31" href="#__codelineno-13-31"></a>2026-10-01 06:19:51,360 - INFO -     backends:
-<a id="__codelineno-13-32" name="__codelineno-13-32" href="#__codelineno-13-32"></a>2026-10-01 06:19:51,360 - INFO -       XPUGraphBackend()
-<a id="__codelineno-13-33" name="__codelineno-13-33" href="#__codelineno-13-33"></a>2026-10-01 06:19:51,360 - INFO -       TorchInductorBackend()
-<a id="__codelineno-13-34" name="__codelineno-13-34" href="#__codelineno-13-34"></a>2026-10-01 06:19:51,360 - INFO -       OpenVINOBackend()
-<a id="__codelineno-13-35" name="__codelineno-13-35" href="#__codelineno-13-35"></a>2026-10-01 06:19:51,360 - INFO -       TorchEagerBackend()
-<a id="__codelineno-13-36" name="__codelineno-13-36" href="#__codelineno-13-36"></a>2026-10-01 06:19:51,360 - INFO - ✅ Tuning module: `mlp` (all graphs) completed.
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>2026-10-01 06:19:51,358 - INFO - ════════════════════════════════════════════════════════════════
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>2026-10-01 06:19:51,358 - INFO - 🎯 Tuning module: `mlp` (all graphs)
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>2026-10-01 06:19:51,359 - INFO - ------------------------------------------------------------
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>2026-10-01 06:19:51,359 - INFO - 🚀 Tuning graph `0` for module `mlp` (DRY RUN):
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>2026-10-01 06:19:51,359 - INFO -   number of parameters: 1320
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>2026-10-01 06:19:51,359 - INFO -   number of layers: 3
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>2026-10-01 06:19:51,359 - INFO -   precisions: torch.float32
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>2026-10-01 06:19:51,359 - INFO -   graph_spec:
+<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>2026-10-01 06:19:51,359 - INFO -     input_spec:
+<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a> Tensors:
+<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>╒═══════════╤════════╤════════════════╤═════════════╤═════════════╤═══════════════╕
+<a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a>│ Locator   │ Name   │ Shape          │ Min Shape   │ Max Shape   │ Dtype         │
+<a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a>╞═══════════╪════════╪════════════════╪═════════════╪═════════════╪═══════════════╡
+<a id="__codelineno-14-14" name="__codelineno-14-14" href="#__codelineno-14-14"></a>│ [0]       │ args_0 │ ['batch0', 32] │ [1, 32]     │ [4, 32]     │ torch.float32 │
+<a id="__codelineno-14-15" name="__codelineno-14-15" href="#__codelineno-14-15"></a>╘═══════════╧════════╧════════════════╧═════════════╧═════════════╧═══════════════╛
+<a id="__codelineno-14-16" name="__codelineno-14-16" href="#__codelineno-14-16"></a>
+<a id="__codelineno-14-17" name="__codelineno-14-17" href="#__codelineno-14-17"></a>2026-10-01 06:19:51,359 - INFO -     output_spec:
+<a id="__codelineno-14-18" name="__codelineno-14-18" href="#__codelineno-14-18"></a> Tensors:
+<a id="__codelineno-14-19" name="__codelineno-14-19" href="#__codelineno-14-19"></a>╒═══════════╤═════════╤═══════════════╤═════════════╤═════════════╤═══════════════╕
+<a id="__codelineno-14-20" name="__codelineno-14-20" href="#__codelineno-14-20"></a>│ Locator   │ Name    │ Shape         │ Min Shape   │ Max Shape   │ Dtype         │
+<a id="__codelineno-14-21" name="__codelineno-14-21" href="#__codelineno-14-21"></a>╞═══════════╪═════════╪═══════════════╪═════════════╪═════════════╪═══════════════╡
+<a id="__codelineno-14-22" name="__codelineno-14-22" href="#__codelineno-14-22"></a>│           │ outputs │ ['batch0', 8] │ [1, 8]      │ [4, 8]      │ torch.float32 │
+<a id="__codelineno-14-23" name="__codelineno-14-23" href="#__codelineno-14-23"></a>╘═══════════╧═════════╧═══════════════╧═════════════╧═════════════╧═══════════════╛
+<a id="__codelineno-14-24" name="__codelineno-14-24" href="#__codelineno-14-24"></a>
+<a id="__codelineno-14-25" name="__codelineno-14-25" href="#__codelineno-14-25"></a>2026-10-01 06:19:51,359 - INFO -   num samples: 1
+<a id="__codelineno-14-26" name="__codelineno-14-26" href="#__codelineno-14-26"></a>2026-10-01 06:19:51,359 - INFO -   device: xpu:0
+<a id="__codelineno-14-27" name="__codelineno-14-27" href="#__codelineno-14-27"></a>2026-10-01 06:19:51,359 - INFO -   cache_dir: /tmp/torch-tweak/mlp/0
+<a id="__codelineno-14-28" name="__codelineno-14-28" href="#__codelineno-14-28"></a>2026-10-01 06:19:51,359 - INFO -   strategy:
+<a id="__codelineno-14-29" name="__codelineno-14-29" href="#__codelineno-14-29"></a>2026-10-01 06:19:51,359 - INFO -     name: First Wins Strategy
+<a id="__codelineno-14-30" name="__codelineno-14-30" href="#__codelineno-14-30"></a>2026-10-01 06:19:51,359 - INFO -     description: evaluate backends in order, return first working backend
+<a id="__codelineno-14-31" name="__codelineno-14-31" href="#__codelineno-14-31"></a>2026-10-01 06:19:51,360 - INFO -     backends:
+<a id="__codelineno-14-32" name="__codelineno-14-32" href="#__codelineno-14-32"></a>2026-10-01 06:19:51,360 - INFO -       XPUGraphBackend()
+<a id="__codelineno-14-33" name="__codelineno-14-33" href="#__codelineno-14-33"></a>2026-10-01 06:19:51,360 - INFO -       TorchInductorBackend()
+<a id="__codelineno-14-34" name="__codelineno-14-34" href="#__codelineno-14-34"></a>2026-10-01 06:19:51,360 - INFO -       OpenVINOBackend()
+<a id="__codelineno-14-35" name="__codelineno-14-35" href="#__codelineno-14-35"></a>2026-10-01 06:19:51,360 - INFO -       TorchEagerBackend()
+<a id="__codelineno-14-36" name="__codelineno-14-36" href="#__codelineno-14-36"></a>2026-10-01 06:19:51,360 - INFO - ✅ Tuning module: `mlp` (all graphs) completed.
 </code></pre></div>
 <h2 id="next-steps">Next Steps</h2>
 <ul>
