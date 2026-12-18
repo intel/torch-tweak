@@ -20,6 +20,9 @@ Rule 1 - Original Header Retention
     For every modified file: if the upstream baseline version contained an upstream
     copyright line, the PR version must keep that exact line unchanged. The same
     applies to the ``SPDX-License-Identifier: Apache-2.0`` line, if present.
+    A path absent from the baseline is Intel-authored: when it drops such a line
+    but a file added by the same PR carries it, the attribution moved with the
+    content rather than being lost.
 
 Rule 2 - Intel Copyright & Modification Notice
     Every modified file that carried an upstream copyright in the baseline must
@@ -654,6 +657,30 @@ def _original_content_before_pr(
     )
 
 
+def _upstream_relocated_to_added_file(
+    filepath: str,
+    original_filepath: str | None,
+    upstream_lines: list[str],
+    head: str,
+    added_text: str,
+) -> bool:
+    """True when a file new since the baseline moved its upstream lines into an added file.
+
+    A path absent from the upstream baseline is Intel-authored. When it no longer
+    carries upstream lines but a file added by this PR does, the attribution moved
+    with the content instead of being dropped.
+    """
+    if not upstream_lines:
+        return False
+    if _file_at_git_ref(UPSTREAM_BASELINE_SHA, original_filepath or filepath) is not None:
+        return False
+    head_lines = {line.strip() for line in head.splitlines()}
+    added_lines = {line.strip() for line in added_text.splitlines()}
+    return all(line.strip() not in head_lines for line in upstream_lines) and all(
+        line.strip() in added_lines for line in upstream_lines
+    )
+
+
 def _check_retention(expected_lines: list[str], head: str, *, label: str) -> list[str]:
     """Rule 1: every *label* line from the original must survive verbatim in *head*."""
     head_lines_stripped = {ln.strip() for ln in head.splitlines()}
@@ -726,6 +753,7 @@ def _check_modified(
     filepath: str,
     base_ref: str,
     original_filepath: str | None = None,
+    added_text: str = "",
 ) -> list[str]:
     """Check original upstream header retention and Intel attribution."""
     if _is_notebook(filepath):
@@ -747,6 +775,8 @@ def _check_modified(
         return []
 
     upstream_in_original = _upstream_copyright_lines(original)
+    if _upstream_relocated_to_added_file(filepath, original_filepath, upstream_in_original, head, added_text):
+        upstream_in_original = []
     errors: list[str] = _check_retention(_apache_license_lines(original), head, label="SPDX-License-Identifier")
 
     # No upstream copyright in original - not an upstream file, nothing to enforce.
@@ -802,14 +832,17 @@ def _collect_violations(
     base_ref: str,
 ) -> dict[str, list[str]]:
     """Return a mapping of filepath → error list for every file that fails checks."""
+    added_text = "\n".join(
+        text for item in changed if item.status in ("A", "R", "C") and (text := _read_worktree_text(item.path))
+    )
     violations: dict[str, list[str]] = {}
     for item in changed:
         if item.status == "M":
-            errs = _check_modified(item.path, base_ref)
+            errs = _check_modified(item.path, base_ref, added_text=added_text)
         elif item.status == "A":
             errs = _check_added(item.path, base_ref)
         elif item.status in ("R", "C"):
-            errs = _check_modified(item.path, base_ref, original_filepath=item.source)
+            errs = _check_modified(item.path, base_ref, original_filepath=item.source, added_text=added_text)
         else:
             continue
         if errs:
