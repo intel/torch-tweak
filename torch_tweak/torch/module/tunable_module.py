@@ -231,6 +231,8 @@ class TunableModule(wrapt.CallableObjectProxy):
     @staticmethod
     def from_dict(module: torch.nn.Module, state_dict: dict, device: torch.device | None = None):
         """Create a tunable module from a state dictionary."""
+        # TODO: save the dtypes of the parameters and buffers in `to_dict` and raise here when the module has
+        # others, since the restored backends were built on the dtypes it had when it was tuned.
         if not TunableModule.is_state_dict_valid(state_dict):
             raise ValueError(f"Invalid dictionary format for {TunableModule.__class__.__name__}")
 
@@ -361,7 +363,7 @@ class TunableModule(wrapt.CallableObjectProxy):
             f"{dtype_changes[0]}. A diffusers pipeline that upcasts the VAE to float32 only for decoding does "
             "this. Keep the module in one dtype across calls to tune it."
         )
-        # `tune` and `tweak` catch the error and log only that the module failed, so the reason is logged here.
+        # `tweak` logs this error's traceback; log the reason on its own line as well.
         logger.warning(message)
         if not dry_run:
             raise ValueError(message)
