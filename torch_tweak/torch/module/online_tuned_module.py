@@ -19,7 +19,6 @@ from collections.abc import Callable, Generator, Hashable
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import cached_property
 from logging import getLogger
 from pathlib import Path
 from time import monotonic
@@ -433,7 +432,9 @@ class OnlineTunedModule:
                 f"Every parameter and buffer must be on {self._device} before tuning. Not on it: {misplaced[:3]}"
             )
         self._strategy = strategy or borrowed_module_strategy(self._device)
-        self._strategy_is_default = strategy is None
+        self._strategy_without_copies = (
+            None if strategy else borrowed_module_strategy(self._device, weight_copies=False)
+        )
         self._backends: dict[Hashable, Backend] = {}
         # Least recently used first. A key is present only while its backend is active.
         self._active: OrderedDict[Hashable, Backend] = OrderedDict()
@@ -908,14 +909,12 @@ class OnlineTunedModule:
 
         A further shape with such a backend would deactivate another to activate, and compile again on every switch.
         """
+        if self._strategy_without_copies is None:
+            return self._strategy
         weight_copies = sum(backend.holds_weight_copy for backend in self._backends.values())
-        if self._strategy_is_default and weight_copies >= self._max_active_weight_copies:
+        if weight_copies >= self._max_active_weight_copies:
             return self._strategy_without_copies
         return self._strategy
-
-    @cached_property
-    def _strategy_without_copies(self) -> TuneStrategy:
-        return borrowed_module_strategy(self._device, weight_copies=False)
 
     def _published_dir(self, key: Hashable, available: list[Backend]) -> Path | None:
         """The directory shared by every process for this model, shapes, device type, strategy and `available`.
