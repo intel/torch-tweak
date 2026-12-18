@@ -55,6 +55,7 @@ from torch_tweak.torch.backend.openvino.xpu_remote import (
     LevelZeroInteropError,
     ov_element_type,
 )
+from torch_tweak.torch.checkpoint.checkpoint_header import IncompatibleCheckpointError
 from torch_tweak.torch.checkpoint.storage_tasks import (
     STATE_DICT_FILE,
     CopyBackendArtifactsTask,
@@ -1784,6 +1785,34 @@ def test_openvino_backend_serializes_transformers_model_output(tmp_path, torch_d
     expected = backend.infer(x)
     torch.testing.assert_close(output.last_hidden_state, expected.last_hidden_state)
     torch.testing.assert_close(output.pooler_output, expected.pooler_output)
+
+
+def test_openvino_backend_rejects_a_saved_output_that_its_class_no_longer_matches(tmp_path, torch_device):
+    model = _HFOutputModel().to(torch_device).eval()
+    sample = ((torch.ones(1, _KWARG_DIM, device=torch_device),), {})
+    state_dict = backend_build(OpenVINOBackend(), model, [sample], tmp_path, torch_device).to_dict()
+    # The checkpoint names a field that BaseModelOutputWithPooling does not have.
+    state_dict[OpenVINOBackend.STATE_OUTPUT_SPEC] = state_dict[OpenVINOBackend.STATE_OUTPUT_SPEC].replace(
+        "pooler_output", "pooled"
+    )
+
+    with pytest.raises(IncompatibleCheckpointError, match=r"^output_spec: .*'pooled'.*Tune the model again\.$"):
+        OpenVINOBackend.from_dict(model, state_dict)
+
+
+def test_openvino_backend_load_of_an_output_class_unregistered_in_this_process_is_not_incompatible(
+    tmp_path, torch_device
+):
+    model = _HFOutputModel().to(torch_device).eval()
+    sample = ((torch.ones(1, _KWARG_DIM, device=torch_device),), {})
+    state_dict = backend_build(OpenVINOBackend(), model, [sample], tmp_path, torch_device).to_dict()
+    state_dict[OpenVINOBackend.STATE_OUTPUT_SPEC] = state_dict[OpenVINOBackend.STATE_OUTPUT_SPEC].replace(
+        "transformers.modeling_outputs.BaseModelOutputWithPooling", "unimported_package.Output"
+    )
+
+    # The checkpoint is fine. Importing the package that registers the class loads it.
+    with pytest.raises(NotImplementedError, match="unimported_package.Output"):
+        OpenVINOBackend.from_dict(model, state_dict)
 
 
 def test_openvino_backend_rejects_output_with_unserializable_spec(model, sample_data, tmp_path, torch_device):

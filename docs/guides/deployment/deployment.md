@@ -63,6 +63,8 @@ CPU, accelerator models and their drivers, and the versions of Python, torch-twe
 `tt.load` raises `tt.IncompatibleCheckpointError` before it reads the tuned modules when the format version differs.
 A newer format version comes from a newer torch-tweak. Upgrade torch-tweak to load it.
 For an older format version, tune the model again.
+It raises the same error when the output saved for an OpenVINO backend no longer fits its class,
+for example after an upgrade of the library that defines that class. Tune the model again then.
 
 When the environment differs, `tt.load` logs a warning that lists the differences and loads the checkpoint.
 The backends are rebuilt on the target machine, but the ones chosen during tuning may not be the fastest there.

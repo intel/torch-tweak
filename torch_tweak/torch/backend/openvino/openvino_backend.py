@@ -33,6 +33,7 @@ from torch_tweak.torch.backend.openvino.xpu_remote import (
     check_level_zero_interop,
     xpu_remote_context,
 )
+from torch_tweak.torch.checkpoint.checkpoint_header import IncompatibleCheckpointError
 from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.module.tensor_spec import TensorSpec
@@ -485,7 +486,13 @@ class OpenVINOBackend(Backend):
 
     @classmethod
     def from_dict(cls, module: torch.nn.Module | None, state_dict: dict):
-        """Creates a backend from a state_dict."""
+        """Creates a backend from a state_dict.
+
+        Raises:
+            IncompatibleCheckpointError: If the saved forward() output no longer fits its class, for example
+                after the class lost a field.
+            NotImplementedError: If the class of the saved forward() output is not registered in this process.
+        """
         if state_dict.get(cls.STATE_TYPE) != cls.__name__:
             raise ValueError(f"Invalid state_dict type: {state_dict.get(cls.STATE_TYPE)}")
 
@@ -495,8 +502,14 @@ class OpenVINOBackend(Backend):
             raise ValueError("Checkpoint is missing OpenVINO model path (ov_model_dir).")
         backend._ov_model_dir = Path(state_dict[cls.STATE_OV_MODEL_DIR])
         backend._ov_model_xml = backend._ov_model_dir / OV_MODEL_XML_NAME
-        output_spec = pytree.treespec_loads(state_dict[cls.STATE_OUTPUT_SPEC])
-        backend._output_object = pytree.tree_unflatten(state_dict[cls.STATE_OUTPUT_LEAVES], output_spec)
+        try:
+            output_spec = pytree.treespec_loads(state_dict[cls.STATE_OUTPUT_SPEC])
+            backend._output_object = pytree.tree_unflatten(state_dict[cls.STATE_OUTPUT_LEAVES], output_spec)
+        except TypeError as e:
+            raise IncompatibleCheckpointError(
+                f"{cls.STATE_OUTPUT_SPEC}: the saved forward() output does not match its class ({e})."
+                " Tune the model again."
+            ) from e
         backend._graph_spec = GraphSpec.from_dict(state_dict[cls.STATE_GRAPH_SPEC])
         backend._set_device(state_dict[cls.STATE_DEVICE])
         backend.state = BackendState.CHECKPOINT_LOADED
