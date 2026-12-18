@@ -489,8 +489,8 @@ class OpenVINOBackend(Backend):
         """Creates a backend from a state_dict.
 
         Raises:
-            IncompatibleCheckpointError: If the saved forward() output no longer fits its class, for example
-                after the class lost a field.
+            IncompatibleCheckpointError: If the saved forward() output cannot be restored: it no longer fits its
+                class, for example after the class lost a field, or its spec is malformed or of an unknown protocol.
             NotImplementedError: If the class of the saved forward() output is not registered in this process.
         """
         if state_dict.get(cls.STATE_TYPE) != cls.__name__:
@@ -505,10 +505,9 @@ class OpenVINOBackend(Backend):
         try:
             output_spec = pytree.treespec_loads(state_dict[cls.STATE_OUTPUT_SPEC])
             backend._output_object = pytree.tree_unflatten(state_dict[cls.STATE_OUTPUT_LEAVES], output_spec)
-        except TypeError as e:
+        except (TypeError, ValueError) as e:
             raise IncompatibleCheckpointError(
-                f"{cls.STATE_OUTPUT_SPEC}: the saved forward() output does not match its class ({e})."
-                " Tune the model again."
+                f"{cls.STATE_OUTPUT_SPEC}: the saved forward() output cannot be restored ({e}). Tune the model again."
             ) from e
         backend._graph_spec = GraphSpec.from_dict(state_dict[cls.STATE_GRAPH_SPEC])
         backend._set_device(state_dict[cls.STATE_DEVICE])

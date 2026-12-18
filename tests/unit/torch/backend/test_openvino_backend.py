@@ -1800,6 +1800,32 @@ def test_openvino_backend_rejects_a_saved_output_that_its_class_no_longer_matche
         OpenVINOBackend.from_dict(model, state_dict)
 
 
+def test_openvino_backend_rejects_a_saved_output_with_the_wrong_number_of_leaves(tmp_path, torch_device):
+    model = _HFOutputModel().to(torch_device).eval()
+    sample = ((torch.ones(1, _KWARG_DIM, device=torch_device),), {})
+    state_dict = backend_build(OpenVINOBackend(), model, [sample], tmp_path, torch_device).to_dict()
+    state_dict[OpenVINOBackend.STATE_OUTPUT_LEAVES] = state_dict[OpenVINOBackend.STATE_OUTPUT_LEAVES][:1]
+
+    with pytest.raises(
+        IncompatibleCheckpointError, match=r"(?s)^output_spec: .*`leaves` has length 1.*Tune the model again\.$"
+    ):
+        OpenVINOBackend.from_dict(model, state_dict)
+
+
+def test_openvino_backend_rejects_a_saved_output_spec_of_an_unknown_protocol(tmp_path, torch_device):
+    model = _HFOutputModel().to(torch_device).eval()
+    sample = ((torch.ones(1, _KWARG_DIM, device=torch_device),), {})
+    state_dict = backend_build(OpenVINOBackend(), model, [sample], tmp_path, torch_device).to_dict()
+    state_dict[OpenVINOBackend.STATE_OUTPUT_SPEC] = state_dict[OpenVINOBackend.STATE_OUTPUT_SPEC].replace(
+        "[1,", "[99,", 1
+    )
+
+    with pytest.raises(
+        IncompatibleCheckpointError, match=r"^output_spec: .*Unknown protocol 99.*Tune the model again\."
+    ):
+        OpenVINOBackend.from_dict(model, state_dict)
+
+
 def test_openvino_backend_load_of_an_output_class_unregistered_in_this_process_is_not_incompatible(
     tmp_path, torch_device
 ):
