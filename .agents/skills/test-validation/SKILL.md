@@ -13,7 +13,7 @@ description: >-
 # Validate a change
 
 Select tests by the behavior and boundary that changed, not only by changed file names.
-Use the environment and commands from `.cursor/rules/local-env.mdc`.
+Use the environment and commands from `.agents/rules/local-env.mdc`.
 
 ## Select tests
 

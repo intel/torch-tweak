@@ -32,7 +32,7 @@ This repo does not run a type checker in CI. Annotate a public signature
 the way the surrounding module does. An annotation describes the value.
 It does not change what the code does at run time.
 
-Tests follow `.cursor/rules/unit-tests.mdc`.
+Tests follow `.agents/rules/unit-tests.mdc`.
 
 Match the file you are editing. A pattern already used in that module wins.
 
