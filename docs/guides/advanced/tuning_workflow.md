@@ -407,9 +407,9 @@ Next, you can see the Highest Throughput Strategy builds backends one by one:
 2026-02-04 13:32:38,343 - INFO -     min speedup over eager: 1.01
 2026-02-04 13:32:38,343 - INFO -     backends:
 2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend()
-2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(use_dynamo=False)
+2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend()
 2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(performance_hint=THROUGHPUT)
-2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(use_dynamo=False,performance_hint=THROUGHPUT)
+2026-02-04 13:32:38,343 - INFO -       OpenVINOBackend(performance_hint=THROUGHPUT)
 2026-02-04 13:32:38,343 - INFO -       TorchAOBackend(quantization_config=Int8WeightOnlyConfig())
 2026-02-04 13:32:38,343 - INFO -       TorchInductorBackend(autocast_enabled=True,autocast_dtype=torch.float16)
 2026-02-04 13:32:38,343 - INFO -       TorchEagerBackend()
@@ -421,12 +421,12 @@ Next, you can see the Highest Throughput Strategy builds backends one by one:
 2026-02-04 13:32:58,044 - INFO -     ✅ backend profiled - throughput: 10051.17 samples/s, batch size: 4
 2026-02-04 13:32:58,044 - INFO -     🎯 new best throughput for OpenVINOBackend() is 10051.17 samples/s, batch size: 4
 2026-02-04 13:32:58,044 - INFO -     ⏱️ completed in 19.70s
-2026-02-04 13:32:58,044 - INFO - 🤖 backend: OpenVINOBackend(use_dynamo=False)
+2026-02-04 13:32:58,044 - INFO - 🤖 backend: OpenVINOBackend()
 2026-02-04 13:32:58,044 - INFO -     🔄 in progress...please wait
 2026-02-04 13:33:14,828 - INFO -     ✅ backend built
 2026-02-04 13:33:14,829 - INFO -     ✅ backend validated
 2026-02-04 13:33:14,843 - INFO -     ✅ backend profiled - throughput: 10624.58 samples/s, batch size: 4
-2026-02-04 13:33:14,843 - INFO -     🎯 new best throughput for OpenVINOBackend(use_dynamo=False) is 10624.58 samples/s, batch size: 4
+2026-02-04 13:33:14,843 - INFO -     🎯 new best throughput for OpenVINOBackend() is 10624.58 samples/s, batch size: 4
 2026-02-04 13:33:14,844 - INFO -     ⏱️ completed in 16.80s
 2026-02-04 13:33:14,845 - INFO - 🤖 backend: OpenVINOBackend(performance_hint=THROUGHPUT)
 2026-02-04 13:33:14,845 - INFO -     🔄 in progress...please wait
@@ -434,7 +434,7 @@ Next, you can see the Highest Throughput Strategy builds backends one by one:
 2026-02-04 13:33:36,038 - INFO -     ✅ backend validated
 2026-02-04 13:33:36,054 - INFO -     ✅ backend profiled - throughput: 7812.03 samples/s, batch size: 4
 2026-02-04 13:33:36,054 - INFO -     ⏱️ completed in 21.21s
-2026-02-04 13:33:36,056 - INFO - 🤖 backend: OpenVINOBackend(use_dynamo=False,performance_hint=THROUGHPUT)
+2026-02-04 13:33:36,056 - INFO - 🤖 backend: OpenVINOBackend(performance_hint=THROUGHPUT)
 2026-02-04 13:33:36,056 - INFO -     🔄 in progress...please wait
 2026-02-04 13:33:55,150 - INFO -     ✅ backend built
 2026-02-04 13:33:55,151 - INFO -     ✅ backend validated
