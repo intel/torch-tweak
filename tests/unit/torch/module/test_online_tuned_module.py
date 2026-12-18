@@ -295,6 +295,17 @@ class FastWeightCopyBackend(FastBackend):
         return "FastWeightCopyBackend"
 
 
+class FailsToActivateTwiceWeightCopyBackend(FastWeightCopyBackend):
+    """Fails its next two activations, as a backend that no longer fits next to another one."""
+
+    fails = 0
+
+    def _activate(self):
+        if self.fails:
+            self.fails -= 1
+            raise RuntimeError("activation failed")
+
+
 def test_default_strategy_selects_a_weight_copy_for_one_shape(monkeypatch):
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
@@ -357,6 +368,24 @@ def test_default_strategy_selects_a_weight_copy_again_after_reset(monkeypatch):
     online(rows(2))
 
     assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend"]
+
+
+def test_dropped_weight_copy_frees_its_place_in_the_limit(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [FailsToActivateTwiceWeightCopyBackend(), SleepBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling")
+    online(rows(1))
+    online(rows(2))
+    first, _ = online.backends.values()
+    first.fails = 2
+
+    online(rows(1))
+    online(rows(3))
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [False, True]
 
 
 def test_shape_past_the_weight_copy_limit_is_logged_without_the_copy_backends(monkeypatch, caplog):
