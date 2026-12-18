@@ -149,6 +149,11 @@ def _is_notebook(filepath: str) -> bool:
     return _suffix(filepath) == ".ipynb"
 
 
+def _is_skill_file(filepath: str) -> bool:
+    """True for Agent Skills files, whose YAML frontmatter must stay first."""
+    return Path(filepath).name == "SKILL.md"
+
+
 def _intel_hint(filepath: str, body: str) -> str:
     """*body* in the comment syntax a user would paste into *filepath*."""
     prefix = "" if _uses_html_comments(filepath) else "# "
@@ -396,18 +401,48 @@ def _normalize_python_headers(filepath: str, content: str, base_ref: str) -> str
 # ---------------------------------------------------------------------------
 
 
-def _html_new_file_header(content: str, has_intel_copyright: bool) -> str:
-    """Return *content* with a full Intel header prepended for brand-new files."""
-    if has_intel_copyright:
-        return content
+def _split_leading_frontmatter(content: str) -> tuple[str, str]:
+    """Split a leading YAML frontmatter block from the rest of the file.
+
+    Return ``("", content)`` when the file does not start with a ``---`` block
+    or the block is never closed.
+    """
     lines = content.splitlines(keepends=True)
-    header = [
+    if not lines or lines[0].strip() != "---":
+        return "", content
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            return "".join(lines[: index + 1]), "".join(lines[index + 1 :])
+    return "", content
+
+
+def _html_header() -> list[str]:
+    return [
         "<!--\n",
         f"{_INTEL_COPYRIGHT_BODY}\n",
         "SPDX-License-Identifier: Apache-2.0\n",
         "-->\n",
     ]
-    return "".join(header + lines)
+
+
+def _html_new_file_header(content: str) -> str:
+    """Return *content* with a full Intel header prepended for brand-new files."""
+    return "".join(_html_header()) + content
+
+
+def _html_new_skill_header(content: str) -> str:
+    """Add the Intel header below the YAML frontmatter of a skill file.
+
+    Skill discovery tools read the frontmatter only when it is the first block.
+    A license header above it hides the skill metadata, so place the header
+    just below the frontmatter instead.
+    """
+    frontmatter, rest = _split_leading_frontmatter(content)
+    if not frontmatter:
+        return _html_new_file_header(content)
+    if not frontmatter.endswith("\n"):
+        frontmatter += "\n"
+    return frontmatter + "".join(_html_header()) + "\n" + rest.lstrip("\n")
 
 
 def _html_locate_comment_block(lines: list[str]) -> tuple[int, int] | tuple[None, None]:
@@ -470,7 +505,11 @@ def _normalize_html_headers(filepath: str, content: str) -> str:
     has_intel_modification = bool(_INTEL_MODIFICATION_RE.search(content))
 
     if not has_upstream:
-        return _html_new_file_header(content, has_intel_copyright)
+        if has_intel_copyright:
+            return content
+        if _is_skill_file(filepath):
+            return _html_new_skill_header(content)
+        return _html_new_file_header(content)
 
     if has_intel_copyright and has_intel_modification:
         return content
