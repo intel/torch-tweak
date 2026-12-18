@@ -14,7 +14,6 @@ from flux.cmd_args import parse_args
 from flux.model import get_pipeline
 from torch_tweak.torch.backend import (
     OpenVINOBackend,
-    OpenVINOBackendConfig,
     TorchEagerBackend,
     TorchInductorBackend,
     XPUGraphBackend,
@@ -60,11 +59,7 @@ def tune_model(
             backends=[
                 TorchInductorBackend(),
                 XPUGraphBackend(),
-                OpenVINOBackend(
-                    OpenVINOBackendConfig(
-                        use_dynamo=False,
-                    )
-                ),
+                OpenVINOBackend(),
                 TorchEagerBackend(),
             ]
         )

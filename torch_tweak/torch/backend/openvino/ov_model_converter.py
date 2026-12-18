@@ -19,6 +19,7 @@ from openvino.frontend.pytorch import fx_decoder
 from openvino.frontend.pytorch import utils as pytorch_frontend_utils
 from openvino.tools.ovc import convert_model
 from torch._ops import OpOverload
+from torch.export.graph_signature import ConstantArgument
 
 from torch_tweak.torch.backend.openvino.decompositions import decompose_ops
 from torch_tweak.torch.module.graph_spec import GraphSpec
@@ -43,17 +44,15 @@ class OpenVINOModelConverter:
     def __init__(
         self,
         output_dir: Path,
-        use_dynamo: bool = True,
         decompositions: Mapping[OpOverload, Callable[..., Any]] | None = None,
         decomposed_marker: bytes = b"",
     ):
-        """Configure IR output directory and conversion mode (``torch.export`` vs trace).
+        """Configure IR output directory.
 
         ``decompositions`` replace operators in the ``torch.export`` program, see ``register_decomposition``.
         ``decomposed_marker`` names ``decompositions`` in the marker of an IR that they changed.
         """
         self.output_dir = output_dir
-        self.use_dynamo = use_dynamo
         self.decompositions = decompositions or {}
         self.decomposed_marker = decomposed_marker
 
@@ -72,16 +71,12 @@ class OpenVINOModelConverter:
         try:
             args, kwargs = _prepare_sample(sample, graph_spec.input_spec)
             flat_module = _FlatTensorInputs(module, args, kwargs, graph_spec.input_spec)
-            decomposed = False
             with _constants_do_not_share_temporary_copies(), _root_logger_kept():
-                if self.use_dynamo:
-                    ov_model, decomposed = _convert_dynamo(flat_module, self.decompositions)
-                    if decomposed:
-                        # An empty marker is never reused, so an interrupted serialize leaves no IR to reuse.
-                        marker.touch()
-                        secure_file(marker)
-                else:
-                    ov_model = _convert_trace(flat_module)
+                ov_model, decomposed = _convert_dynamo(flat_module, self.decompositions)
+                if decomposed:
+                    # An empty marker is never reused, so an interrupted serialize leaves no IR to reuse.
+                    marker.touch()
+                    secure_file(marker)
 
             _apply_graph_spec_io(ov_model, graph_spec)
             serialize(ov_model, xml_path.as_posix(), bin_path.as_posix())
@@ -113,6 +108,13 @@ def _convert_dynamo(
         args=flat_module.example_inputs,
         dynamic_shapes={"flat_inputs": tuple(axis_maps[name] for name in flat_module.input_names)},
     )
+    constants = [
+        spec.arg.value for spec in exported.graph_signature.output_specs if isinstance(spec.arg, ConstantArgument)
+    ]
+    if constants:
+        raise RuntimeError(
+            f"forward() returns values that are not tensors, the OpenVINO conversion needs tensors: {constants}"
+        )
     decomposed = decompose_ops(exported, decompositions)
     ov_model = convert_model(decomposed)
     # OVC leaves out an unused input and names every other port after its placeholder.
@@ -123,16 +125,6 @@ def _convert_dynamo(
             raise RuntimeError(f"OpenVINO input {port.get_names()} matches no single torch.export input")
         port.get_tensor().set_names({input_name_by_placeholder[placeholders.pop()]})
     return ov_model, decomposed is not exported
-
-
-def _convert_trace(flat_module: _FlatTensorInputs) -> ov.Model:
-    ov_model = convert_model(flat_module, example_input=flat_module.example_inputs, dynamo=False)
-    input_names = flat_module.input_names
-    if len(ov_model.inputs) != len(input_names):
-        raise RuntimeError(f"OpenVINO model has {len(ov_model.inputs)} inputs, GraphSpec has {len(input_names)}")
-    for port, name in zip(ov_model.inputs, input_names, strict=True):
-        port.get_tensor().set_names({name})
-    return ov_model
 
 
 class _FlatTensorInputs(nn.Module):
@@ -278,7 +270,7 @@ def _apply_graph_spec_io(ov_model: ov.Model, graph_spec: GraphSpec) -> None:
         tensor_spec = name_to_tensor_spec[port.get_any_name()]
         port.get_node().set_partial_shape(_partial_shape_from_tensor_spec(tensor_spec))
 
-    # Names go to outputs by position. Tracing turns a Python number the module returns into an extra output.
+    # Names go to outputs by position.
     if len(ov_model.outputs) != len(output_names):
         raise RuntimeError(f"OpenVINO model has {len(ov_model.outputs)} outputs, GraphSpec has {len(output_names)}")
     named: set[str] = set()

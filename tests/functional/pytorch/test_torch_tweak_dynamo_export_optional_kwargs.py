@@ -57,7 +57,7 @@ def _export_to_ir(module: nn.Module, sample: tuple, tmp_path: Path, subdir: str)
     graph_spec = GraphSpec(name="test_graph", input_spec=input_metadata, output_spec=output_metadata)
 
     out_dir = tmp_path / subdir
-    converter = OpenVINOModelConverter(output_dir=out_dir, use_dynamo=True)
+    converter = OpenVINOModelConverter(output_dir=out_dir)
     xml_path = converter.convert(module=module, sample=sample, graph_spec=graph_spec)
     return xml_path
 

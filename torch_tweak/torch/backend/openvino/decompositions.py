@@ -44,9 +44,8 @@ def register_decomposition(
     So is a positional argument whose value equals its default, when the same holds for every positional argument
     after it.
     It repeats the signature of ``op``, names and defaults included.
-    The registration applies to each ``OpenVINOBackend`` with ``use_dynamo=True`` created after it.
+    The registration applies to each ``OpenVINOBackend`` created after it.
     A strategy or an ``OnlineTunedModule`` created earlier holds backends without it.
-    The conversion without ``torch.export`` (``use_dynamo=False``) keeps ``op``.
 
     ``version`` and the ``fingerprint`` of ``decomposition`` name its result.
     They are part of the description of the backend, so a selection published with another version or another
