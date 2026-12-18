@@ -165,7 +165,7 @@ class CompiledCache(StrEnum):
     ALL = "all"
 
 
-@dataclass
+@dataclass(kw_only=True)
 class OpenVINOBackendConfig(BackendConfig):
     """Configuration for OpenVINO backend.
 

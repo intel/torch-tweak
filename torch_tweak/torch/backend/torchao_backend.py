@@ -147,7 +147,7 @@ warnings.filterwarnings(
 )
 
 
-@dataclass
+@dataclass(kw_only=True)
 class TorchAOBackendConfig(BackendConfig):
     """Configuration for TorchAOBackend.
 

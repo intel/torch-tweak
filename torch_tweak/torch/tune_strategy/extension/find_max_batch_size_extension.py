@@ -39,7 +39,7 @@ from torch_tweak.utils.permissions import secure_file
 DEFAULT_MAX_BATCH_SIZE = 2**20
 
 
-@dataclass
+@dataclass(kw_only=True)
 class FindMaxBatchSizeExtensionConfig:
     """Configuration for find max batch size extension."""
 
