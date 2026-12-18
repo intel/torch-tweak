@@ -913,6 +913,12 @@ class OnlineTunedModule:
             return self._strategy
         weight_copies = sum(backend.holds_weight_copy for backend in self._backends.values())
         if weight_copies >= self._max_active_weight_copies:
+            logger.info(
+                "%s meets a new shape without the backends that hold a weight copy, since"
+                " max_active_weight_copies=%d is reached. Raise it to let another shape select one.",
+                self._name,
+                self._max_active_weight_copies,
+            )
             return self._strategy_without_copies
         return self._strategy
 

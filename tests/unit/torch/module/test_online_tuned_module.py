@@ -332,6 +332,19 @@ def test_default_strategy_selects_a_plain_backend_for_a_pending_shape_past_the_l
     assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
 
 
+def test_shape_past_the_weight_copy_limit_is_logged_without_the_copy_backends(monkeypatch, caplog):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling")
+    caplog.set_level(logging.INFO)
+
+    online(rows(1))
+    online(rows(2))
+
+    assert "meets a new shape without the backends that hold a weight copy" in caplog.text
+
+
 def test_switching_weight_copies_of_a_passed_strategy_is_logged_once(caplog):
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([AlwaysWeightCopyBackend()]))
     online(rows(1))
