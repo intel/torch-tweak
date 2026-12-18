@@ -851,6 +851,8 @@ class OnlineTunedModule:
     def _restore_or_tune(
         self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict], output: Any
     ) -> Backend:
+        # TODO: record the dtypes of the parameters and buffers with the backend and reject it here when they
+        # differ, as `TunableModule.tune` does for the recorded calls.
         if self._private_dir is None:
             self._create_private_dir()
         graph_dir = self._private_dir / graph_spec.name

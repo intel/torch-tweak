@@ -231,6 +231,8 @@ class TunableModule(wrapt.CallableObjectProxy):
     @staticmethod
     def from_dict(module: torch.nn.Module, state_dict: dict, device: torch.device | None = None):
         """Create a tunable module from a state dictionary."""
+        # TODO: save the dtypes of the parameters and buffers in `to_dict` and raise here when the module has
+        # others, since the restored backends were built on the dtypes it had when it was tuned.
         if not TunableModule.is_state_dict_valid(state_dict):
             raise ValueError(f"Invalid dictionary format for {TunableModule.__class__.__name__}")
 
@@ -307,6 +309,7 @@ class TunableModule(wrapt.CallableObjectProxy):
         device = device or self._self_device or torch.device("cpu")
 
         recording = cast(RecordingModule, self._self_wrapper)
+        self._check_dtypes_match_the_recording(recording, dry_run)
         self._check_recording_collects_no_outputs(recording, dry_run)
         backends: OrderedDict[SampleMetadata, Backend] = OrderedDict()
         strategies = self._get_strategies_for_graph_specs(strategy, recording.graph_specs, device)
@@ -349,6 +352,21 @@ class TunableModule(wrapt.CallableObjectProxy):
                 self._self_wrapper = tuned
             finally:
                 recording.cleanup()
+
+    def _check_dtypes_match_the_recording(self, recording: RecordingModule, dry_run: bool) -> None:
+        """Warns, and raises unless in a dry run, when a parameter or buffer changed dtype since the recorded calls."""
+        if not (dtype_changes := recording.dtype_changes()):
+            return
+        message = (
+            f"TunableModule: '{self._self_name}' cannot be tuned. Its parameters or buffers do not have the dtype "
+            f"they had in the recorded calls, so a backend built on them would not match those calls: "
+            f"{dtype_changes[0]}. A diffusers pipeline that upcasts the VAE to float32 only for decoding does "
+            "this. Keep the module in one dtype across calls to tune it."
+        )
+        # `tweak` logs this error's traceback; log the reason on its own line as well.
+        logger.warning(message)
+        if not dry_run:
+            raise ValueError(message)
 
     def _check_recording_collects_no_outputs(self, recording: RecordingModule, dry_run: bool) -> None:
         """Raises, or warns in a dry run, when submodules added to the outputs transformers collects."""
