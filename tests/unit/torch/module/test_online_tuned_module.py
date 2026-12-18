@@ -346,6 +346,19 @@ def test_switching_shapes_keeps_the_weight_copy_of_the_default_strategy_active(m
     assert [backend.is_active for backend in online.backends.values()] == [True, True]
 
 
+def test_default_strategy_selects_a_weight_copy_again_after_reset(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling")
+    online(rows(1))
+    online.reset()
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend"]
+
+
 def test_shape_past_the_weight_copy_limit_is_logged_without_the_copy_backends(monkeypatch, caplog):
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
