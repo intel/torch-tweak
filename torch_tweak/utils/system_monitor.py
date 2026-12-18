@@ -6,6 +6,7 @@
 """System monitoring utilities for GPU and CPU usage."""
 
 import logging
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -19,18 +20,31 @@ logger = logging.getLogger(__name__)
 DEFAULT_LOGGER_FUNC = logger.info if SYSTEM_MONITOR_ENABLE else logger.debug
 
 
+def _sysman_reading(read: Callable[[int], float], device_index: int) -> float | None:
+    """Returns read(device_index), or None when Level Zero Sysman cannot answer."""
+    try:
+        return read(device_index)
+    # ImportError: no pyzes. ValueError: a ZE_AFFINITY_MASK that Sysman cannot map to devices.
+    except (ImportError, RuntimeError, ValueError) as e:
+        logger.debug("%s unavailable for device %s: %s", read.__name__, device_index, e)
+        return None
+
+
 @dataclass
 class GPUStats:
     """Data class containing GPU statistics.
-
-    Only metrics that PyTorch XPU can actually report are exposed. Utilization and
-    power draw would require a sysman backend (xpu-smi or Level Zero) which this
-    module does not use.
 
     Allocated and reserved memory come from the PyTorch caching allocator and cover
     the current process only. Total and free memory are device wide and include
     every process using the GPU; they are None on builds without
     torch.xpu.mem_get_info.
+
+    Temperature and clock rate come from Level Zero Sysman through torch.xpu.temperature
+    and torch.xpu.clock_rate. They are None without the pyzes package, which PyTorch XPU
+    installs only on Linux x86_64, and when the driver refuses the query. Temperature
+    often needs elevated privileges.
+
+    Utilization and power draw are left out - they block calling threads adding too much latency.
     """
 
     device_index: int
@@ -39,6 +53,8 @@ class GPUStats:
     memory_reserved_bytes: int
     memory_free_bytes: int | None
     memory_total_bytes: int | None
+    temperature_celsius: float | None
+    clock_rate_mhz: float | None
 
     @property
     def memory_allocated_mb(self) -> float:
@@ -132,7 +148,8 @@ class SystemMonitor:
     """Utility class for monitoring GPU and CPU usage.
 
     This class collects CPU statistics via psutil and Intel GPU memory statistics
-    from the PyTorch XPU caching allocator and torch.xpu.mem_get_info (when available).
+    from the PyTorch XPU caching allocator and torch.xpu.mem_get_info (when available),
+    plus GPU temperature and clock rate from Level Zero Sysman (when available).
     It provides properties for accessing current system metrics and logging helpers
     for structured output.
     """
@@ -191,6 +208,8 @@ class SystemMonitor:
                 memory_reserved_bytes=int(xpu.memory_reserved(device_index)),
                 memory_free_bytes=free_bytes,
                 memory_total_bytes=total_bytes,
+                temperature_celsius=_sysman_reading(xpu.temperature, device_index),
+                clock_rate_mhz=_sysman_reading(xpu.clock_rate, device_index),
             )
         except Exception as e:
             logger.error("Failed to get GPU stats for device %s: %s", device_index, e)
@@ -270,6 +289,10 @@ class SystemMonitor:
             f"  PyTorch allocator: {stats.memory_allocated_mb:.1f} MB allocated, "
             f"{stats.memory_reserved_mb:.1f} MB reserved"
         )
+
+        temperature = "unavailable" if stats.temperature_celsius is None else f"{stats.temperature_celsius:.1f} C"
+        clock_rate = "unavailable" if stats.clock_rate_mhz is None else f"{stats.clock_rate_mhz:.0f} MHz"
+        logger_func(f"  Temperature: {temperature}, clock rate: {clock_rate}")
 
     def log_cpu_stats(self, logger_func=None):
         """Log CPU statistics in a structured format.
