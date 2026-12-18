@@ -309,8 +309,9 @@ class OnlineTunedModule:
     Inside `with untuned():`, calls do not tune their shapes. See `untuned`.
 
     With `tune_on_call=False`, the first call with new shapes runs `module`, keeps a copy of its inputs, and returns.
-    Such a call does not tune, restore, fingerprint the weights, or deactivate a backend, except for the
-    out-of-memory retry of the module call.
+    Such a call does not tune or restore a published selection and does not fingerprint the weights for publishing.
+    It still runs the weight check; a changed weight or revision drops every tuned and pending shape.
+    Otherwise it does not deactivate a backend, except for the out-of-memory retry of the module call.
     `tune_pending` restores or tunes the kept shapes later, when the caller has no request to serve.
     It does so under the inference, grad, and autocast modes and on the stream of the first call of each shape.
 
@@ -342,17 +343,28 @@ class OnlineTunedModule:
     whose `flock` locks across hosts.
 
     The module stays where it is and keeps its `forward`. Its owner can keep calling and patching it.
-    Call `reset` after the owner changes the weights in any way: moves them, replaces them, or patches their
-    values in place. A backend serves the weights it was built on. OpenVINO keeps a snapshot
-    of their values, and other backends hold their addresses. Call it also after the owner changes an attribute
-    that `forward` reads.
-    `forward` must not replace a parameter or buffer either, since an active XPU graph of another shape keeps
-    reading the replaced one.
+    By default every call compares the address and the autograd version counter of every parameter of the last
+    build with the values it recorded, and drops the affected tuned shapes when one differs. This catches an in-place
+    write through the tensor API, including under `torch.no_grad` and through a view, and a parameter that moved
+    or was replaced and freed. It reads two values per parameter, about 0.2 ms for 2000 parameters. It cannot see
+    a write through `.data`, a write to an inference tensor inside `inference_mode`, a parameter that was added,
+    a change to a buffer that holds weights, an attribute that `forward` reads, or a replaced parameter that the
+    owner still references: call `mark_dirty` after those, or pass a `revision` callable that returns a counter
+    the caller bumps from code that cannot import this class. Every checked call reads it, and a different value
+    drops every shape, like `mark_dirty`. A backend serves the weights it was built on.
+    OpenVINO keeps a snapshot of their values, and other backends hold their addresses. A change the owner makes
+    drops every shape, since all of them were built on the old values. A change a backend makes while building
+    or activating keeps that shape and drops every other tuned shape, since only that backend built on the new values.
+    `track_weights=False` turns off the per-parameter check, which also stops detecting a changed parameter, and
+    leaves the backends on the weights they were built on; call `mark_dirty` when they must see a change. A
+    `revision` callable is still read. `forward` must not replace a parameter or buffer, since an active XPU graph of
+    another shape keeps reading the replaced one.
     Every parameter and buffer of `module` must already be on `device`, since the backends build on that device and
     leave the module there.
 
     When no backend of `strategy` runs a shape, or its backend fails to activate again, the call still returns
-    the module output. The error is logged, and later calls with that shape run `module` without a backend.
+    the module output. The error is logged, and later calls with that shape run `module` without a backend until
+    `reset` or `mark_dirty`.
     So do calls whose inputs cannot be copied, and calls with a non-tensor input that cannot be hashed.
     So do calls with a shape whose first call added to the `hidden_states` or `attentions` that transformers collects.
     Any other error from tuning reaches the caller, and the next call with that shape tunes again.
@@ -371,6 +383,8 @@ class OnlineTunedModule:
         max_active_weight_copies: int = 1,
         tune_on_call: bool = True,
         max_pending_shapes: int = 16,
+        track_weights: bool = True,
+        revision: Callable[[], int] | None = None,
     ):
         """Initializes module.
 
@@ -396,10 +410,25 @@ class OnlineTunedModule:
                 `tune_pending` restores or tunes that shape later, and until then its calls run `module`.
             max_pending_shapes: The most shapes that wait for `tune_pending`. Each keeps one copy of its inputs
                 on their device. Further new shapes run `module` and are not kept, which is logged once.
+            track_weights: Compares the address and version counter of every parameter on each call, and drops
+                every tuned shape after one changes. Defaults to True. False turns off the per-parameter check;
+                the backends keep serving the weights they were built on, so call `mark_dirty` when a change must
+                reach them. A module that changes its parameters on every call, such as test-time adaptation, can
+                turn it off. A `revision` callable is still read.
+            revision: Zero-argument callable returning an integer counter that the caller owns. A different value
+                drops every tuned shape, like `mark_dirty`. Use it when the code that changes the weights, buffers,
+                attributes, or `forward` cannot import this class: that code only bumps the counter. Checked on
+                calls that could use or tune a backend, and read even when `track_weights` is False. Keep it cheap,
+                thread-safe, and non-raising, and bump it after the change is complete. The first value is read on
+                the first checked call; `reset` reads it again.
 
         Raises:
-            ValueError: `TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES` is not a non-negative integer.
+            TypeError: `revision` is not callable.
+            ValueError: `max_active_shapes`, `max_active_weight_copies`, or `max_pending_shapes` is below 1, or
+                `TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES` is not a non-negative integer.
         """
+        if revision is not None and not callable(revision):
+            raise TypeError(f"revision must be a callable returning an int, got {type(revision).__name__}")
         if max_active_shapes < 1 or max_active_weight_copies < 1:
             raise ValueError(
                 "max_active_shapes and max_active_weight_copies must be at least 1,"
@@ -426,6 +455,12 @@ class OnlineTunedModule:
         # Least recently used first. A key is present only while its backend is active.
         self._active: OrderedDict[Hashable, Backend] = OrderedDict()
         self._failed: set[Hashable] = set()
+        self._track_weights = track_weights
+        self._revision = revision
+        self._last_revision: int | None = None
+        # Weak references, so a replaced parameter is not kept alive, and a freed one is detected.
+        self._weight_refs: list[weakref.ref[nn.Parameter]] | None = None
+        self._weight_baseline: tuple[tuple[int, int], ...] | None = None
         self._warned_unkeyed: set[tuple[type, str]] = set()
         self._warned_crowded: set[str] = set()
         self._weights_key: str | None = None
@@ -530,7 +565,8 @@ class OnlineTunedModule:
         or mark the shapes failed. Its `torch.OutOfMemoryError` reaches the caller without a second run.
         A new shape stays new: its first call after the block tunes it or restores its published selection,
         or with `tune_on_call=False` keeps it for `tune_pending`.
-        A call with shapes that have a selected backend runs that backend, as outside the block.
+        A call with shapes that have a selected backend checks the weights and the revision as outside the block.
+        On a change it drops every shape and runs `module` without tuning; otherwise it runs that backend.
         Blocks nest. A block covers every call to this instance until it ends, from any thread.
         """
         self._untuned_depth += 1
@@ -539,12 +575,26 @@ class OnlineTunedModule:
         finally:
             self._untuned_depth -= 1
 
+    def mark_dirty(self, reason: str) -> None:
+        """Drops every tuned and pending shape after a weight change that the automatic check cannot see.
+
+        Call it after a write through `.data`, a write to an inference tensor inside `inference_mode`, a parameter
+        that was added, a change to a buffer that is part of the weights, a change to an attribute that `forward`
+        reads, or a patched `forward`. The next call tunes or restores a selection again, or with
+        `tune_on_call=False` keeps the shape for `tune_pending`. When the code that makes the change cannot reach
+        this instance, pass `revision` to the constructor instead.
+        """
+        logger.info("The weights of %s changed (%s). Tuning again on the next call.", self._name, reason)
+        self._invalidate_weights()
+
     def reset(self) -> None:
         """Drops every tuned shape and every pending shape, and removes the private graph directory.
 
         The next call outside `untuned` restores a published selection for the current weights and settings or tunes
         again, or with `tune_on_call=False` keeps the shape for `tune_pending`.
         The next call that tunes or restores a shape creates a new private directory.
+        When `revision` is given, this reads it and records the current value. A raise from `revision` reaches the
+        caller: it must not raise, as the constructor says.
         An error from deactivating an active backend or from removing the directory is logged and not raised,
         so a caller can reset while it handles another exception. The tuned shapes are dropped either way.
         """
@@ -566,6 +616,106 @@ class OnlineTunedModule:
             self._remove_private_dir()
         except OSError:
             logger.warning("Removing the private directory failed for %s", self._name, exc_info=True)
+        # A reset can follow a replaced parameter. The next check follows the parameters the module holds then.
+        self._weight_refs = None
+        self._weight_baseline = None
+        if self._revision is not None:
+            # Read now, so a change after this reset is new even if the next call tunes first.
+            self._last_revision = self._revision()
+
+    def _weight_signature(self) -> tuple[tuple[int, int], ...] | None:
+        """The address and version counter of every tracked parameter, in `parameters()` order.
+
+        An empty tuple means a tracked parameter was replaced and freed, which differs from any baseline.
+        """
+        refs = self._weight_refs
+        if refs is None:
+            return None
+        signature = []
+        for ref in refs:
+            parameter = ref()
+            if parameter is None:
+                return ()
+            try:
+                address = parameter.data_ptr()
+            except RuntimeError:
+                # A sparse or nested parameter has no address. The weak reference still finds a replacement.
+                address = id(parameter)
+            try:
+                version = parameter._version
+            except RuntimeError:
+                # An inference tensor has no version counter, and cannot be written in place outside inference mode.
+                version = -1
+            signature.append((address, version))
+        return tuple(signature)
+
+    def _refresh_weights(self) -> None:
+        if not self._track_weights:
+            self._weight_refs = None
+            self._weight_baseline = None
+            return
+        self._weight_refs = [weakref.ref(parameter) for parameter in self._module.parameters()]
+        self._weight_baseline = self._weight_signature()
+
+    def _revision_changed(self) -> bool:
+        """Whether the caller's revision counter differs from the last value read."""
+        if self._revision is None:
+            return False
+        current = self._revision()
+        if self._last_revision is None:
+            self._last_revision = current
+            return False
+        if current == self._last_revision:
+            return False
+        self._last_revision = current
+        return True
+
+    def _weights_changed(self) -> bool:
+        if self._revision_changed():
+            return True
+        if not self._track_weights:
+            return False
+        if self._weight_refs is None:
+            self._refresh_weights()
+            return False
+        return self._weight_signature() != self._weight_baseline
+
+    def _invalidate_weights(self) -> None:
+        self.reset()
+        self._refresh_weights()
+
+    def _adopt_backend_weight_changes(self, keep: Hashable) -> bool:
+        """Keeps the backend of `keep` after a build or an activation changed the weights.
+
+        Another shape may have prepacked or moved them, or `forward` may have changed them while a backend built
+        on a sample. Every other shape was built on the old values. A backend that changes the weights while
+        activating must read the changed values. In that case a shape that already failed stays failed until
+        `reset`, and `_weights_key` and the private directory stay: they describe the weights the owner supplied,
+        and the files of `keep`. A change in the caller's revision counter instead calls `reset`, which retries
+        the failed shapes, removes the private directory, and drops every shape, including `keep`, since the
+        caller's state changed. False then means the revision change dropped `keep`, so the caller must not run it.
+        """
+        if self._revision_changed():
+            self._invalidate_weights()
+            return False
+        if not self._track_weights or self._weight_signature() == self._weight_baseline:
+            return True
+        self._deactivate_all_logging_errors(keep=keep)
+        for key in [key for key in self._backends if key != keep]:
+            del self._backends[key]
+        self._refresh_weights()
+        return True
+
+    def _warn_unkeyed(self, error: TypeError) -> None:
+        error_kind = (type(error), str(error))
+        if error_kind in self._warned_unkeyed:
+            return
+        logger.warning(
+            "Cannot key a call to %s by its inputs. Such calls run the module without a backend.",
+            self._name,
+            exc_info=True,
+        )
+        self._warned_unkeyed.add(error_kind)
 
     def _call(self, args: tuple, kwargs: dict) -> Any:
         try:
@@ -573,15 +723,15 @@ class OnlineTunedModule:
             key = _shapes_key(inputs)
             backend = self._backends.get(key)
         except TypeError as error:
-            error_kind = (type(error), str(error))
-            if error_kind not in self._warned_unkeyed:
-                logger.warning(
-                    "Cannot key a call to %s by its inputs. Such calls run the module without a backend.",
-                    self._name,
-                    exc_info=True,
-                )
-                self._warned_unkeyed.add(error_kind)
+            self._warn_unkeyed(error)
+            if not self._untuned_depth and self._weights_changed():
+                self._invalidate_weights()
             return self._run_module(args, kwargs)
+        # `untuned` promises no side effect for a shape without a backend. A shape with one runs it as outside.
+        if not self._untuned_depth or key in self._backends:
+            if self._weights_changed():
+                self._invalidate_weights()
+                backend = self._backends.get(key)
         if backend is not None:
             return self._infer(key, backend, args, kwargs)
         if self._untuned_depth:
@@ -597,21 +747,25 @@ class OnlineTunedModule:
         sample = self._copy_inputs_and_deactivate_all(key, args, kwargs)
         if sample is None:
             return self._run_module(args, kwargs)
-        output, adds_to_collected_outputs = call_and_check_collected_outputs(lambda: self._run_module(args, kwargs))
-        if adds_to_collected_outputs:
-            return self._reject_collected_outputs(key, output)
-        graph_spec = GraphSpec(
-            name=str(next(self._graph_names)),
-            input_spec=inputs,
-            output_spec=SampleMetadata.from_outputs(output, strict=True),
-        )
         try:
-            backend = self._restore_or_tune(key, graph_spec, sample, output)
-        except NoCorrectBackendError:
-            self._mark_failed(key, "Every backend")
-        else:
-            self._active[key] = self._backends[key] = backend
-        return output
+            output, adds_to_collected_outputs = call_and_check_collected_outputs(lambda: self._run_module(args, kwargs))
+            if adds_to_collected_outputs:
+                return self._reject_collected_outputs(key, output)
+            graph_spec = GraphSpec(
+                name=str(next(self._graph_names)),
+                input_spec=inputs,
+                output_spec=SampleMetadata.from_outputs(output, strict=True),
+            )
+            try:
+                backend = self._restore_or_tune(key, graph_spec, sample, output)
+            except NoCorrectBackendError:
+                self._mark_failed(key, "Every backend")
+            else:
+                self._active[key] = self._backends[key] = backend
+            return output
+        finally:
+            # The module call and the build may already have changed the weights, and the other shapes are stale.
+            self._adopt_backend_weight_changes(key)
 
     def _defer(self, key: Hashable, inputs: SampleMetadata, args: tuple, kwargs: dict) -> Any:
         """Runs `module` for a new shape and keeps a copy of its inputs for `tune_pending`."""
@@ -698,6 +852,10 @@ class OnlineTunedModule:
             self._active.move_to_end(key)
         elif not self._activate(key, backend):
             return self._run_module(args, kwargs)
+        else:
+            # Recording or compiling may run the module, and its forward may change the weights.
+            if not self._adopt_backend_weight_changes(key):
+                return self._run_module(args, kwargs)
         self._mark_published_used(key)
         return self._run_alone_on_oom("Inference", key, backend, backend.infer, args, kwargs)
 

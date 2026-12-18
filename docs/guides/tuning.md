@@ -250,8 +250,9 @@ with torch.no_grad():
 ```
 
 Inside the block, a call with shapes that are not tuned yet runs the model and nothing else.
-It does not copy the inputs and does not tune.
-A call with shapes that are already tuned runs their backend.
+It does not copy the inputs, does not tune, and does not drop the tuned shapes of a weight change.
+A call with shapes that are already tuned checks the weights as outside the block: on a change it drops every shape and runs the model without tuning, otherwise it runs their backend.
+A weight change is therefore found on the next call outside the block, or by the next tuned-shape call inside it.
 Blocks nest, and a block covers one `OnlineTunedModule`.
 
 The backends of up to `max_active_shapes` shapes (default 4) stay active, and the least recently used shape is deactivated first.
@@ -270,12 +271,36 @@ Each new non-tensor value tunes apart, so pass a value that changes on every cal
 The backends run under `torch.no_grad`, so use `OnlineTunedModule` for inference.
 The module stays on its device and keeps its `forward`.
 All its parameters and buffers must already be on the device.
-Call `reset()` after the owner changes the weights in any way: moves them, replaces them, or patches their values in place. A backend serves the weights it was built on.
-Call it also after the owner changes an attribute that `forward` reads, such as a scale or a mode.
+A backend serves the weights it was built on.
+Every call compares the address and the autograd version counter of every parameter of the last build with the values it recorded, and drops the affected tuned shapes after one changes.
+A change a backend makes while building or activating keeps that shape and drops every other tuned shape.
+It reads two values per parameter, about 0.2 ms for 2000 parameters.
+This finds an in-place write through the tensor API, such as `weight.add_(...)`, including under `torch.no_grad` and through a view, and a parameter that moved or was replaced and freed.
+Call `mark_dirty(reason)` or `reset()` for what the check cannot see: an in-place write through `.data`, a write to an inference tensor inside `inference_mode`, a parameter that was added, a change to a buffer that is part of the weights, an attribute that `forward` reads, such as a scale or a mode, or a replaced parameter that the owner still references.
+`track_weights=False` turns off the per-parameter check; the backends keep the weights they were built on, so call `mark_dirty` when a change must reach them.
+A module that changes its parameters on every call, such as test-time adaptation, can turn it off.
+A `revision` callable is still read.
+
+Pass `revision` when the code that changes the weights cannot reach the `OnlineTunedModule`.
+It is a zero-argument callable that returns an integer counter the caller owns:
+
+```python
+online = OnlineTunedModule(model, "model", revision=lambda: engine.revision)
+
+# Elsewhere, in code that does not import Torch Tweak:
+engine.revision += 1
+```
+
+A different value drops every tuned shape, like `mark_dirty()`.
+The counter is read on each checked call, and `reset()` records its current value.
+The first value is read on the first checked call.
+Bump the counter after the change is complete, and keep the callback cheap, thread-safe, and non-raising.
+Use one counter per model, so an update to another model does not drop these shapes.
 
 Each instance tunes in a private directory under `<cache dir>/<name>/`, which `reset()` and the end of the process remove.
 The selected backend is then published once to `<cache dir>/<name>/<model key>/<digest>/`.
-The model key covers every weight value, `repr(module)`, and the library and hardware versions.
+The model key covers every weight value the owner supplies, `repr(module)`, and the library and hardware versions.
+A value a backend changes while building or activating it is not in the key; the correctness check below covers a restore built on other values.
 It also covers, in every submodule, the training mode, the buffers that `state_dict()` leaves out, and the attributes that hold a number, a string, an enum, a dtype, a tensor, a NumPy array, or a list, tuple, or dict of those.
 It also covers the config of a diffusers or transformers model, such as `center_input_sample` or `output_attentions`, without the directory the weights came from.
 It takes them as they are after the first call with each new shape, so a scale that `forward` calibrates on that call counts too.
@@ -323,7 +348,9 @@ Neither limit counts the activations at the end, described below.
 `pending_shapes` tells whether there is anything to tune.
 `tune_pending()` must not run while another thread calls the module.
 
-A call with a new shape in this mode does not tune, restore a published selection, fingerprint the weights, or deactivate a backend, except for the out-of-memory retry of the module call.
+A call with a new shape in this mode does not tune or restore a published selection and does not fingerprint the weights for publishing.
+It still runs the weight check: a changed weight or revision drops every tuned and pending shape.
+Otherwise it does not deactivate a backend, except for the out-of-memory retry of the module call.
 `tune_pending()` does all of that, so a shape published by another process also waits for it.
 It works under the inference, grad, and autocast modes and on the stream of the first call of each shape, so the backend matches the calls that follow.
 Only the stream of the module's device is recorded. An input on another device is read on the current stream of that device.
