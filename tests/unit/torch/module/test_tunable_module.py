@@ -72,6 +72,35 @@ def test_module_registration():
     assert MODULE_REGISTRY.modules == {TEST_MODULE_NAME: module}
 
 
+def test_registry_clear_cleans_recording(module):
+    module(1)
+    samples_dir = module.module._samples_dir
+
+    MODULE_REGISTRY.clear()
+
+    assert not samples_dir.exists()
+
+
+def test_registry_unregister_cleans_recording(module):
+    module(1)
+    samples_dir = module.module._samples_dir
+
+    MODULE_REGISTRY.unregister(TEST_MODULE_NAME)
+
+    assert not samples_dir.exists()
+
+
+def test_registry_replaces_recording_without_leaking_samples():
+    previous = TunableModule(Identity(), TEST_MODULE_NAME)
+    previous(1)
+    samples_dir = previous.module._samples_dir
+
+    current = TunableModule(Identity(), TEST_MODULE_NAME)
+
+    assert MODULE_REGISTRY.get(TEST_MODULE_NAME) is current
+    assert not samples_dir.exists()
+
+
 def test_recording(module):
     global_config.strict_mode = True
     module(1)
