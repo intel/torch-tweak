@@ -1,7 +1,3 @@
-<!--
-Copyright (c) 2026 Intel Corporation
-SPDX-License-Identifier: Apache-2.0
--->
 ---
 name: test-validation
 description: >-
@@ -9,11 +5,15 @@ description: >-
   implementing or reviewing behavior changes, when deciding which unit,
   functional, nightly, or CI tests to run, and when reporting validation.
 ---
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Validate a change
 
 Select tests by the behavior and boundary that changed, not only by changed file names.
-Use the environment and commands from `.agents/rules/local-env.mdc`.
+Use the environment and commands from `.agents/rules/local-env.md`.
 
 ## Select tests
 

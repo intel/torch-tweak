@@ -5,6 +5,9 @@ SPDX-License-Identifier: Apache-2.0
 
 # Agent notes
 
+Shared instructions for every IDE live in this file and in `.agents/`.
+See `.agents/README.md` for the directory layout and the per-IDE entry points.
+
 A large change alters what the code does: a result, an error, saved data, file or device access, or how modules call each other.
 A bug fix is large.
 Judge the behavior, not the line count.
@@ -21,7 +24,8 @@ When the change is large, also follow `.agents/skills/upstream-compare/SKILL.md`
 Apply the fixes. Then read the diff again.
 Stop when a second pass finds nothing new.
 
-Editing tests also follows `.agents/rules/unit-tests.mdc`.
+Editing tests also follows `.agents/rules/unit-tests.md`.
+Builds, tests, and demos follow `.agents/rules/local-env.md`.
 
 ## Group review
 

@@ -1,9 +1,11 @@
----
-description: Local build, run, and test Torch Tweak with uv (stable or nightly XPU)
-alwaysApply: true
----
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Torch Tweak - local environment (uv)
+
+Local build, run, and test Torch Tweak with uv (stable or nightly XPU).
 
 ## Scope
 

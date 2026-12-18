@@ -1,7 +1,3 @@
-<!--
-Copyright (c) 2026 Intel Corporation
-SPDX-License-Identifier: Apache-2.0
--->
 ---
 name: python-review
 description: >-
@@ -13,11 +9,15 @@ description: >-
   restate the code or describe removed code. Finds observable contracts and
   the tests and callers that depend on them.
 ---
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Review Python in Torch Tweak
 
 Judge the diff. Idiom details live in [python-idioms](../python-idioms/SKILL.md).
-Test style lives in `.agents/rules/unit-tests.mdc`.
+Test style lives in `.agents/rules/unit-tests.md`.
 Do not repeat either one in the review.
 
 A large change alters what the code does: a result, an error, saved data, file or device access, or how modules call each other.

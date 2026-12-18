@@ -1,7 +1,3 @@
-<!--
-Copyright (c) 2026 Intel Corporation
-SPDX-License-Identifier: Apache-2.0
--->
 ---
 name: group-review
 description: >-
@@ -11,6 +7,10 @@ description: >-
   ("grupowe review"). The main agent follows this skill; reviewers follow
   python-review only.
 ---
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Group review
 
@@ -74,7 +74,7 @@ A reviewer does not see the conversation. The first prompt carries everything:
 
 - The repository path, the branch, and the pull request link.
 - What to review: `git diff origin/main`, including uncommitted changes.
-- The rules to read: `AGENTS.md`, `python-review`, `python-idioms`, `upstream-compare`, `.agents/rules/unit-tests.mdc`, `.agents/rules/local-env.mdc`.
+- The rules to read: `AGENTS.md`, `python-review`, `python-idioms`, `upstream-compare`, `.agents/rules/unit-tests.md`, `.agents/rules/local-env.md`.
 - What the change does, in a few sentences.
 - Every decision so far: fixed, rejected with the reason, out of scope.
   A reviewer raises a decided point again only with new evidence.

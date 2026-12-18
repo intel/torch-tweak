@@ -1,7 +1,3 @@
-<!--
-Copyright (c) 2026 Intel Corporation
-SPDX-License-Identifier: Apache-2.0
--->
 ---
 name: python-idioms
 description: >-
@@ -9,6 +5,10 @@ description: >-
   return shapes, protocols, generators, cleanup, and comments. Use when
   writing or editing Python under torch_tweak/, tests/, examples/, or tools/.
 ---
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Python idioms for Torch Tweak
 
@@ -32,7 +32,7 @@ This repo does not run a type checker in CI. Annotate a public signature
 the way the surrounding module does. An annotation describes the value.
 It does not change what the code does at run time.
 
-Tests follow `.agents/rules/unit-tests.mdc`.
+Tests follow `.agents/rules/unit-tests.md`.
 
 Match the file you are editing. A pattern already used in that module wins.
 

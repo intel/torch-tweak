@@ -1,10 +1,12 @@
----
-description: How to write unit and functional tests in Torch Tweak. Use when adding or editing tests under tests/, conftest.py, or when the user asks for a test.
-globs: "{tests/**/*.py,conftest.py}"
-alwaysApply: false
----
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Tests
+
+How to write unit and functional tests in Torch Tweak. Use when adding or
+editing tests under `tests/`, `conftest.py`, or when the user asks for a test.
 
 A test is one example: a known input and the output you expect.
 Tests are untested code. A bug in a test may let a product bug ship, and nothing is watching the test.

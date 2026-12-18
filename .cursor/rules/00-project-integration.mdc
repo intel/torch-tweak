@@ -1,16 +1,18 @@
 ---
-description: Integration with shared repository agent instructions
+description: Entry point to the shared, IDE-independent agent instructions
 alwaysApply: true
 ---
 
-The shared project instructions are maintained in AGENTS.md
-and .agents/.
-
-AGENTS.md is the primary source of project-wide instructions.
+The shared project instructions live in `AGENTS.md` and `.agents/`.
+They are IDE-independent. This file only points to them.
 
 For every task:
-- Follow AGENTS.md.
-- Consult relevant documentation in .agents/rules/.
-- Discover and use applicable skills from .agents/skills/.
 
-Never duplicate shared rules in this directory.
+- Follow `AGENTS.md`.
+- Read the rules in `.agents/rules/*.md` that apply to the task.
+- When editing tests under `tests/` or `conftest.py`, read
+  `.agents/rules/unit-tests.md`.
+- For builds, tests, and demos, read `.agents/rules/local-env.md`.
+- Discover and use applicable skills in `.agents/skills/`.
+
+Add shared rules to `.agents/`. Do not duplicate them in this directory.
