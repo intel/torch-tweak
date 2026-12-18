@@ -19,7 +19,7 @@ from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.utils.trace import annotate
 
 
-@dataclass
+@dataclass(kw_only=True)
 class TorchEagerBackendConfig(BackendConfig):
     """Configuration for torch eager backend.
 

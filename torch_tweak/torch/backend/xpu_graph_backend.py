@@ -31,7 +31,7 @@ BatchAxes = dict[int, int]
 EAGER_NOISE_FACTOR = 4
 
 
-@dataclass
+@dataclass(kw_only=True)
 class XPUGraphBackendConfig(BackendConfig):
     """Configuration for an XPU graph backend.
 

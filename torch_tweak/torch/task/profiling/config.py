@@ -23,7 +23,7 @@ from torch_tweak.torch.task.profiling.profiling_stop_strategy import (
 )
 
 
-@dataclass
+@dataclass(kw_only=True)
 class ProfilingConfig:
     """Configuration for profiling.
 

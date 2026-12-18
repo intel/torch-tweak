@@ -24,7 +24,7 @@ from torch_tweak.utils.trace import annotate
 logger = getLogger(__name__)
 
 
-@dataclass
+@dataclass(kw_only=True)
 class TorchInductorBackendConfig(BackendConfig):
     """Configuration for torch.compile with inductor backend.
 
