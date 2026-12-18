@@ -261,7 +261,7 @@ Backends that hold their own copy of the weights, such as OpenVINO, are also lim
 With the default strategy, once that many shapes have selected such a backend, a new shape chooses among the other backends, so this limit never deactivates one copy to activate another.
 Those shapes hold their places in the limit until `reset()`, also when they do not come back, so run a one-off call such as a warm-up inside `untuned()`.
 With a strategy you pass, a shape past the limit deactivates the copy of another shape to activate its own, which compiles it again, and the log says so the first time.
-Raise the limit when the device has room for more copies of the weights, and lower it when the log shows "or max_active_weight_copies". Each OpenVINO copy of the SDXL UNet takes about 5 GiB.
+Raise the limit when the device has room for more copies of the weights, and lower it when the log shows "or max_active_weight_copies".
 A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not decide which backend wins.
 A backend that fails to activate next to other active backends deactivates them and activates once more, unless one of them stays active.
 A backend that fails alone drops its shape.
