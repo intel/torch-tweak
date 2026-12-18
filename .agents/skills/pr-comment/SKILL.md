@@ -1,7 +1,3 @@
-<!--
-Copyright (c) 2026 Intel Corporation
-SPDX-License-Identifier: Apache-2.0
--->
 ---
 name: pr-comment
 description: >-
@@ -9,6 +5,10 @@ description: >-
   Use when the user asks to apply comments from a PR (e.g., "apply comments from PR 123")
   or asks for a reply to a review comment.
 ---
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Process and Apply PR Comments
 

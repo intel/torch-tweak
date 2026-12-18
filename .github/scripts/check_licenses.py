@@ -20,6 +20,9 @@ Rule 1 - Original Header Retention
     For every modified file: if the upstream baseline version contained an upstream
     copyright line, the PR version must keep that exact line unchanged. The same
     applies to the ``SPDX-License-Identifier: Apache-2.0`` line, if present.
+    A path absent from the baseline is Intel-authored: when it drops such a line
+    but a file added by the same PR carries it, the attribution moved with the
+    content rather than being lost.
 
 Rule 2 - Intel Copyright & Modification Notice
     Every modified file that carried an upstream copyright in the baseline must
@@ -147,6 +150,11 @@ def _is_python(filepath: str) -> bool:
 
 def _is_notebook(filepath: str) -> bool:
     return _suffix(filepath) == ".ipynb"
+
+
+def _is_skill_file(filepath: str) -> bool:
+    """True for Agent Skills files, whose YAML frontmatter must stay first."""
+    return Path(filepath).name == "SKILL.md"
 
 
 def _intel_hint(filepath: str, body: str) -> str:
@@ -396,18 +404,48 @@ def _normalize_python_headers(filepath: str, content: str, base_ref: str) -> str
 # ---------------------------------------------------------------------------
 
 
-def _html_new_file_header(content: str, has_intel_copyright: bool) -> str:
-    """Return *content* with a full Intel header prepended for brand-new files."""
-    if has_intel_copyright:
-        return content
+def _split_leading_frontmatter(content: str) -> tuple[str, str]:
+    """Split a leading YAML frontmatter block from the rest of the file.
+
+    Return ``("", content)`` when the file does not start with a ``---`` block
+    or the block is never closed.
+    """
     lines = content.splitlines(keepends=True)
-    header = [
+    if not lines or lines[0].strip() != "---":
+        return "", content
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            return "".join(lines[: index + 1]), "".join(lines[index + 1 :])
+    return "", content
+
+
+def _html_header() -> list[str]:
+    return [
         "<!--\n",
         f"{_INTEL_COPYRIGHT_BODY}\n",
         "SPDX-License-Identifier: Apache-2.0\n",
         "-->\n",
     ]
-    return "".join(header + lines)
+
+
+def _html_new_file_header(content: str) -> str:
+    """Return *content* with a full Intel header prepended for brand-new files."""
+    return "".join(_html_header()) + content
+
+
+def _html_new_skill_header(content: str) -> str:
+    """Add the Intel header below the YAML frontmatter of a skill file.
+
+    Skill discovery tools read the frontmatter only when it is the first block.
+    A license header above it hides the skill metadata, so place the header
+    just below the frontmatter instead.
+    """
+    frontmatter, rest = _split_leading_frontmatter(content)
+    if not frontmatter:
+        return _html_new_file_header(content)
+    if not frontmatter.endswith("\n"):
+        frontmatter += "\n"
+    return frontmatter + "".join(_html_header()) + "\n" + rest.lstrip("\n")
 
 
 def _html_locate_comment_block(lines: list[str]) -> tuple[int, int] | tuple[None, None]:
@@ -470,7 +508,11 @@ def _normalize_html_headers(filepath: str, content: str) -> str:
     has_intel_modification = bool(_INTEL_MODIFICATION_RE.search(content))
 
     if not has_upstream:
-        return _html_new_file_header(content, has_intel_copyright)
+        if has_intel_copyright:
+            return content
+        if _is_skill_file(filepath):
+            return _html_new_skill_header(content)
+        return _html_new_file_header(content)
 
     if has_intel_copyright and has_intel_modification:
         return content
@@ -615,6 +657,30 @@ def _original_content_before_pr(
     )
 
 
+def _upstream_relocated_to_added_file(
+    filepath: str,
+    original_filepath: str | None,
+    upstream_lines: list[str],
+    head: str,
+    added_text: str,
+) -> bool:
+    """True when a file new since the baseline moved its upstream lines into an added file.
+
+    A path absent from the upstream baseline is Intel-authored. When it no longer
+    carries upstream lines but a file added by this PR does, the attribution moved
+    with the content instead of being dropped.
+    """
+    if not upstream_lines:
+        return False
+    if _file_at_git_ref(UPSTREAM_BASELINE_SHA, original_filepath or filepath) is not None:
+        return False
+    head_lines = {line.strip() for line in head.splitlines()}
+    added_lines = {line.strip() for line in added_text.splitlines()}
+    return all(line.strip() not in head_lines for line in upstream_lines) and all(
+        line.strip() in added_lines for line in upstream_lines
+    )
+
+
 def _check_retention(expected_lines: list[str], head: str, *, label: str) -> list[str]:
     """Rule 1: every *label* line from the original must survive verbatim in *head*."""
     head_lines_stripped = {ln.strip() for ln in head.splitlines()}
@@ -687,6 +753,7 @@ def _check_modified(
     filepath: str,
     base_ref: str,
     original_filepath: str | None = None,
+    added_text: str = "",
 ) -> list[str]:
     """Check original upstream header retention and Intel attribution."""
     if _is_notebook(filepath):
@@ -708,6 +775,8 @@ def _check_modified(
         return []
 
     upstream_in_original = _upstream_copyright_lines(original)
+    if _upstream_relocated_to_added_file(filepath, original_filepath, upstream_in_original, head, added_text):
+        upstream_in_original = []
     errors: list[str] = _check_retention(_apache_license_lines(original), head, label="SPDX-License-Identifier")
 
     # No upstream copyright in original - not an upstream file, nothing to enforce.
@@ -763,14 +832,17 @@ def _collect_violations(
     base_ref: str,
 ) -> dict[str, list[str]]:
     """Return a mapping of filepath → error list for every file that fails checks."""
+    added_text = "\n".join(
+        text for item in changed if item.status in ("A", "R", "C") and (text := _read_worktree_text(item.path))
+    )
     violations: dict[str, list[str]] = {}
     for item in changed:
         if item.status == "M":
-            errs = _check_modified(item.path, base_ref)
+            errs = _check_modified(item.path, base_ref, added_text=added_text)
         elif item.status == "A":
             errs = _check_added(item.path, base_ref)
         elif item.status in ("R", "C"):
-            errs = _check_modified(item.path, base_ref, original_filepath=item.source)
+            errs = _check_modified(item.path, base_ref, original_filepath=item.source, added_text=added_text)
         else:
             continue
         if errs:
