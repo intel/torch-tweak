@@ -53,6 +53,10 @@ function system_info {
 	check_L0_version
 	print_end_header
 
+	print_header "debug_symbols"
+	dpkg -l 2>/dev/null | grep -E -- '-dbg(sym)?(:[a-z0-9]+)? ' || echo "no debug symbol packages installed"
+	print_end_header
+
 	print_header "clinfo_OpenCL"
 	# The driver version of OpenCL Graphics is the compute-runtime version
 	clinfo || echo "clinfo and/or OpenCL not installed"

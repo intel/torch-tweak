@@ -34,17 +34,31 @@ RUN apt-get update -y \
         libze1 \
         libze-dev \
         libze-intel-gpu1 \
+        lshw \
+        pciutils \
         va-driver-all \
-        vainfo \
-    # Debug symbols for the gdb stacks of .github/scripts/run_with_watchdog.sh.
-    # libigc2-dbgsym and libigdfcl2-dbgsym are left out: they add 2.5 GB.
-    && apt-get install -y --no-install-recommends \
+        vainfo
+
+# Debug symbols for the gdb stacks of run_with_watchdog.sh.
+# libigc2-dbgsym and libigdfcl2-dbgsym are left out: they would add 2.5 GB.
+# Each -dbgsym package pins the exact version of its library, and the PPA can publish it later,
+# so only the installable ones are installed; get_system_info.sh lists them in the test jobs.
+RUN for pkg in \
         intel-opencl-icd-dbgsym \
         libc6-dbg \
         libigdgmm12-dbgsym \
         libze1-dbgsym \
-        libze-intel-gpu1-dbgsym \
-    && apt-get clean all \
+        libze-intel-gpu1-dbgsym; \
+    do \
+        if apt-get install --simulate -y --no-install-recommends "$pkg" > /dev/null 2>&1; then \
+            pkgs="${pkgs:-} $pkg"; \
+        else \
+            echo "Skipping $pkg: not installable now."; \
+        fi; \
+    done \
+    && if [ -n "${pkgs:-}" ]; then apt-get install -y --no-install-recommends $pkgs; fi
+
+RUN apt-get clean all \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --user-group runner
