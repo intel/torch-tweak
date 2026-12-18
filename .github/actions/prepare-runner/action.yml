@@ -1,0 +1,65 @@
+# Copyright (c) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+name: Prepare BMG runner
+description: >-
+  Removes files left by earlier jobs, sets up the caches shared by the jobs,
+  and pulls $BMG_IMAGE for run_in_docker.sh.
+
+inputs:
+  remove:
+    description: Space-separated paths under the workspace to remove before the job.
+    default: torch-tweak
+
+runs:
+  using: composite
+  steps:
+    # As root: earlier jobs ran as root, and installed packages contain read-only directories.
+    # Drop the chown once no job on the runner runs as root.
+    - name: Remove files left by earlier jobs
+      shell: bash
+      env:
+        REMOVE: ${{ inputs.remove }}
+      run: |
+        # shellcheck disable=SC2086 # REMOVE is a list of paths.
+        docker run --rm \
+          --volume "$GITHUB_WORKSPACE:/runner/workspace" \
+          --volume "$RUNNER_TOOL_CACHE:/runner/tool" \
+          --volume "$RUNNER_TEMP:/runner/temp" \
+          --workdir /runner/workspace \
+          ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd \
+          sh -euc '
+            owner=$1
+            shift
+            rm -rf -- "$@"
+            find /runner/tool /runner/temp -path /runner/tool/torch-tweak -prune \
+              -o ! -user "${owner%:*}" -exec chown -h "$owner" {} +
+          ' sh "$(id -u):$(id -g)" $REMOVE
+
+    - name: Set up the caches
+      shell: bash
+      run: |
+        cache="$RUNNER_TOOL_CACHE/torch-tweak"
+        mkdir -p "$cache/huggingface" "$cache/pip" "$cache/uv-python" \
+          "$RUNNER_WORKSPACE/.torch-tweak-cache/uv"
+        {
+          # uv can only hardlink into .venv from the same Docker mount.
+          echo "UV_CACHE_DIR=$RUNNER_WORKSPACE/.torch-tweak-cache/uv"
+          # Otherwise setup-uv points uv at the host HOME, which the containers do not mount.
+          echo "UV_PYTHON_INSTALL_DIR=$cache/uv-python"
+          echo "HF_HUB_CACHE=$cache/huggingface"
+          echo "PIP_CACHE_DIR=$cache/pip"
+        } >> "$GITHUB_ENV"
+
+    - name: Pull the job image
+      shell: bash
+      env:
+        TOKEN: ${{ github.token }}
+      run: |
+        export DOCKER_CONFIG="$RUNNER_TEMP/docker-auth"
+        mkdir -p "$DOCKER_CONFIG"
+        trap 'docker logout ghcr.io' EXIT
+        printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        docker pull "$BMG_IMAGE"
+        # Each rebuild of the image leaves the previous :latest untagged.
+        docker image prune --force
