@@ -17,8 +17,7 @@ from torch_tweak.torch.tune_strategy import OneBackendStrategy
 
 @pytest.mark.functional
 @requires_leo
-@pytest.mark.parametrize("use_dynamo", [False, True], ids=["ovc", "dynamo"])
-def test_openvino(use_dynamo: bool):
+def test_openvino():
     torch.manual_seed(0)
     model = timm.create_model("resnet18").xpu().eval()
     samples = torch.randn((3, 224, 224), device="xpu")
@@ -28,7 +27,7 @@ def test_openvino(use_dynamo: bool):
         eager_1 = model(batch_1)
         eager_10 = model(batch_10)
 
-    backend = OpenVINOBackend(config=OpenVINOBackendConfig(use_dynamo=use_dynamo))
+    backend = OpenVINOBackend(config=OpenVINOBackendConfig())
     module = TunableModule(model, "test-resnet18", strategy=OneBackendStrategy(backend))
     tt.tune(module, samples, batch_sizes=[1, 10])
 
