@@ -911,6 +911,11 @@ class OnlineTunedModule:
         """
         if self._strategy_without_copies is None:
             return self._strategy
+        # TODO: reclaim the weight-copy slot of a shape that no recent call uses. Track the last N calls of each shape
+        # (default 10) and a time window (default 5 minutes), and mark a weight-copy holder outside both as unused
+        # instead of keeping its slot forever. The next new shape, or the next shape that had to run without a weight
+        # copy because the limit was reached, evicts a marked holder before it tunes. A marked holder called again
+        # first revives and keeps its slot, which cancels the pending eviction.
         weight_copies = sum(backend.holds_weight_copy for backend in self._backends.values())
         if weight_copies >= self._max_active_weight_copies:
             logger.info(
