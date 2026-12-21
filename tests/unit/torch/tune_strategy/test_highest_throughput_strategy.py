@@ -372,9 +372,10 @@ def test_backend_within_its_own_output_tolerance_is_kept(torch_device, tmp_path,
     assert selected.name == "TolerantOffsetBackend with sleep time 0.0"
 
 
-def test_backend_that_differs_is_kept_when_the_correctness_check_is_disabled(torch_device, tmp_path):
+def test_backend_that_differs_is_kept_when_the_correctness_check_is_disabled(torch_device, tmp_path, monkeypatch):
     strategy = HighestThroughputStrategy(backends=[OffsetBackend(1.0), SleepBackend(sleep_time=1e-2)])
     strategy.enable_correctness_check(False)
+    stub_throughputs(monkeypatch, {OffsetBackend: 100.0, SleepBackend: 1.0})
 
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
@@ -409,9 +410,10 @@ def test_backend_that_is_wrong_on_the_second_sample_is_rejected(torch_device, tm
     assert selected.name == "SleepBackend with sleep time 0.01"
 
 
-def test_module_with_changing_outputs_skips_the_comparison_with_it(torch_device, tmp_path, caplog):
+def test_module_with_changing_outputs_skips_the_comparison_with_it(torch_device, tmp_path, caplog, monkeypatch):
     strategy = HighestThroughputStrategy(backends=[OffsetBackend(1.0), SleepBackend(sleep_time=1e-2)])
     strategy.enable_find_max_batch_size(False)
+    stub_throughputs(monkeypatch, {OffsetBackend: 100.0, SleepBackend: 1.0})
     sample = torch.tensor([[1.0, 3.0]], device=torch_device)
     graph_spec = GraphSpec(
         name="counting",
