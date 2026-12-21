@@ -1,7 +1,3 @@
-<!--
-Copyright (c) 2026 Intel Corporation
-SPDX-License-Identifier: Apache-2.0
--->
 ---
 name: python-review
 description: >-
@@ -13,11 +9,15 @@ description: >-
   restate the code or describe removed code. Finds observable contracts and
   the tests and callers that depend on them.
 ---
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Review Python in Torch Tweak
 
 Judge the diff. Idiom details live in [python-idioms](../python-idioms/SKILL.md).
-Test style lives in `.cursor/rules/unit-tests.mdc`.
+Test style lives in `.agents/rules/unit-tests.md`.
 Do not repeat either one in the review.
 
 A large change alters what the code does: a result, an error, saved data, file or device access, or how modules call each other.
@@ -25,7 +25,7 @@ A bug fix is large.
 Judge the behavior, not the line count.
 When unsure, ask what could break outside the lines you edited.
 A rename, formatting, a comment, a docstring, a test-only change, or a refactor that keeps behavior is not large.
-For a large change, also follow `.cursor/skills/upstream-compare/SKILL.md`.
+For a large change, also follow `.agents/skills/upstream-compare/SKILL.md`.
 
 ## Self-review
 
@@ -33,9 +33,9 @@ Run this before you treat your own change as done.
 
 1. Read the complete diff for the change. After an amendment, do not inspect only the latest delta.
 2. Follow [Behavior contracts](#behavior-contracts). Account for every removed or replaced behavior.
-3. Take each change through the five questions below. When the change is large, also follow `.cursor/skills/upstream-compare/SKILL.md`.
+3. Take each change through the five questions below. When the change is large, also follow `.agents/skills/upstream-compare/SKILL.md`.
 4. Edit the code. A review note left in a comment is not a fix.
-5. Follow `.cursor/skills/test-validation/SKILL.md`.
+5. Follow `.agents/skills/test-validation/SKILL.md`.
 6. When the change alters behavior, read the CI diff-cover report and cover the lines it names.
 7. Read the diff, affected documentation, and pull request description again.
 8. Stop when the new pass finds nothing the previous pass missed.
@@ -48,8 +48,8 @@ that helper's return released.
 
 ## Review for someone else
 
-Same five questions. When the change is large, also follow `.cursor/skills/upstream-compare/SKILL.md`.
-Follow [Behavior contracts](#behavior-contracts) and `.cursor/skills/test-validation/SKILL.md`.
+Same five questions. When the change is large, also follow `.agents/skills/upstream-compare/SKILL.md`.
+Follow [Behavior contracts](#behavior-contracts) and `.agents/skills/test-validation/SKILL.md`.
 Report. Edit only if the user asked you to change the code.
 
 Start with the bug that would reach users.

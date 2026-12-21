@@ -1,7 +1,3 @@
-<!--
-Copyright (c) 2026 Intel Corporation
-SPDX-License-Identifier: Apache-2.0
--->
 ---
 name: upstream-compare
 description: >-
@@ -11,6 +7,10 @@ description: >-
   rename, formatting, a comment, a docstring, a test-only change, or a
   refactor that keeps behavior.
 ---
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Compare with AITune
 

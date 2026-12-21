@@ -1,7 +1,3 @@
-<!--
-Copyright (c) 2026 Intel Corporation
-SPDX-License-Identifier: Apache-2.0
--->
 ---
 name: pr-description
 description: >-
@@ -10,6 +6,10 @@ description: >-
   still follow it a year later. Use when opening a pull request, drafting or
   revising a PR title or description, or summarizing a branch for review.
 ---
+<!--
+Copyright (c) 2026 Intel Corporation
+SPDX-License-Identifier: Apache-2.0
+-->
 
 # Write a pull request description
 
