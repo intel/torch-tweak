@@ -341,16 +341,31 @@ def test_backend_whose_output_differs_from_the_module_is_rejected(torch_device, 
     assert selected.name == "SleepBackend with sleep time 0.01"
 
 
-def test_backend_within_the_dtype_tolerance_of_the_module_is_kept(torch_device, tmp_path):
+def stub_throughputs(monkeypatch, throughputs: dict[type[Backend], float]) -> None:
+    """Makes the strategy measure each backend class at a fixed throughput, without timing it."""
+
+    def calculate(backend, *args):
+        throughput = throughputs[type(backend)]
+        return 1, throughput, {1: throughput}
+
+    monkeypatch.setattr(
+        "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
+        calculate,
+    )
+
+
+def test_backend_within_the_dtype_tolerance_of_the_module_is_kept(torch_device, tmp_path, monkeypatch):
     strategy = HighestThroughputStrategy(backends=[OffsetBackend(1e-4), SleepBackend(sleep_time=1e-2)])
+    stub_throughputs(monkeypatch, {OffsetBackend: 100.0, SleepBackend: 1.0})
 
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
     assert selected.name == "OffsetBackend with sleep time 0.0"
 
 
-def test_backend_within_its_own_output_tolerance_is_kept(torch_device, tmp_path):
+def test_backend_within_its_own_output_tolerance_is_kept(torch_device, tmp_path, monkeypatch):
     strategy = HighestThroughputStrategy(backends=[TolerantOffsetBackend(1.0), SleepBackend(sleep_time=1e-2)])
+    stub_throughputs(monkeypatch, {TolerantOffsetBackend: 100.0, SleepBackend: 1.0})
 
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
