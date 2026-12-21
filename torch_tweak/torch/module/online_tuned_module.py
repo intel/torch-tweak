@@ -357,21 +357,11 @@ class OnlineTunedModule:
 
     The module stays where it is and keeps its `forward`. Its owner can keep calling and patching it.
     By default every call compares the address and the autograd version counter of every parameter of the last
-    build with the values it recorded, and drops the affected tuned shapes when one differs. This catches an in-place
-    write through the tensor API, including under `torch.no_grad` and through a view, and a parameter that moved
-    or was replaced and freed. It reads two values per parameter, about 0.2 ms for 2000 parameters. It cannot see
-    a write through `.data`, a write to an inference tensor inside `inference_mode`, a parameter that was added,
-    a change to a buffer that holds weights, an attribute that `forward` reads, or a replaced parameter that the
-    owner still references: call `mark_dirty` after those, or pass a `revision` callable that returns a counter
-    the caller bumps from code that cannot import this class. Every checked call reads it, and a different value
-    drops every shape, like `mark_dirty`. A backend serves the weights it was built on.
-    OpenVINO keeps a snapshot of their values, and other backends hold their addresses. A change the owner makes
-    drops every shape, since all of them were built on the old values. A change a backend makes while building
-    or activating keeps that shape and drops every other tuned shape, since only that backend built on the new values.
-    `track_weights=False` turns off the per-parameter check, which also stops detecting a changed parameter, and
-    leaves the backends on the weights they were built on; call `mark_dirty` when they must see a change. A
-    `revision` callable is still read. `forward` must not replace a parameter or buffer, since an active XPU graph of
-    another shape keeps reading the replaced one.
+    build, and drops every tuned shape when one differs; `mark_dirty` and `revision` cover the changes this does
+    not see. A backend serves the weights it was built on: a change the owner makes drops every shape, while a
+    change a backend makes while building or activating keeps that shape and drops every other tuned shape, since
+    only that backend built on the new values. `forward` must not replace a parameter or buffer, since an active
+    XPU graph of another shape keeps reading the replaced one.
     Every parameter and buffer of `module` must already be on `device`, since the backends build on that device and
     leave the module there.
 
@@ -542,6 +532,8 @@ class OnlineTunedModule:
         One shape takes as long as a first call with `tune_on_call=True`, and nothing interrupts it, so call this
         when no request is waiting. It must not run while another thread calls this instance.
         Each shape deactivates every backend first, as a new shape does with `tune_on_call=True`.
+        A backend that changes the weights while it tunes or activates keeps that shape and drops the other tuned
+        shapes, as it does on a call.
         At the end, also after an error, the backends that were active before and those it tuned activate again
         as far as `max_active_shapes` and `max_active_weight_copies` allow. The limits keep the shapes it tuned
         before those that were active, and the most recent first within each group.
@@ -591,11 +583,13 @@ class OnlineTunedModule:
                     self._contexts[key] = shape.context
                     self._remember_weight_copy_holder(key, backend)
                     tuned.append(key)
+                    if not self._adopt_backend_weight_changes(key):
+                        return 0
             except Exception:
                 self._activate_most_recent(served + tuned)
                 raise
             self._activate_most_recent(served + tuned)
-        return len(tuned)
+        return sum(key in self._backends for key in tuned)
 
     @contextmanager
     def untuned(self) -> Generator[None]:
@@ -931,6 +925,12 @@ class OnlineTunedModule:
                 break
             self._active[key] = self._backends[key]
             self._mark_published_used(key)
+            weights_changed = self._track_weights and self._weight_signature() != self._weight_baseline
+            if not self._adopt_backend_weight_changes(key):
+                return
+            # The backends that did not activate yet were built on the weights this activation changed.
+            if weights_changed:
+                break
         for key in reversed(kept):
             if key in self._active:
                 self._active.move_to_end(key)

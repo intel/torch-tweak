@@ -4898,6 +4898,38 @@ def test_activating_a_backend_that_changes_a_weight_drops_the_other_shapes():
     assert strategy.tune_calls == 2
 
 
+def test_tune_pending_a_build_that_changes_a_weight_tunes_once():
+    strategy = sleep_strategy([AddsOneOnBuildBackend()])
+    online = deferred(strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+    assert online.tune_pending() == 1
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[6.0, 10.0]]))
+    assert online.pending_shapes == 0
+    assert online.tune_pending() == 0
+    assert strategy.tune_calls == 1
+
+
+def test_tune_pending_a_weight_change_on_activation_keeps_only_that_shape():
+    strategy = sleep_strategy([SnapshotsAgainOnActivationBackend()])
+    online = deferred(strategy=strategy)
+    online(rows(1))
+    online.tune_pending()
+    online(rows(2))
+
+    assert online.tune_pending() == 0
+
+    actual = online(rows(1))
+
+    torch.testing.assert_close(actual, torch.tensor([[4.0, 4.0]]))
+    assert online.pending_shapes == 0
+    assert len(online.backends) == 1
+    assert online.tune_pending() == 0
+    assert strategy.tune_calls == 2
+
+
 class ScalarMultiplier(torch.nn.Module):
     """Multiplies any input by a scalar parameter."""
 
@@ -5231,6 +5263,21 @@ def test_a_revision_change_during_a_retune_leaves_no_backend():
 
     torch.testing.assert_close(actual, torch.tensor([[2.0, 6.0]]))
     assert (strategy.tune_calls, online.backends) == (2, {})
+
+
+def test_a_revision_change_during_tune_pending_leaves_no_backend():
+    revision = [0]
+    bumps = iter([1])
+
+    def bump_revision():
+        revision[0] += next(bumps)
+
+    strategy = sleep_strategy([BumpsRevisionOnBuildBackend(bump_revision)])
+    online = deferred(strategy=strategy, revision=lambda: revision[0])
+    online(rows(1))
+
+    assert online.tune_pending() == 0
+    assert (strategy.tune_calls, online.backends, online.pending_shapes) == (1, {}, 0)
 
 
 class BumpsRevisionOnActivationBackend(SnapshotBackend):
