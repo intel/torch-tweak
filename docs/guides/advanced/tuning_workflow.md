@@ -354,7 +354,10 @@ reason once per process.
 Set `holds_weight_copy` to `True` when the active backend holds its own copy of the module weights on the device.
 `OnlineTunedModule` then keeps at most `max_active_weight_copies` such backends active.
 With its default strategy, it also stops new shapes from selecting such a backend once `max_active_weight_copies`
-shapes have selected one, so a later shape tunes among the other backends. The default is `False`.
+shapes have selected one, so a later shape tunes among the other backends. A shape keeps its place while recent calls
+use it; after `weight_copy_idle_calls` calls (default 10) and `weight_copy_idle_seconds` seconds (default 5 minutes)
+without a call, a new shape can reclaim it. With `tune_on_call=True`, a shape that missed the weight copy can also
+reclaim it on a later call. The default is `False`.
 
 For serialization with `tt.load` and `tt.save`, the `to_dict` and `from_dict` methods are used. Anything placed in the dictionary will be saved and restored as a checkpoint. Path objects will be copied to the checkpoints folder and can be used by a backend in the `_deploy` method.
 

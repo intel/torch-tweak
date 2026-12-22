@@ -295,6 +295,16 @@ class FastWeightCopyBackend(FastBackend):
         return "FastWeightCopyBackend"
 
 
+class FailsToDeactivateWeightCopyBackend(FastWeightCopyBackend):
+    """Fails to deactivate after `deactivation_fails` is set, leaving its resources active."""
+
+    deactivation_fails = False
+
+    def _deactivate(self):
+        if self.deactivation_fails:
+            raise RuntimeError("deactivation failed")
+
+
 class FailsToActivateTwiceWeightCopyBackend(FastWeightCopyBackend):
     """Fails its next two activations, as a backend that no longer fits next to another one."""
 
@@ -437,6 +447,130 @@ def test_published_weight_copy_is_not_restored_past_the_limit(monkeypatch):
     online(rows(2))
 
     assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def weight_copy_online(monkeypatch, **limits) -> OnlineTunedModule:
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    return OnlineTunedModule(doubling(), "doubling", **limits)
+
+
+def moving_clock(monkeypatch) -> SimpleNamespace:
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(online_tuned_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    return clock
+
+
+def test_new_shape_reclaims_the_weight_copy_of_a_shape_outside_both_windows(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=100.0)
+    online(rows(1))
+    online(rows(2))
+    clock.now = 100.0
+
+    online(rows(3))
+
+    assert [backend.key() for backend in online.backends.values()] == ["SleepBackend", "FastWeightCopyBackend"]
+
+
+def test_weight_copy_holder_stays_within_its_time_window(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=1, weight_copy_idle_seconds=100.0)
+    online(rows(1))
+    online(rows(2))
+    clock.now = 99.0
+
+    online(rows(3))
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, False, False]
+
+
+def test_weight_copy_holder_stays_within_its_recent_call_window(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=10, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    clock.now = 1000.0
+    online(rows(2))
+    online(rows(3))
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, False, False]
+
+
+def test_a_marked_weight_copy_holder_called_again_keeps_its_place(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(
+        monkeypatch,
+        max_active_weight_copies=2,
+        weight_copy_idle_calls=1,
+        weight_copy_idle_seconds=100.0,
+    )
+    online(rows(1))
+    clock.now = 100.0
+    online(rows(2))
+    online(rows(1))
+
+    online(rows(3))
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, True, False]
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_deactivation_fails(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [FailsToDeactivateWeightCopyBackend(), SleepBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling", weight_copy_idle_calls=1, weight_copy_idle_seconds=100.0)
+    online(rows(1))
+    online(rows(2))
+    clock.now = 100.0
+    online(rows(1))
+    next(iter(online.backends.values())).deactivation_fails = True
+    clock.now = 200.0
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_shape_that_missed_the_weight_copy_tunes_again_when_a_place_frees(monkeypatch):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend"]
+
+
+def test_shape_that_missed_the_weight_copy_does_not_tune_again_inside_untuned(monkeypatch):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+
+    with online.untuned():
+        online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_pending_shape_reclaims_the_weight_copy_of_a_shape_outside_both_windows(monkeypatch):
+    online = weight_copy_online(
+        monkeypatch,
+        tune_on_call=False,
+        weight_copy_idle_calls=2,
+        weight_copy_idle_seconds=0.0,
+    )
+    online(rows(1))
+    online.tune_pending()
+    online(rows(2))
+    online(rows(3))
+
+    online.tune_pending()
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, False]
 
 
 class RecordsActiveBackends(torch.nn.Module):
@@ -671,6 +805,29 @@ def test_alternating_xpu_graph_shapes_return_the_module_output():
     ],
 )
 def test_limits_below_one_are_rejected(limits, message):
+    with pytest.raises(ValueError, match=message):
+        OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), **limits)
+
+
+@pytest.mark.parametrize(
+    ("limits", "message"),
+    [
+        ({"weight_copy_idle_calls": -1}, "weight_copy_idle_calls must be at least 0, got -1"),
+        (
+            {"weight_copy_idle_seconds": -1.0},
+            "weight_copy_idle_seconds must be finite and at least 0, got -1.0",
+        ),
+        (
+            {"weight_copy_idle_seconds": float("inf")},
+            "weight_copy_idle_seconds must be finite and at least 0, got inf",
+        ),
+        (
+            {"weight_copy_idle_seconds": float("nan")},
+            "weight_copy_idle_seconds must be finite and at least 0, got nan",
+        ),
+    ],
+)
+def test_invalid_weight_copy_idle_windows_are_rejected(limits, message):
     with pytest.raises(ValueError, match=message):
         OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), **limits)
 

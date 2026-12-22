@@ -259,7 +259,11 @@ Alternating between active shapes does not activate their backends again.
 Each active XPU graph keeps its own memory pool. Lower `max_active_shapes` when the rest of the pipeline runs out of device memory, or when the log shows "Lower max_active_shapes".
 Backends that hold their own copy of the weights, such as OpenVINO, are also limited by `max_active_weight_copies` (default 1).
 With the default strategy, once that many shapes have selected such a backend, a new shape chooses among the other backends, so this limit never deactivates one copy to activate another.
-Those shapes hold their places in the limit until `reset()`, also when they do not come back, so run a one-off call such as a warm-up inside `untuned()`.
+A shape holds its place in the limit while recent calls use it.
+A new shape can reclaim the place of a shape that no call used for `weight_copy_idle_calls` calls (default 10) and `weight_copy_idle_seconds` seconds (default 5 minutes).
+With `tune_on_call=True`, a shape that chose another backend because the limit was reached also reclaims a place and tunes again when a call meets it and a place frees.
+With `tune_on_call=False`, it keeps the backend it tuned with until `reset`.
+A call with the reclaimable shape before its place is reclaimed keeps its place.
 With a strategy you pass, a shape past the limit deactivates the copy of another shape to activate its own, which compiles it again, and the log says so the first time.
 Raise the limit when the device has room for more copies of the weights, and lower it when the log shows "or max_active_weight_copies".
 A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not decide which backend wins.
