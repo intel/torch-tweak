@@ -9,6 +9,7 @@ import gc
 import logging
 import os
 import shutil
+import sys
 import threading
 import time
 import weakref
@@ -316,6 +317,26 @@ class FailsToActivateTwiceWeightCopyBackend(FastWeightCopyBackend):
             raise RuntimeError("activation failed")
 
 
+class FailsToBuildLater:
+    """Fails to build once `fails` is set."""
+
+    fails = False
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        if self.fails:
+            raise RuntimeError("build failed")
+        return super()._build(module, graph_spec, data, cache_dir)
+
+
+class BuildFailsLaterBackend(FailsToBuildLater, SleepBackend):
+    pass
+
+
+class WeightCopyBuildFailsLaterBackend(FailsToBuildLater, FastWeightCopyBackend):
+    def key(self) -> str:
+        return "WeightCopyBuildFailsLaterBackend"
+
+
 def test_default_strategy_selects_a_weight_copy_for_one_shape(monkeypatch):
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
@@ -497,7 +518,7 @@ def test_weight_copy_holder_stays_within_its_recent_call_window(monkeypatch):
     assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, False, False]
 
 
-def test_a_marked_weight_copy_holder_called_again_keeps_its_place(monkeypatch):
+def test_an_idle_weight_copy_holder_called_again_keeps_its_place(monkeypatch):
     clock = moving_clock(monkeypatch)
     online = weight_copy_online(
         monkeypatch,
@@ -571,6 +592,136 @@ def test_pending_shape_reclaims_the_weight_copy_of_a_shape_outside_both_windows(
     online.tune_pending()
 
     assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, False]
+
+
+def test_tune_pending_does_not_reclaim_a_shape_it_tuned_in_the_same_run(monkeypatch):
+    online = weight_copy_online(
+        monkeypatch,
+        tune_on_call=False,
+        weight_copy_idle_calls=1,
+        weight_copy_idle_seconds=0.0,
+    )
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+
+    tuned = online.tune_pending()
+
+    assert (tuned, [backend.key() for backend in online.backends.values()]) == (
+        3,
+        ["FastWeightCopyBackend", "SleepBackend", "SleepBackend"],
+    )
+
+
+def test_reclaims_remove_the_graph_directories_of_dropped_shapes(monkeypatch, tmp_path):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=1, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+
+    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*")) == [".lock", "2"]
+
+
+def test_retune_removes_the_graph_directory_of_the_replaced_backend(monkeypatch, tmp_path):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+
+    online(rows(2))
+
+    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*")) == [".lock", "2"]
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_the_input_copy_runs_out_of_memory(
+    monkeypatch, mocker
+):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    mocker.patch.object(
+        online_tuned_module,
+        "deepcopy",
+        side_effect=[torch.OutOfMemoryError("first"), torch.OutOfMemoryError("again")],
+    )
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_retuning_finds_no_backend(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [WeightCopyBuildFailsLaterBackend(), BuildFailsLaterBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling", weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    monkeypatch.setattr(WeightCopyBuildFailsLaterBackend, "fails", True)
+    monkeypatch.setattr(BuildFailsLaterBackend, "fails", True)
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == [
+        "WeightCopyBuildFailsLaterBackend",
+        "BuildFailsLaterBackend",
+    ]
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_collected_outputs_reject_the_retune(monkeypatch):
+    outputs = {"hidden_states": []}
+
+    class AppendsToCollectedOutputs(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.linear = doubling()
+
+        def forward(self, x):
+            outputs["hidden_states"].append(x)
+            return self.linear(x)
+
+    module = AppendsToCollectedOutputs()
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(module, "doubling", weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    monkeypatch.delitem(sys.modules, "transformers.utils.output_capturing", raising=False)
+    online(rows(1))
+    online(rows(2))
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers.utils.output_capturing",
+        SimpleNamespace(_active_collector=SimpleNamespace(get=lambda: outputs)),
+    )
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_idle_weight_copy_holder_stays_when_the_new_shape_selects_a_plain_backend(monkeypatch):
+    def calculate(backend, name, graph_spec, data, profiling_config):
+        rows_count = graph_spec.input_spec.tensor_specs[0].shape[0]
+        throughputs = {
+            (True, 1): 100.0,
+            (True, 2): 1.0,
+            (False, 1): 10.0,
+            (False, 2): 10.0,
+        }
+        throughput = throughputs[backend.holds_weight_copy, rows_count]
+        return 1, throughput, {1: throughput}
+
+    monkeypatch.setattr(
+        "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
+        calculate,
+    )
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=1, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
 
 
 class RecordsActiveBackends(torch.nn.Module):

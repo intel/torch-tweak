@@ -295,11 +295,12 @@ class OnlineTunedModule:
     stay active.
     With the default strategy, a new shape chooses among the other backends once `max_active_weight_copies` shapes
     have selected such a backend, so that limit never deactivates one weight copy to activate another.
-    A shape holds its place in that limit while recent calls use it. A new shape reclaims the place of a shape
-    that no call used for `weight_copy_idle_calls` calls and `weight_copy_idle_seconds` seconds. With
-    `tune_on_call`, so does a shape that selected a backend without a weight copy while the limit was reached, when
-    its place frees and a call meets it again. A call with the reclaimable shape before its place is reclaimed keeps
-    its place.
+    A shape holds its place in that limit while recent calls use it; calls inside `untuned` count too. A new shape
+    reclaims the place of a shape that no call used for `weight_copy_idle_calls` calls and `weight_copy_idle_seconds`
+    seconds, and drops its backend only when the new shape selects a weight-copy backend. With `tune_on_call`, so
+    does a shape that selected a backend without a weight copy while the limit was reached, when its place frees and
+    a call meets it again; that call tunes the shape before it returns. A call with the reclaimable shape before its
+    place is reclaimed keeps its place.
     A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not
     decide which backend wins, and an XPU graph never replays weights that a candidate moved and moved back.
     Returning to a deactivated shape activates its backend again, which can record or compile it again.
@@ -461,6 +462,7 @@ class OnlineTunedModule:
         self._warned_crowded: set[str] = set()
         self._weights_key: str | None = None
         self._graph_names = itertools.count()
+        self._graph_dirs: dict[Hashable, Path] = {}
         self._untuned_depth = 0
         self._discarded_names = itertools.count()
         self._published_dirs: dict[Hashable, Path] = {}
@@ -474,8 +476,8 @@ class OnlineTunedModule:
         self._warned_full = False
         self._warned_weight_copy_switch = False
         self._call_count = 0
+        # Only the weight-copy holders of the default strategy.
         self._last_calls: dict[Hashable, tuple[int, float]] = {}
-        self._unused_weight_copies: set[Hashable] = set()
         self._missed_weight_copies: set[Hashable] = set()
         self._create_private_dir()
 
@@ -541,15 +543,17 @@ class OnlineTunedModule:
                         break
                     shape = self._pending.pop(key)
                     try:
-                        backend = self._tune_pending_shape(key, shape)
+                        backend, graph_dir = self._tune_pending_shape(key, shape)
                     except NoCorrectBackendError:
                         self._mark_failed(key, "Every backend")
                         continue
                     except BaseException:
                         self._pending[key] = shape
                         raise
+                    self._graph_dirs[key] = graph_dir
                     self._active[key] = self._backends[key] = backend
                     self._contexts[key] = shape.context
+                    self._remember_weight_copy_holder(key, backend)
                     tuned.append(key)
             except Exception:
                 self._activate_most_recent(served + tuned)
@@ -590,6 +594,7 @@ class OnlineTunedModule:
         finally:
             self._active.clear()
             self._backends.clear()
+            self._graph_dirs.clear()
             self._failed.clear()
             self._published_dirs.clear()
             self._published_touched.clear()
@@ -600,7 +605,6 @@ class OnlineTunedModule:
             self._warned_weight_copy_switch = False
             self._call_count = 0
             self._last_calls.clear()
-            self._unused_weight_copies.clear()
             self._missed_weight_copies.clear()
         self._private_dir = None
         try:
@@ -623,14 +627,13 @@ class OnlineTunedModule:
                 )
                 self._warned_unkeyed.add(error_kind)
             return self._run_module(args, kwargs)
-        self._record_call(key)
+        self._record_call(key, backend)
         if backend is not None:
             if (
                 key in self._missed_weight_copies
                 and self._tune_on_call
                 and not self._untuned_depth
-                and self._free_weight_copy_slot()
-                and self._drop_for_weight_copy_retune(key)
+                and self._prepare_missed_retune(key)
             ):
                 return self._tune_new_shape(key, inputs, args, kwargs)
             return self._infer(key, backend, args, kwargs)
@@ -644,24 +647,48 @@ class OnlineTunedModule:
         """Restores or tunes a shape that has no backend, or keeps it for `tune_pending` with `tune_on_call=False`."""
         if not self._tune_on_call:
             return self._defer(key, inputs, args, kwargs)
-        sample = self._copy_inputs_and_deactivate_all(key, args, kwargs)
+        previous = self._backends.get(key)
+        sample = self._copy_inputs_and_deactivate_all(key, args, kwargs, keep_backend=previous is not None)
         if sample is None:
             return self._run_module(args, kwargs)
         output, adds_to_collected_outputs = call_and_check_collected_outputs(lambda: self._run_module(args, kwargs))
         if adds_to_collected_outputs:
-            return self._reject_collected_outputs(key, output)
+            return self._reject_collected_outputs(key, output, keep_backend=previous is not None)
         graph_spec = GraphSpec(
             name=str(next(self._graph_names)),
             input_spec=inputs,
             output_spec=SampleMetadata.from_outputs(output, strict=True),
         )
+        was_missed = key in self._missed_weight_copies
         try:
-            backend = self._restore_or_tune(key, graph_spec, sample, output)
+            backend, graph_dir = self._restore_or_tune(key, graph_spec, sample, output)
         except NoCorrectBackendError:
-            self._mark_failed(key, "Every backend")
+            if previous is None:
+                self._mark_failed(key, "Every backend")
+            else:
+                self._keep_missed(key, was_missed)
+                logger.warning(
+                    "%s failed for Every backend. This shape keeps its previous backend.", self._name, exc_info=True
+                )
+        except BaseException:
+            if previous is not None:
+                self._keep_missed(key, was_missed)
+            raise
         else:
+            if previous is not None:
+                was_missed = key in self._missed_weight_copies
+                self._drop_backend(key)
+                self._keep_missed(key, was_missed)
+            self._graph_dirs[key] = graph_dir
             self._active[key] = self._backends[key] = backend
+            self._remember_weight_copy_holder(key, backend)
         return output
+
+    def _keep_missed(self, key: Hashable, missed: bool) -> None:
+        if missed:
+            self._missed_weight_copies.add(key)
+        else:
+            self._missed_weight_copies.discard(key)
 
     def _defer(self, key: Hashable, inputs: SampleMetadata, args: tuple, kwargs: dict) -> Any:
         """Runs `module` for a new shape and keeps a copy of its inputs for `tune_pending`."""
@@ -680,18 +707,25 @@ class OnlineTunedModule:
         self._pending[key] = _PendingShape(sample, inputs, SampleMetadata.from_outputs(output, strict=True), context)
         return output
 
-    def _reject_collected_outputs(self, key: Hashable, output: Any) -> Any:
+    def _reject_collected_outputs(self, key: Hashable, output: Any, *, keep_backend: bool = False) -> Any:
         """Marks a shape whose first call added to the outputs transformers collects, and returns `output`."""
+        ending = (
+            "This shape keeps its previous backend."
+            if keep_backend
+            else "This shape runs the module without a backend."
+        )
         logger.warning(
             "%s adds to the `hidden_states` or `attentions` that transformers collects for the caller, and a "
-            "backend does not run the hooks that do it. This shape runs the module without a backend.",
+            "backend does not run the hooks that do it. %s",
             self._name,
+            ending,
         )
-        self._failed.add(key)
+        if not keep_backend:
+            self._failed.add(key)
         self._missed_weight_copies.discard(key)
         return output
 
-    def _tune_pending_shape(self, key: Hashable, shape: _PendingShape) -> Backend:
+    def _tune_pending_shape(self, key: Hashable, shape: _PendingShape) -> tuple[Backend, Path]:
         """Restores or tunes `shape` on a copy, so a failed attempt leaves `shape` as its first call kept it."""
         with shape.context.applied():
             self._deactivate_all()
@@ -704,26 +738,18 @@ class OnlineTunedModule:
             )
             return self._restore_or_tune(key, graph_spec, sample, output)
 
-    def _keys_within_limits(self, keys: list[Hashable]) -> list[Hashable]:
-        """The last `keys` with a backend that fit the active limits, the most recent first."""
+    def _activate_most_recent(self, keys: list[Hashable]) -> None:
+        """Activates the backends of the last `keys` that fit the active limits, the oldest of them first."""
         kept: list[Hashable] = []
         weight_copies = 0
         for key in reversed(keys):
             if len(kept) == self._max_active_shapes:
                 break
             backend = self._backends.get(key)
-            if backend is None:
+            if backend is None or backend.holds_weight_copy and weight_copies == self._max_active_weight_copies:
                 continue
-            if backend.holds_weight_copy:
-                if weight_copies == self._max_active_weight_copies:
-                    continue
-                weight_copies += 1
+            weight_copies += backend.holds_weight_copy
             kept.append(key)
-        return kept
-
-    def _activate_most_recent(self, keys: list[Hashable]) -> None:
-        """Activates the backends of the last `keys` that fit the active limits, the oldest of them first."""
-        kept = self._keys_within_limits(keys)
         for key in reversed(kept):
             if key in self._active:
                 continue
@@ -800,7 +826,9 @@ class OnlineTunedModule:
         self._warn_crowded(step, others, backend, first_error)
         return output
 
-    def _copy_inputs_and_deactivate_all(self, key: Hashable, args: tuple, kwargs: dict) -> tuple[tuple, dict] | None:
+    def _copy_inputs_and_deactivate_all(
+        self, key: Hashable, args: tuple, kwargs: dict, *, keep_backend: bool = False
+    ) -> tuple[tuple, dict] | None:
         """Copies the inputs of a new shape, then deactivates every backend. None when the copy fails.
 
         A failed copy leaves the backends active, unless it ran out of memory: that copy is retried once
@@ -811,7 +839,7 @@ class OnlineTunedModule:
         except torch.OutOfMemoryError:
             sample = None
         except Exception:
-            self._mark_failed(key, "Copying the inputs")
+            self._input_copy_failed(key, keep_backend=keep_backend)
             return None
         self._deactivate_all()
         if sample is not None:
@@ -819,8 +847,16 @@ class OnlineTunedModule:
         try:
             return deepcopy((args, kwargs))
         except Exception:
-            self._mark_failed(key, "Copying the inputs")
+            self._input_copy_failed(key, keep_backend=keep_backend)
             return None
+
+    def _input_copy_failed(self, key: Hashable, *, keep_backend: bool) -> None:
+        if keep_backend:
+            logger.warning(
+                "Copying the inputs failed for %s. This shape keeps its previous backend.", self._name, exc_info=True
+            )
+        else:
+            self._mark_failed(key, "Copying the inputs")
 
     def _activate(self, key: Hashable, backend: Backend) -> bool:
         """Activates the backend of `key` after evicting the least recently used ones. False when it fails.
@@ -918,45 +954,61 @@ class OnlineTunedModule:
 
     def _restore_or_tune(
         self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict], output: Any
-    ) -> Backend:
+    ) -> tuple[Backend, Path]:
         # TODO: record the dtypes of the parameters and buffers with the backend and reject it here when they
         # differ, as `TunableModule.tune` does for the recorded calls.
         if self._private_dir is None:
             self._create_private_dir()
         graph_dir = self._private_dir / graph_spec.name
         secure_mkdir(graph_dir)
-        strategy = self._strategy_for_new_shape(key)
-        available = strategy.available_backends(self._device)
-        published = self._published_dir(key, available)
-        if published is not None:
-            backend = self._restore(published, available, graph_spec, sample, output, graph_dir)
-            if backend is not None:
-                self._remember_published(key, published)
-                return backend
-        self._evict_published(keep=None, started=graph_dir)
-        backend = strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
-        self._raise_if_moved(backend)
-        # `_restore` finds only the keys of `available`, and the tune can select a backend whose check failed for it.
-        if published is not None and backend.key() in {candidate.key() for candidate in available}:
-            try:
-                _publish(graph_dir / backend.key(), backend.key(), published, self._private_dir)
-            except OSError:
-                logger.warning("Publishing %s to %s failed", backend.describe(), published, exc_info=True)
-            else:
-                self._remember_published(key, published)
-                self._evict_published(keep=published, started=graph_dir)
-        return backend
+        try:
+            strategy, victim = self._strategy_for_new_shape(key)
+            available = strategy.available_backends(self._device)
+            published = self._published_dir(key, available)
+            if published is not None:
+                backend = self._restore(published, available, graph_spec, sample, output, graph_dir)
+                if backend is not None:
+                    self._remember_published(key, published)
+                    self._reclaim_weight_copy(victim, backend)
+                    return backend, graph_dir
+            self._evict_published(keep=None, started=graph_dir)
+            backend = strategy.tune(self._module, self._name, graph_spec, [sample], self._device, graph_dir)
+            self._raise_if_moved(backend)
+            # `_restore` finds only the keys of `available`, and the tune can select a backend whose check failed for it.
+            if published is not None and backend.key() in {candidate.key() for candidate in available}:
+                try:
+                    _publish(graph_dir / backend.key(), backend.key(), published, self._private_dir)
+                except OSError:
+                    logger.warning("Publishing %s to %s failed", backend.describe(), published, exc_info=True)
+                else:
+                    self._remember_published(key, published)
+                    self._evict_published(keep=published, started=graph_dir)
+            self._reclaim_weight_copy(victim, backend)
+            return backend, graph_dir
+        except BaseException:
+            self._remove_graph_dir(graph_dir)
+            raise
 
-    def _strategy_for_new_shape(self, key: Hashable) -> TuneStrategy:
-        """Leaves out the weight-copy backends of the default strategy once `max_active_weight_copies` shapes use one.
+    def _remove_graph_dir(self, graph_dir: Path) -> None:
+        shutil.rmtree(graph_dir, ignore_errors=True)
+        if graph_dir.exists():
+            logger.warning("Cannot remove the graph directory %s", graph_dir)
 
-        A further shape with such a backend would deactivate another to activate, and compile again on every switch.
+    def _strategy_for_new_shape(self, key: Hashable) -> tuple[TuneStrategy, Hashable | None]:
+        """Returns the strategy and weight-copy holder to reclaim once a new shape selects a weight copy.
+
+        Leaves out the weight-copy backends of the default strategy once `max_active_weight_copies` shapes use one,
+        unless one of them is idle.
         """
         if self._strategy_without_copies is None:
-            return self._strategy
-        if self._free_weight_copy_slot():
+            return self._strategy, None
+        if self._weight_copy_count() < self._max_active_weight_copies:
             self._missed_weight_copies.discard(key)
-            return self._strategy
+            return self._strategy, None
+        victim = self._reclaimable_weight_copy()
+        if victim is not None:
+            self._missed_weight_copies.discard(key)
+            return self._strategy, victim
         self._missed_weight_copies.add(key)
         logger.info(
             "%s meets a new shape without the backends that hold a weight copy, since"
@@ -964,62 +1016,75 @@ class OnlineTunedModule:
             self._name,
             self._max_active_weight_copies,
         )
-        return self._strategy_without_copies
+        return self._strategy_without_copies, None
 
-    def _record_call(self, key: Hashable) -> None:
-        """Records a call with `key` and cancels a pending reclaim of its weight copy."""
+    def _record_call(self, key: Hashable, backend: Backend | None) -> None:
+        """Counts a call and remembers the last call with a weight-copy holder."""
         if self._strategy_without_copies is None:
             return
         self._call_count += 1
-        self._last_calls[key] = (self._call_count, time.monotonic())
-        self._unused_weight_copies.discard(key)
+        if backend is not None and backend.holds_weight_copy:
+            self._last_calls[key] = (self._call_count, time.monotonic())
+        else:
+            self._last_calls.pop(key, None)
+
+    def _remember_weight_copy_holder(self, key: Hashable, backend: Backend) -> None:
+        """Starts the idle windows of a shape that just selected a backend."""
+        if self._strategy_without_copies is None:
+            return
+        if backend.holds_weight_copy:
+            self._last_calls[key] = (self._call_count, time.monotonic())
+        else:
+            self._last_calls.pop(key, None)
 
     def _weight_copy_count(self) -> int:
-        return sum(backend.holds_weight_copy for backend in self._backends.values())
+        return len(self._last_calls)
 
-    def _mark_unused_weight_copies(self) -> None:
-        """Marks the weight-copy backends of the shapes outside both idle windows as unused."""
-        now = time.monotonic()
-        for key, backend in self._backends.items():
-            if not backend.holds_weight_copy or key in self._unused_weight_copies:
+    def _reclaimable_weight_copy(self) -> Hashable | None:
+        """The least recently called weight-copy holder outside both idle windows, or None."""
+        oldest = None
+        oldest_index = None
+        now = None
+        for key, (last_index, last_time) in self._last_calls.items():
+            if self._call_count - last_index < self._weight_copy_idle_calls:
                 continue
-            last_index, last_time = self._last_calls[key]
-            if (
-                self._call_count - last_index >= self._weight_copy_idle_calls
-                and now - last_time >= self._weight_copy_idle_seconds
-            ):
-                self._unused_weight_copies.add(key)
+            if oldest_index is not None and last_index >= oldest_index:
+                continue
+            if now is None:
+                now = time.monotonic()
+            if now - last_time < self._weight_copy_idle_seconds:
+                continue
+            oldest = key
+            oldest_index = last_index
+        return oldest
 
-    def _free_weight_copy_slot(self) -> bool:
-        """Reclaims marked weight copies until the limit has room. True when a slot is free."""
-        self._mark_unused_weight_copies()
-        while self._weight_copy_count() >= self._max_active_weight_copies:
-            marked = [
-                key
-                for key in self._unused_weight_copies
-                if (backend := self._backends.get(key)) is not None and backend.holds_weight_copy
-            ]
-            if not marked:
+    def _prepare_missed_retune(self, key: Hashable) -> bool:
+        """Leaves `key` and an idle weight-copy holder inactive for a retune with the full strategy."""
+        if self._weight_copy_count() >= self._max_active_weight_copies:
+            victim = self._reclaimable_weight_copy()
+            if victim is None or not self._deactivate_for_retune(victim):
                 return False
-            key = min(marked, key=lambda marked_key: self._last_calls[marked_key][0])
-            if not self._drop_for_weight_copy_retune(key):
-                return False
-            self._last_calls.pop(key, None)
-            logger.info(
-                "%s reclaims the weight-copy place of a shape that no recent call uses, to tune another shape.",
-                self._name,
-            )
-        return True
+        return self._deactivate_for_retune(key)
 
-    def _drop_for_weight_copy_retune(self, key: Hashable) -> bool:
-        """Deactivates and drops the backend of `key` so it tunes again. False when it stays active."""
+    def _deactivate_for_retune(self, key: Hashable) -> bool:
         if key in self._active:
             try:
                 self._deactivate(key)
             except Exception:
                 logger.warning("Deactivating the backend failed for %s", self._name, exc_info=True)
-            if key in self._active:
-                return False
+        return key not in self._active
+
+    def _reclaim_weight_copy(self, victim: Hashable | None, backend: Backend) -> None:
+        if victim is not None and backend.holds_weight_copy and self._drop_for_weight_copy_retune(victim):
+            logger.info(
+                "%s reclaims the weight-copy place of a shape that no recent call uses, to tune another shape.",
+                self._name,
+            )
+
+    def _drop_for_weight_copy_retune(self, key: Hashable) -> bool:
+        """Deactivates and drops the backend of `key` so it tunes again. False when it stays active."""
+        if not self._deactivate_for_retune(key):
+            return False
         self._drop_backend(key)
         return True
 
@@ -1028,8 +1093,11 @@ class OnlineTunedModule:
         self._published_dirs.pop(key, None)
         self._published_touched.pop(key, None)
         self._contexts.pop(key, None)
-        self._unused_weight_copies.discard(key)
+        self._last_calls.pop(key, None)
         self._missed_weight_copies.discard(key)
+        graph_dir = self._graph_dirs.pop(key, None)
+        if graph_dir is not None:
+            self._remove_graph_dir(graph_dir)
 
     def _published_dir(self, key: Hashable, available: list[Backend]) -> Path | None:
         """The directory shared by every process for this model, shapes, device type, strategy and `available`.
