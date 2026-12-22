@@ -263,6 +263,7 @@ A shape holds its place in the limit while recent calls use it.
 Calls inside `untuned()` count toward the call window and keep the place of a shape with a backend.
 A new shape can reclaim the place of a shape that no call used for `weight_copy_idle_calls` calls (default 10) and `weight_copy_idle_seconds` seconds (default 5 minutes).
 A new shape drops the backend of that shape only when the new shape selects a weight-copy backend; otherwise the old shape keeps its backend and its place.
+A shape whose backend stays active after a failed deactivation also keeps its place.
 With `tune_on_call=True`, a shape that chose another backend because the limit was reached also reclaims a place and tunes again when a call meets it and a place frees.
 That call pays for a full tune before it returns.
 When that tune fails, the shape keeps its backend and does not tune again until `reset`.
