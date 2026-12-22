@@ -299,8 +299,9 @@ class OnlineTunedModule:
     reclaims the place of a shape that no call used for `weight_copy_idle_calls` calls and `weight_copy_idle_seconds`
     seconds, and drops its backend only when the new shape selects a weight-copy backend. With `tune_on_call`, so
     does a shape that selected a backend without a weight copy while the limit was reached, when its place frees and
-    a call meets it again; that call tunes the shape before it returns. A call with the reclaimable shape before its
-    place is reclaimed keeps its place.
+    a call meets it again; that call tunes the shape before it returns. When that tune fails, the shape keeps its
+    backend and does not tune again until `reset`. A call with the reclaimable shape before its place is reclaimed
+    keeps its place.
     A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not
     decide which backend wins, and an XPU graph never replays weights that a candidate moved and moved back.
     Returning to a deactivated shape activates its backend again, which can record or compile it again.

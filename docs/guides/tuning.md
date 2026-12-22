@@ -265,6 +265,7 @@ A new shape can reclaim the place of a shape that no call used for `weight_copy_
 A new shape drops the backend of that shape only when the new shape selects a weight-copy backend; otherwise the old shape keeps its backend and its place.
 With `tune_on_call=True`, a shape that chose another backend because the limit was reached also reclaims a place and tunes again when a call meets it and a place frees.
 That call pays for a full tune before it returns.
+When that tune fails, the shape keeps its backend and does not tune again until `reset`.
 With `tune_on_call=False`, a shape keeps the backend it tuned with until `reset` or until another shape reclaims its place.
 After another shape reclaims its place, its next call makes it pending again.
 A call with the reclaimable shape before its place is reclaimed keeps its place.
