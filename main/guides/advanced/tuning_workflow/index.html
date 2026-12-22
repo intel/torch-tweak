@@ -3183,7 +3183,13 @@ magnitude. The default is <code>0.0</code>, which keeps the tolerance of the out
 this process, for example when a driver feature is missing. Strategies then skip it without building it and log the
 reason once per process.</p>
 <p>Set <code>holds_weight_copy</code> to <code>True</code> when the active backend holds its own copy of the module weights on the device.
-<code>OnlineTunedModule</code> then keeps at most <code>max_active_weight_copies</code> such backends active. The default is <code>False</code>.</p>
+<code>OnlineTunedModule</code> then keeps at most <code>max_active_weight_copies</code> such backends active.
+With its default strategy, it also stops new shapes from selecting such a backend once <code>max_active_weight_copies</code>
+shapes have selected one, so a later shape tunes among the other backends. A shape keeps its place while recent calls
+use it, including calls inside <code>untuned()</code>; after <code>weight_copy_idle_calls</code> calls (default 10) and
+<code>weight_copy_idle_seconds</code> seconds (default 5 minutes) without a call, a new shape can reclaim it. The old shape keeps
+its backend unless the new shape selects a weight-copy backend. With <code>tune_on_call=True</code>, a shape that missed the
+weight copy can also reclaim it on a later call and pays for a full tune during that call. The default is <code>False</code>.</p>
 <p>For serialization with <code>tt.load</code> and <code>tt.save</code>, the <code>to_dict</code> and <code>from_dict</code> methods are used. Anything placed in the dictionary will be saved and restored as a checkpoint. Path objects will be copied to the checkpoints folder and can be used by a backend in the <code>_deploy</code> method.</p>
 <h2 id="monitoring-the-workflow">Monitoring the Workflow</h2>
 <p>Torch Tweak provides detailed logging throughout the tuning process.</p>
