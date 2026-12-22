@@ -350,7 +350,28 @@ class WeightCopyBuildFailsLaterBackend(FailsToBuildLater, FastWeightCopyBackend)
         return "WeightCopyBuildFailsLaterBackend"
 
 
+def stub_weight_copy_wins(monkeypatch):
+    """Makes weight-copy backends measure faster than plain backends, without timing them."""
+    throughputs = {
+        FastWeightCopyBackend: 100.0,
+        FailsToDeactivateWeightCopyBackend: 100.0,
+        FailsToActivateTwiceWeightCopyBackend: 100.0,
+        StaysActiveWeightCopyBackend: 100.0,
+        WeightCopyBuildFailsLaterBackend: 100.0,
+    }
+
+    def calculate(backend, *args):
+        throughput = throughputs.get(type(backend), 1.0)
+        return 1, throughput, {1: throughput}
+
+    monkeypatch.setattr(
+        "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
+        calculate,
+    )
+
+
 def test_default_strategy_selects_a_weight_copy_for_one_shape(monkeypatch):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -363,6 +384,7 @@ def test_default_strategy_selects_a_weight_copy_for_one_shape(monkeypatch):
 
 
 def test_default_strategy_selects_weight_copies_up_to_their_limit(monkeypatch):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -375,6 +397,7 @@ def test_default_strategy_selects_weight_copies_up_to_their_limit(monkeypatch):
 
 
 def test_default_strategy_selects_a_plain_backend_for_a_pending_shape_past_the_limit(monkeypatch):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -388,6 +411,7 @@ def test_default_strategy_selects_a_plain_backend_for_a_pending_shape_past_the_l
 
 
 def test_switching_shapes_keeps_the_weight_copy_of_the_default_strategy_active(monkeypatch):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -402,6 +426,7 @@ def test_switching_shapes_keeps_the_weight_copy_of_the_default_strategy_active(m
 
 
 def test_default_strategy_selects_a_weight_copy_again_after_reset(monkeypatch):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -415,6 +440,7 @@ def test_default_strategy_selects_a_weight_copy_again_after_reset(monkeypatch):
 
 
 def test_dropped_weight_copy_frees_its_place_in_the_limit(monkeypatch):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module,
         "default_backends",
@@ -433,6 +459,7 @@ def test_dropped_weight_copy_frees_its_place_in_the_limit(monkeypatch):
 
 
 def test_shape_past_the_weight_copy_limit_is_logged_without_the_copy_backends(monkeypatch, caplog):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -471,6 +498,7 @@ def test_switching_weight_copies_is_logged_again_after_reset(caplog):
 
 
 def test_published_weight_copy_is_not_restored_past_the_limit(monkeypatch):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -484,6 +512,7 @@ def test_published_weight_copy_is_not_restored_past_the_limit(monkeypatch):
 
 
 def weight_copy_online(monkeypatch, **limits) -> OnlineTunedModule:
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -564,6 +593,7 @@ def test_an_idle_weight_copy_holder_called_again_keeps_its_place(monkeypatch):
 
 def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_deactivation_fails(monkeypatch):
     clock = moving_clock(monkeypatch)
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module,
         "default_backends",
@@ -676,6 +706,7 @@ def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_the_input_copy
 
 
 def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_retuning_finds_no_backend(monkeypatch):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module,
         "default_backends",
@@ -698,6 +729,7 @@ def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_retuning_finds
 def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_collected_outputs_reject_the_retune(monkeypatch):
     outputs = {"hidden_states": []}
     module = appends_to_collected_outputs(outputs)
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -733,6 +765,7 @@ def test_new_shape_that_adds_to_collected_outputs_runs_without_a_backend(monkeyp
 
 
 def test_shape_that_missed_the_weight_copy_does_not_retry_after_a_failed_retune(monkeypatch, caplog):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module,
         "default_backends",
@@ -828,6 +861,7 @@ def test_reclaim_logs_a_graph_directory_it_cannot_remove(monkeypatch, tmp_path, 
 
 
 def test_new_shape_does_not_reclaim_an_idle_weight_copy_that_stays_active(monkeypatch):
+    stub_weight_copy_wins(monkeypatch)
     monkeypatch.setattr(
         online_tuned_module,
         "default_backends",
@@ -846,6 +880,8 @@ def test_new_shape_does_not_reclaim_an_idle_weight_copy_that_stays_active(monkey
 
 
 def test_idle_weight_copy_holder_stays_when_the_new_shape_selects_a_plain_backend(monkeypatch):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=1, weight_copy_idle_seconds=0.0)
+
     def calculate(backend, name, graph_spec, data, profiling_config):
         rows_count = graph_spec.input_spec.tensor_specs[0].shape[0]
         throughputs = {
@@ -861,7 +897,6 @@ def test_idle_weight_copy_holder_stays_when_the_new_shape_selects_a_plain_backen
         "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
         calculate,
     )
-    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=1, weight_copy_idle_seconds=0.0)
     online(rows(1))
 
     online(rows(2))
