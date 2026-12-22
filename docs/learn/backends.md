@@ -58,13 +58,12 @@ from torch_tweak.torch.backend import OpenVINOBackend
 backend = OpenVINOBackend()
 ```
 
-Conversion defaults to `torch.export`. For modules that `torch.export` cannot capture, switch to the
-legacy trace-based conversion and optionally change the compile hint:
+The module is converted with `torch.export`. Optionally change the compile hint:
 
 ```python
 from torch_tweak.torch.backend import OpenVINOBackend, OpenVINOBackendConfig
 
-backend = OpenVINOBackend(OpenVINOBackendConfig(use_dynamo=False, performance_hint="THROUGHPUT"))
+backend = OpenVINOBackend(OpenVINOBackendConfig(performance_hint="THROUGHPUT"))
 ```
 
 On XPU, OpenVINO reads and writes PyTorch device memory in place, which needs OpenCL on Level Zero (LEO). Without LEO, strategies with several backends skip it with one warning, and `OneBackendStrategy` fails. On Battlemage, start the process with `EnableLEO=1`; newer GPUs do not need it.

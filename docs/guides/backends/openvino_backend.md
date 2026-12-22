@@ -9,7 +9,7 @@ The OpenVINO backend converts a PyTorch module to an OpenVINO model and runs it 
 
 ## Overview
 
-- **Conversion**: `torch.export` by default, with a legacy trace path when export cannot capture the module
+- **Conversion**: `torch.export`
 - **Devices**: `cpu` compiles for the OpenVINO CPU device, `xpu` compiles for the OpenVINO GPU that is the same physical device as the PyTorch XPU device
 - **Compile hint**: `LATENCY` (default), `THROUGHPUT`, or `CUMULATIVE_THROUGHPUT`
 
@@ -19,7 +19,7 @@ The OpenVINO backend converts a PyTorch module to an OpenVINO model and runs it 
 from torch_tweak.torch.backend import OpenVINOBackend, OpenVINOBackendConfig
 import torch_tweak.torch as tt
 
-config = OpenVINOBackendConfig(use_dynamo=False, performance_hint="THROUGHPUT")
+config = OpenVINOBackendConfig(performance_hint="THROUGHPUT")
 backend = OpenVINOBackend(config)
 
 strategy = tt.OneBackendStrategy(backend=backend)
@@ -56,13 +56,8 @@ A strategy with several backends skips OpenVINO and logs that error once per pro
 ## Configuration
 
 ```python
-config = OpenVINOBackendConfig(
-    use_dynamo=True,  # False selects the legacy trace conversion
-    performance_hint="THROUGHPUT",
-)
+config = OpenVINOBackendConfig(performance_hint="THROUGHPUT")
 ```
-
-Use `use_dynamo=False` when `torch.export` cannot capture the module.
 
 The backend moves the module to CPU after conversion, since the compiled model holds its own copy of the weights.
 `offload_module=False` leaves the module on its device, for a framework that keeps calling it.
@@ -125,7 +120,6 @@ Otherwise a later process restores the selection and compiles the IR converted w
 A backend created earlier keeps the old version, and it publishes what it converts under that version.
 So change what the decomposition reads before creating the strategy or the `OnlineTunedModule` that uses it.
 Change the version together with the code too, so the description says which version the backend runs.
-The conversion with `use_dynamo=False` keeps the operator.
 
 ## Next Steps
 

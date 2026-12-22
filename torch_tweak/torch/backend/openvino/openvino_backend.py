@@ -171,7 +171,6 @@ class OpenVINOBackendConfig(BackendConfig):
     """Configuration for OpenVINO backend.
 
     Attributes:
-        use_dynamo: Use ``torch.export`` (True) or legacy trace conversion (False) in OVC.
         performance_hint: OpenVINO compile hint (LATENCY, THROUGHPUT, CUMULATIVE_THROUGHPUT).
         offload_module: Move the module to CPU after conversion.
             The compiled model holds its own copy of the weights, so the module's copy on the device is not needed.
@@ -192,7 +191,6 @@ class OpenVINOBackendConfig(BackendConfig):
             A checkpoint leaves the compiled model out.
     """
 
-    use_dynamo: bool = True
     performance_hint: str = "LATENCY"
     offload_module: bool = True
     reuse_ir: bool = False
@@ -232,7 +230,7 @@ class OpenVINOBackend(Backend):
         """Initializes backend."""
         super().__init__()
         self._config = config or OpenVINOBackendConfig()
-        self._decompositions = registered_decompositions() if self._config.use_dynamo else {}
+        self._decompositions = registered_decompositions()
         self._ov_model_dir: Path | None = None
         self._ov_model_xml: Path | None = None
         self._graph_spec: GraphSpec | None = None
@@ -299,7 +297,6 @@ class OpenVINOBackend(Backend):
             shutil.rmtree(_compiled_dir(model_dir), ignore_errors=True)
             converter = OpenVINOModelConverter(
                 output_dir=model_dir,
-                use_dynamo=self._config.use_dynamo,
                 decompositions={op: decomposition.function for op, decomposition in self._decompositions.items()},
                 decomposed_marker=self._decomposed_marker(),
             )
