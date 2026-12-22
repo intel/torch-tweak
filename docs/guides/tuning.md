@@ -258,7 +258,20 @@ The backends of up to `max_active_shapes` shapes (default 4) stay active, and th
 Alternating between active shapes does not activate their backends again.
 Each active XPU graph keeps its own memory pool. Lower `max_active_shapes` when the rest of the pipeline runs out of device memory, or when the log shows "Lower max_active_shapes".
 Backends that hold their own copy of the weights, such as OpenVINO, are also limited by `max_active_weight_copies` (default 1).
-With that default, two shapes that both selected such a backend compile it again on every switch. Raise the limit when the device has room for more copies of the weights, and lower it when the log shows "or max_active_weight_copies".
+With the default strategy, once that many shapes have selected such a backend, a new shape chooses among the other backends, so this limit never deactivates one copy to activate another.
+A shape holds its place in the limit while recent calls use it.
+Calls inside `untuned()` count toward the call window and keep the place of a shape with a backend.
+A new shape can reclaim the place of a shape that no call used for `weight_copy_idle_calls` calls (default 10) and `weight_copy_idle_seconds` seconds (default 5 minutes).
+A new shape drops the backend of that shape only when the new shape selects a weight-copy backend; otherwise the old shape keeps its backend and its place.
+A shape whose backend stays active after a failed deactivation also keeps its place.
+With `tune_on_call=True`, a shape that chose another backend because the limit was reached also reclaims a place and tunes again when a call meets it and a place frees.
+That call pays for a full tune before it returns.
+When that tune fails, the shape keeps its backend and does not tune again until `reset`.
+With `tune_on_call=False`, a shape keeps the backend it tuned with until `reset` or until another shape reclaims its place.
+After another shape reclaims its place, its next call makes it pending again.
+A call with the reclaimable shape before its place is reclaimed keeps its place.
+With a strategy you pass, a shape past the limit deactivates the copy of another shape to activate its own, which compiles it again, and the log says so the first time.
+Raise the limit when the device has room for more copies of the weights, and lower it when the log shows "or max_active_weight_copies".
 A new shape deactivates every backend before it tunes or restores, so the memory of other shapes does not decide which backend wins.
 A backend that fails to activate next to other active backends deactivates them and activates once more, unless one of them stays active.
 A backend that fails alone drops its shape.
@@ -282,6 +295,7 @@ It takes them as they are after the first call with each new shape, so a scale t
 Any other value, such as a callable, a path, or a set, counts as one placeholder.
 The digest covers the shapes, the device type, the strategy description and the descriptions of the candidate backends this process can run.
 A process that cannot run a candidate, such as OpenVINO on XPU without LEO, publishes and restores under another digest.
+With the default strategy, the candidates of a shape also depend on the weight copies the earlier shapes selected, so a process that meets the shapes in another order tunes them again.
 A later process with the same model key and digest builds that backend without tuning.
 It compares that backend with the module output of the first call with each shape.
 On a mismatch it removes the published backend and tunes again.

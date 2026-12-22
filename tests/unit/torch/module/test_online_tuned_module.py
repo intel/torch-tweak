@@ -9,6 +9,7 @@ import gc
 import logging
 import os
 import shutil
+import sys
 import threading
 import time
 import weakref
@@ -288,6 +289,584 @@ def test_weight_copy_limit_deactivates_the_least_recently_used_copy():
     assert [backend.is_active for backend in online.backends.values()] == [True, True, False]
 
 
+class FastWeightCopyBackend(FastBackend):
+    holds_weight_copy = True
+
+    def key(self) -> str:
+        return "FastWeightCopyBackend"
+
+
+class FailsToDeactivateWeightCopyBackend(FastWeightCopyBackend):
+    """Fails to deactivate after `deactivation_fails` is set, leaving its resources active."""
+
+    deactivation_fails = False
+
+    def _deactivate(self):
+        if self.deactivation_fails:
+            raise RuntimeError("deactivation failed")
+
+
+class FailsToActivateTwiceWeightCopyBackend(FastWeightCopyBackend):
+    """Fails its next two activations, as a backend that no longer fits next to another one."""
+
+    fails = 0
+
+    def _activate(self):
+        if self.fails:
+            self.fails -= 1
+            raise RuntimeError("activation failed")
+
+
+class StaysActiveWeightCopyBackend(FastWeightCopyBackend):
+    """Stays active on its first deactivation, and raises on any later one."""
+
+    deactivation_tried = False
+
+    def deactivate(self):
+        if self.deactivation_tried:
+            raise RuntimeError("deactivation failed")
+        self.deactivation_tried = True
+
+
+class FailsToBuildLater:
+    """Fails to build once `fails` is set."""
+
+    fails = False
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        if self.fails:
+            raise RuntimeError("build failed")
+        return super()._build(module, graph_spec, data, cache_dir)
+
+
+class BuildFailsLaterBackend(FailsToBuildLater, SleepBackend):
+    pass
+
+
+class WeightCopyBuildFailsLaterBackend(FailsToBuildLater, FastWeightCopyBackend):
+    def key(self) -> str:
+        return "WeightCopyBuildFailsLaterBackend"
+
+
+def test_default_strategy_selects_a_weight_copy_for_one_shape(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling")
+
+    online(rows(1))
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_default_strategy_selects_weight_copies_up_to_their_limit(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling", max_active_weight_copies=2)
+
+    online(rows(1))
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "FastWeightCopyBackend"]
+
+
+def test_default_strategy_selects_a_plain_backend_for_a_pending_shape_past_the_limit(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling", tune_on_call=False)
+
+    online(rows(1))
+    online(rows(2))
+    online.tune_pending()
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_switching_shapes_keeps_the_weight_copy_of_the_default_strategy_active(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling")
+    online(rows(1))
+    online(rows(2))
+    online(rows(1))
+
+    online(rows(2))
+
+    assert [backend.is_active for backend in online.backends.values()] == [True, True]
+
+
+def test_default_strategy_selects_a_weight_copy_again_after_reset(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling")
+    online(rows(1))
+    online.reset()
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend"]
+
+
+def test_dropped_weight_copy_frees_its_place_in_the_limit(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [FailsToActivateTwiceWeightCopyBackend(), SleepBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling")
+    online(rows(1))
+    online(rows(2))
+    first, _ = online.backends.values()
+    first.fails = 2
+
+    online(rows(1))
+    online(rows(3))
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [False, True]
+
+
+def test_shape_past_the_weight_copy_limit_is_logged_without_the_copy_backends(monkeypatch, caplog):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(doubling(), "doubling")
+    caplog.set_level(logging.INFO)
+
+    online(rows(1))
+    online(rows(2))
+
+    assert "meets a new shape without the backends that hold a weight copy" in caplog.text
+
+
+def test_switching_weight_copies_of_a_passed_strategy_is_logged_once(caplog):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([AlwaysWeightCopyBackend()]))
+    online(rows(1))
+    online(rows(2))
+
+    online(rows(1))
+    online(rows(2))
+
+    assert caplog.text.count("compiles again on each switch") == 1
+
+
+def test_switching_weight_copies_is_logged_again_after_reset(caplog):
+    online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy([AlwaysWeightCopyBackend()]))
+    online(rows(1))
+    online(rows(2))
+    online(rows(1))
+    online.reset()
+    online(rows(1))
+    online(rows(2))
+
+    online(rows(1))
+
+    assert caplog.text.count("compiles again on each switch") == 2
+
+
+def test_published_weight_copy_is_not_restored_past_the_limit(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    OnlineTunedModule(doubling(), "doubling")(rows(2))
+    online = OnlineTunedModule(doubling(), "doubling")
+    online(rows(1))
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def weight_copy_online(monkeypatch, **limits) -> OnlineTunedModule:
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    return OnlineTunedModule(doubling(), "doubling", **limits)
+
+
+def moving_clock(monkeypatch) -> SimpleNamespace:
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(online_tuned_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    return clock
+
+
+def appends_to_collected_outputs(outputs):
+    class AppendsToCollectedOutputs(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.linear = doubling()
+
+        def forward(self, x):
+            outputs["hidden_states"].append(x)
+            return self.linear(x)
+
+    return AppendsToCollectedOutputs()
+
+
+def test_new_shape_reclaims_the_weight_copy_of_a_shape_outside_both_windows(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=100.0)
+    online(rows(1))
+    online(rows(2))
+    clock.now = 100.0
+
+    online(rows(3))
+
+    assert [backend.key() for backend in online.backends.values()] == ["SleepBackend", "FastWeightCopyBackend"]
+
+
+def test_weight_copy_holder_stays_within_its_time_window(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=1, weight_copy_idle_seconds=100.0)
+    online(rows(1))
+    online(rows(2))
+    clock.now = 99.0
+
+    online(rows(3))
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, False, False]
+
+
+def test_weight_copy_holder_stays_within_its_recent_call_window(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=10, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    clock.now = 1000.0
+    online(rows(2))
+    online(rows(3))
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, False, False]
+
+
+def test_an_idle_weight_copy_holder_called_again_keeps_its_place(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(
+        monkeypatch,
+        max_active_weight_copies=2,
+        weight_copy_idle_calls=1,
+        weight_copy_idle_seconds=100.0,
+    )
+    online(rows(1))
+    clock.now = 100.0
+    online(rows(2))
+    online(rows(1))
+
+    online(rows(3))
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, True, False]
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_deactivation_fails(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [FailsToDeactivateWeightCopyBackend(), SleepBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling", weight_copy_idle_calls=1, weight_copy_idle_seconds=100.0)
+    online(rows(1))
+    online(rows(2))
+    clock.now = 100.0
+    online(rows(1))
+    next(iter(online.backends.values())).deactivation_fails = True
+    clock.now = 200.0
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_shape_that_missed_the_weight_copy_tunes_again_when_a_place_frees(monkeypatch):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend"]
+
+
+def test_shape_that_missed_the_weight_copy_does_not_tune_again_inside_untuned(monkeypatch):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+
+    with online.untuned():
+        online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_pending_shape_reclaims_the_weight_copy_of_a_shape_outside_both_windows(monkeypatch):
+    online = weight_copy_online(
+        monkeypatch,
+        tune_on_call=False,
+        weight_copy_idle_calls=2,
+        weight_copy_idle_seconds=0.0,
+    )
+    online(rows(1))
+    online.tune_pending()
+    online(rows(2))
+    online(rows(3))
+
+    online.tune_pending()
+
+    assert [backend.holds_weight_copy for backend in online.backends.values()] == [True, False]
+
+
+def test_tune_pending_does_not_reclaim_a_shape_it_tuned_in_the_same_run(monkeypatch):
+    online = weight_copy_online(
+        monkeypatch,
+        tune_on_call=False,
+        weight_copy_idle_calls=1,
+        weight_copy_idle_seconds=0.0,
+    )
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+
+    tuned = online.tune_pending()
+
+    assert (tuned, [backend.key() for backend in online.backends.values()]) == (
+        3,
+        ["FastWeightCopyBackend", "SleepBackend", "SleepBackend"],
+    )
+
+
+def test_reclaims_remove_the_graph_directories_of_dropped_shapes(monkeypatch, tmp_path):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=1, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    online(rows(3))
+
+    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*")) == [".lock", "2"]
+
+
+def test_retune_removes_the_graph_directory_of_the_replaced_backend(monkeypatch, tmp_path):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+
+    online(rows(2))
+
+    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*")) == [".lock", "2"]
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_the_input_copy_runs_out_of_memory(
+    monkeypatch, mocker
+):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    mocker.patch.object(
+        online_tuned_module,
+        "deepcopy",
+        side_effect=[torch.OutOfMemoryError("first"), torch.OutOfMemoryError("again")],
+    )
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_retuning_finds_no_backend(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [WeightCopyBuildFailsLaterBackend(), BuildFailsLaterBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling", weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    monkeypatch.setattr(WeightCopyBuildFailsLaterBackend, "fails", True)
+    monkeypatch.setattr(BuildFailsLaterBackend, "fails", True)
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == [
+        "WeightCopyBuildFailsLaterBackend",
+        "BuildFailsLaterBackend",
+    ]
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_collected_outputs_reject_the_retune(monkeypatch):
+    outputs = {"hidden_states": []}
+    module = appends_to_collected_outputs(outputs)
+    monkeypatch.setattr(
+        online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
+    )
+    online = OnlineTunedModule(module, "doubling", weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    monkeypatch.delitem(sys.modules, "transformers.utils.output_capturing", raising=False)
+    online(rows(1))
+    online(rows(2))
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers.utils.output_capturing",
+        SimpleNamespace(_active_collector=SimpleNamespace(get=lambda: outputs)),
+    )
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_new_shape_that_adds_to_collected_outputs_runs_without_a_backend(monkeypatch):
+    outputs = {"hidden_states": []}
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers.utils.output_capturing",
+        SimpleNamespace(_active_collector=SimpleNamespace(get=lambda: outputs)),
+    )
+    online = OnlineTunedModule(
+        appends_to_collected_outputs(outputs), "doubling", strategy=sleep_strategy(), weight_copy_idle_calls=2
+    )
+
+    online(rows(1))
+
+    assert online.backends == {}
+
+
+def test_shape_that_missed_the_weight_copy_does_not_retry_after_a_failed_retune(monkeypatch, caplog):
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [WeightCopyBuildFailsLaterBackend(), BuildFailsLaterBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling", weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    monkeypatch.setattr(WeightCopyBuildFailsLaterBackend, "fails", True)
+    monkeypatch.setattr(BuildFailsLaterBackend, "fails", True)
+    caplog.set_level(logging.WARNING)
+
+    online(rows(2))
+    online(rows(2))
+
+    assert caplog.text.count("Every backend failed for doubling. This shape keeps its previous backend.") == 1
+
+
+def test_shape_that_missed_the_weight_copy_does_not_retry_after_the_input_copy_fails(monkeypatch, mocker):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    copy = mocker.patch.object(online_tuned_module, "deepcopy", side_effect=torch.OutOfMemoryError("out of memory"))
+
+    online(rows(2))
+    online(rows(2))
+
+    assert copy.call_count == 2
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_retuning_raises(monkeypatch, caplog):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    caplog.set_level(logging.WARNING)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(online_tuned_module, "secure_mkdir", full_disk)
+        online(rows(2))
+        actual = online(rows(2))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 2.0], [2.0, 2.0]]))
+    assert caplog.text.count("Tuning another backend failed for doubling. This shape keeps its previous backend.") == 1
+
+
+def test_retune_keeps_the_published_record_of_the_shape(tmp_path, monkeypatch):
+    monkeypatch.setattr(online_tuned_module, "PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS", 0)
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    before = set((tmp_path / "doubling").glob("*/*/selected_backend.txt"))
+
+    online(rows(2))
+    (selected,) = set((tmp_path / "doubling").glob("*/*/selected_backend.txt")) - before
+    os.utime(selected, ns=(1_000_000_000, 1_000_000_000))
+
+    online(rows(2))
+
+    assert selected.stat().st_mtime_ns != 1_000_000_000
+
+
+def test_new_shape_reclaims_the_least_recently_called_idle_weight_copy(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(
+        monkeypatch,
+        max_active_weight_copies=2,
+        weight_copy_idle_calls=1,
+        weight_copy_idle_seconds=100.0,
+    )
+    online(rows(1))
+    clock.now = 100.0
+    online(rows(2))
+    _, second = online.backends.values()
+    clock.now = 200.0
+
+    online(rows(3))
+
+    assert list(online.backends.values())[0] is second
+
+
+def test_reclaim_logs_a_graph_directory_it_cannot_remove(monkeypatch, tmp_path, caplog):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    (private,) = (tmp_path / "doubling").glob("private-*")
+    graph_dir = private / "0"
+    monkeypatch.setattr(online_tuned_module.shutil, "rmtree", refusing_rmtree)
+    caplog.set_level(logging.WARNING)
+
+    online(rows(3))
+
+    assert f"Cannot remove the graph directory {graph_dir}" in caplog.messages
+
+
+def test_new_shape_does_not_reclaim_an_idle_weight_copy_that_stays_active(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [StaysActiveWeightCopyBackend(), SleepBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling", weight_copy_idle_calls=1, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    next(iter(online.backends.values())).deactivation_tried = False
+
+    online(rows(2))
+
+    assert [(backend.key(), backend.is_active) for backend in online.backends.values()] == [
+        ("FastWeightCopyBackend", True),
+        ("SleepBackend", True),
+    ]
+
+
+def test_idle_weight_copy_holder_stays_when_the_new_shape_selects_a_plain_backend(monkeypatch):
+    def calculate(backend, name, graph_spec, data, profiling_config):
+        rows_count = graph_spec.input_spec.tensor_specs[0].shape[0]
+        throughputs = {
+            (True, 1): 100.0,
+            (True, 2): 1.0,
+            (False, 1): 10.0,
+            (False, 2): 10.0,
+        }
+        throughput = throughputs[backend.holds_weight_copy, rows_count]
+        return 1, throughput, {1: throughput}
+
+    monkeypatch.setattr(
+        "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
+        calculate,
+    )
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=1, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
 class RecordsActiveBackends(torch.nn.Module):
     """Doubles its input and records which backends of `online` are active during each call.
 
@@ -520,6 +1099,29 @@ def test_alternating_xpu_graph_shapes_return_the_module_output():
     ],
 )
 def test_limits_below_one_are_rejected(limits, message):
+    with pytest.raises(ValueError, match=message):
+        OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), **limits)
+
+
+@pytest.mark.parametrize(
+    ("limits", "message"),
+    [
+        ({"weight_copy_idle_calls": -1}, "weight_copy_idle_calls must be at least 0, got -1"),
+        (
+            {"weight_copy_idle_seconds": -1.0},
+            "weight_copy_idle_seconds must be finite and at least 0, got -1.0",
+        ),
+        (
+            {"weight_copy_idle_seconds": float("inf")},
+            "weight_copy_idle_seconds must be finite and at least 0, got inf",
+        ),
+        (
+            {"weight_copy_idle_seconds": float("nan")},
+            "weight_copy_idle_seconds must be finite and at least 0, got nan",
+        ),
+    ],
+)
+def test_invalid_weight_copy_idle_windows_are_rejected(limits, message):
     with pytest.raises(ValueError, match=message):
         OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), **limits)
 
