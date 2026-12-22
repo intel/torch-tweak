@@ -659,36 +659,49 @@ class OnlineTunedModule:
             input_spec=inputs,
             output_spec=SampleMetadata.from_outputs(output, strict=True),
         )
-        was_missed = key in self._missed_weight_copies
+        if previous is None:
+            self._tune_first_shape(key, graph_spec, sample, output)
+        else:
+            self._retune_shape(key, graph_spec, sample, output)
+        return output
+
+    def _tune_first_shape(self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict], output: Any) -> None:
         try:
             backend, graph_dir = self._restore_or_tune(key, graph_spec, sample, output)
         except NoCorrectBackendError:
-            if previous is None:
-                self._mark_failed(key, "Every backend")
-            else:
-                self._keep_missed(key, was_missed)
-                logger.warning(
-                    "%s failed for Every backend. This shape keeps its previous backend.", self._name, exc_info=True
-                )
-        except BaseException:
-            if previous is not None:
-                self._keep_missed(key, was_missed)
-            raise
-        else:
-            if previous is not None:
-                was_missed = key in self._missed_weight_copies
-                self._drop_backend(key)
-                self._keep_missed(key, was_missed)
-            self._graph_dirs[key] = graph_dir
-            self._active[key] = self._backends[key] = backend
-            self._remember_weight_copy_holder(key, backend)
-        return output
+            self._mark_failed(key, "Every backend")
+            return
+        self._commit_backend(key, backend, graph_dir)
 
-    def _keep_missed(self, key: Hashable, missed: bool) -> None:
-        if missed:
-            self._missed_weight_copies.add(key)
+    def _retune_shape(self, key: Hashable, graph_spec: GraphSpec, sample: tuple[tuple, dict], output: Any) -> None:
+        previous_published = (
+            (self._published_dirs[key], self._published_touched.get(key, 0.0)) if key in self._published_dirs else None
+        )
+        self._published_dirs.pop(key, None)
+        self._published_touched.pop(key, None)
+        replaced = False
+        try:
+            backend, graph_dir = self._restore_or_tune(key, graph_spec, sample, output)
+        except NoCorrectBackendError:
+            self._retune_failed(key, "Every backend")
+        except Exception:
+            self._retune_failed(key, "Tuning another backend")
         else:
-            self._missed_weight_copies.discard(key)
+            replaced = True
+            self._drop_previous_backend(key)
+            self._commit_backend(key, backend, graph_dir)
+        finally:
+            if not replaced and previous_published is not None:
+                self._published_dirs[key], self._published_touched[key] = previous_published
+
+    def _commit_backend(self, key: Hashable, backend: Backend, graph_dir: Path) -> None:
+        self._graph_dirs[key] = graph_dir
+        self._active[key] = self._backends[key] = backend
+        self._remember_weight_copy_holder(key, backend)
+
+    def _retune_failed(self, key: Hashable, step: str) -> None:
+        self._missed_weight_copies.discard(key)
+        logger.warning("%s failed for %s. This shape keeps its previous backend.", step, self._name, exc_info=True)
 
     def _defer(self, key: Hashable, inputs: SampleMetadata, args: tuple, kwargs: dict) -> Any:
         """Runs `module` for a new shape and keeps a copy of its inputs for `tune_pending`."""
@@ -852,6 +865,7 @@ class OnlineTunedModule:
 
     def _input_copy_failed(self, key: Hashable, *, keep_backend: bool) -> None:
         if keep_backend:
+            self._missed_weight_copies.discard(key)
             logger.warning(
                 "Copying the inputs failed for %s. This shape keeps its previous backend.", self._name, exc_info=True
             )
@@ -1087,6 +1101,14 @@ class OnlineTunedModule:
             return False
         self._drop_backend(key)
         return True
+
+    def _drop_previous_backend(self, key: Hashable) -> None:
+        """Removes the graph directory and records of the backend that retuning replaced."""
+        self._contexts.pop(key, None)
+        self._last_calls.pop(key, None)
+        graph_dir = self._graph_dirs.pop(key, None)
+        if graph_dir is not None:
+            self._remove_graph_dir(graph_dir)
 
     def _drop_backend(self, key: Hashable) -> None:
         self._backends.pop(key, None)

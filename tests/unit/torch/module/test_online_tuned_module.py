@@ -317,6 +317,17 @@ class FailsToActivateTwiceWeightCopyBackend(FastWeightCopyBackend):
             raise RuntimeError("activation failed")
 
 
+class StaysActiveWeightCopyBackend(FastWeightCopyBackend):
+    """Stays active on its first deactivation, then fails when a new shape tries to drop it."""
+
+    deactivation_tried = False
+
+    def deactivate(self):
+        if self.deactivation_tried:
+            raise RuntimeError("deactivation failed")
+        self.deactivation_tried = True
+
+
 class FailsToBuildLater:
     """Fails to build once `fails` is set."""
 
@@ -481,6 +492,19 @@ def moving_clock(monkeypatch) -> SimpleNamespace:
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr(online_tuned_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
     return clock
+
+
+def appends_to_collected_outputs(outputs):
+    class AppendsToCollectedOutputs(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.linear = doubling()
+
+        def forward(self, x):
+            outputs["hidden_states"].append(x)
+            return self.linear(x)
+
+    return AppendsToCollectedOutputs()
 
 
 def test_new_shape_reclaims_the_weight_copy_of_a_shape_outside_both_windows(monkeypatch):
@@ -671,17 +695,7 @@ def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_retuning_finds
 
 def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_collected_outputs_reject_the_retune(monkeypatch):
     outputs = {"hidden_states": []}
-
-    class AppendsToCollectedOutputs(torch.nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.linear = doubling()
-
-        def forward(self, x):
-            outputs["hidden_states"].append(x)
-            return self.linear(x)
-
-    module = AppendsToCollectedOutputs()
+    module = appends_to_collected_outputs(outputs)
     monkeypatch.setattr(
         online_tuned_module, "default_backends", lambda device: [FastWeightCopyBackend(), SleepBackend()]
     )
@@ -698,6 +712,132 @@ def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_collected_outp
     online(rows(2))
 
     assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "SleepBackend"]
+
+
+def test_new_shape_that_adds_to_collected_outputs_runs_without_a_backend(monkeypatch):
+    outputs = {"hidden_states": []}
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers.utils.output_capturing",
+        SimpleNamespace(_active_collector=SimpleNamespace(get=lambda: outputs)),
+    )
+    online = OnlineTunedModule(
+        appends_to_collected_outputs(outputs), "doubling", strategy=sleep_strategy(), weight_copy_idle_calls=2
+    )
+
+    online(rows(1))
+
+    assert online.backends == {}
+
+
+def test_shape_that_missed_the_weight_copy_does_not_retry_after_a_failed_retune(monkeypatch, caplog):
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [WeightCopyBuildFailsLaterBackend(), BuildFailsLaterBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling", weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    monkeypatch.setattr(WeightCopyBuildFailsLaterBackend, "fails", True)
+    monkeypatch.setattr(BuildFailsLaterBackend, "fails", True)
+    caplog.set_level(logging.WARNING)
+
+    online(rows(2))
+    online(rows(2))
+
+    assert caplog.text.count("Every backend failed for doubling. This shape keeps its previous backend.") == 1
+
+
+def test_shape_that_missed_the_weight_copy_does_not_retry_after_the_input_copy_fails(monkeypatch, mocker):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    copy = mocker.patch.object(online_tuned_module, "deepcopy", side_effect=torch.OutOfMemoryError("out of memory"))
+
+    online(rows(2))
+    online(rows(2))
+
+    assert copy.call_count == 2
+
+
+def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_retuning_raises(monkeypatch, caplog):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    caplog.set_level(logging.WARNING)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(online_tuned_module, "secure_mkdir", full_disk)
+        online(rows(2))
+        actual = online(rows(2))
+
+    torch.testing.assert_close(actual, torch.tensor([[2.0, 2.0], [2.0, 2.0]]))
+    assert caplog.text.count("Tuning another backend failed for doubling. This shape keeps its previous backend.") == 1
+
+
+def test_retune_keeps_the_published_record_of_the_shape(tmp_path, monkeypatch):
+    monkeypatch.setattr(online_tuned_module, "PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS", 0)
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    before = set((tmp_path / "doubling").glob("*/*/selected_backend.txt"))
+
+    online(rows(2))
+    (selected,) = set((tmp_path / "doubling").glob("*/*/selected_backend.txt")) - before
+    os.utime(selected, ns=(1_000_000_000, 1_000_000_000))
+
+    online(rows(2))
+
+    assert selected.stat().st_mtime_ns != 1_000_000_000
+
+
+def test_new_shape_reclaims_the_least_recently_called_idle_weight_copy(monkeypatch):
+    clock = moving_clock(monkeypatch)
+    online = weight_copy_online(
+        monkeypatch,
+        max_active_weight_copies=2,
+        weight_copy_idle_calls=1,
+        weight_copy_idle_seconds=100.0,
+    )
+    online(rows(1))
+    clock.now = 100.0
+    online(rows(2))
+    _, second = online.backends.values()
+    clock.now = 200.0
+
+    online(rows(3))
+
+    assert list(online.backends.values())[0] is second
+
+
+def test_reclaim_logs_a_graph_directory_it_cannot_remove(monkeypatch, tmp_path, caplog):
+    online = weight_copy_online(monkeypatch, weight_copy_idle_calls=2, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    online(rows(2))
+    (private,) = (tmp_path / "doubling").glob("private-*")
+    graph_dir = private / "0"
+    monkeypatch.setattr(online_tuned_module.shutil, "rmtree", refusing_rmtree)
+    caplog.set_level(logging.WARNING)
+
+    online(rows(3))
+
+    assert f"Cannot remove the graph directory {graph_dir}" in caplog.messages
+
+
+def test_new_shape_keeps_an_idle_weight_copy_holder_when_its_deactivation_fails(monkeypatch):
+    monkeypatch.setattr(
+        online_tuned_module,
+        "default_backends",
+        lambda device: [StaysActiveWeightCopyBackend(), SleepBackend()],
+    )
+    online = OnlineTunedModule(doubling(), "doubling", weight_copy_idle_calls=1, weight_copy_idle_seconds=0.0)
+    online(rows(1))
+    next(iter(online.backends.values())).deactivation_tried = False
+
+    online(rows(2))
+
+    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "FastWeightCopyBackend"]
 
 
 def test_idle_weight_copy_holder_stays_when_the_new_shape_selects_a_plain_backend(monkeypatch):
