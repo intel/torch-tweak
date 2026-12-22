@@ -318,7 +318,7 @@ class FailsToActivateTwiceWeightCopyBackend(FastWeightCopyBackend):
 
 
 class StaysActiveWeightCopyBackend(FastWeightCopyBackend):
-    """Stays active on its first deactivation, then fails when a new shape tries to drop it."""
+    """Stays active on its first deactivation, and raises on any later one."""
 
     deactivation_tried = False
 
@@ -825,7 +825,7 @@ def test_reclaim_logs_a_graph_directory_it_cannot_remove(monkeypatch, tmp_path, 
     assert f"Cannot remove the graph directory {graph_dir}" in caplog.messages
 
 
-def test_new_shape_keeps_an_idle_weight_copy_holder_when_its_deactivation_fails(monkeypatch):
+def test_new_shape_does_not_reclaim_an_idle_weight_copy_that_stays_active(monkeypatch):
     monkeypatch.setattr(
         online_tuned_module,
         "default_backends",
@@ -837,7 +837,10 @@ def test_new_shape_keeps_an_idle_weight_copy_holder_when_its_deactivation_fails(
 
     online(rows(2))
 
-    assert [backend.key() for backend in online.backends.values()] == ["FastWeightCopyBackend", "FastWeightCopyBackend"]
+    assert [(backend.key(), backend.is_active) for backend in online.backends.values()] == [
+        ("FastWeightCopyBackend", True),
+        ("SleepBackend", True),
+    ]
 
 
 def test_idle_weight_copy_holder_stays_when_the_new_shape_selects_a_plain_backend(monkeypatch):

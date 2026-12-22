@@ -1013,7 +1013,8 @@ class OnlineTunedModule:
         """Returns the strategy and weight-copy holder to reclaim once a new shape selects a weight copy.
 
         Leaves out the weight-copy backends of the default strategy once `max_active_weight_copies` shapes use one,
-        unless one of them is idle.
+        unless one of them is idle and inactive. A holder that stayed active after its deactivation failed keeps its
+        place, so a new weight copy never exceeds the limit.
         """
         if self._strategy_without_copies is None:
             return self._strategy, None
@@ -1021,7 +1022,7 @@ class OnlineTunedModule:
             self._missed_weight_copies.discard(key)
             return self._strategy, None
         victim = self._reclaimable_weight_copy()
-        if victim is not None:
+        if victim is not None and victim not in self._active:
             self._missed_weight_copies.discard(key)
             return self._strategy, victim
         self._missed_weight_copies.add(key)
@@ -1090,18 +1091,13 @@ class OnlineTunedModule:
         return key not in self._active
 
     def _reclaim_weight_copy(self, victim: Hashable | None, backend: Backend) -> None:
-        if victim is not None and backend.holds_weight_copy and self._drop_for_weight_copy_retune(victim):
+        """Drops the inactive idle holder `victim` once `backend` takes its weight-copy place."""
+        if victim is not None and backend.holds_weight_copy:
+            self._drop_backend(victim)
             logger.info(
                 "%s reclaims the weight-copy place of a shape that no recent call uses, to tune another shape.",
                 self._name,
             )
-
-    def _drop_for_weight_copy_retune(self, key: Hashable) -> bool:
-        """Deactivates and drops the backend of `key` so it tunes again. False when it stays active."""
-        if not self._deactivate_for_retune(key):
-            return False
-        self._drop_backend(key)
-        return True
 
     def _drop_previous_backend(self, key: Hashable) -> None:
         """Removes the graph directory and records of the backend that retuning replaced."""
