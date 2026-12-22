@@ -710,6 +710,33 @@ class OnlineTunedModule:
         self._last_revision = current
         return True
 
+    def _weights_match_baseline(self) -> bool:
+        """Whether every tracked parameter still has the address and version counter of the baseline."""
+        refs = self._weight_refs
+        baseline = self._weight_baseline
+        if refs is None:
+            return baseline is None
+        if baseline is None or len(refs) != len(baseline):
+            return False
+        for index in range(len(refs)):
+            parameter = refs[index]()
+            if parameter is None:
+                return False
+            try:
+                address = parameter.data_ptr()
+            except RuntimeError:
+                # A sparse or nested parameter has no address. The weak reference still finds a replacement.
+                address = id(parameter)
+            try:
+                version = parameter._version
+            except RuntimeError:
+                # An inference tensor has no version counter, and cannot be written in place outside inference mode.
+                version = -1
+            expected_address, expected_version = baseline[index]
+            if address != expected_address or version != expected_version:
+                return False
+        return True
+
     def _weights_changed(self) -> bool:
         if self._revision_changed():
             return True
@@ -718,7 +745,7 @@ class OnlineTunedModule:
         if self._weight_refs is None:
             self._refresh_weights()
             return False
-        return self._weight_signature() != self._weight_baseline
+        return not self._weights_match_baseline()
 
     def _invalidate_weights(self) -> None:
         self.reset()
@@ -738,7 +765,7 @@ class OnlineTunedModule:
         if self._revision_changed():
             self._invalidate_weights()
             return False
-        if not self._track_weights or self._weight_signature() == self._weight_baseline:
+        if not self._track_weights or self._weights_match_baseline():
             return True
         self._deactivate_all_logging_errors(keep=keep)
         for key in [key for key in self._backends if key != keep]:
@@ -797,9 +824,7 @@ class OnlineTunedModule:
         if sample is None:
             return self._run_module(args, kwargs)
         try:
-            output, adds_to_collected_outputs = call_and_check_collected_outputs(
-                lambda: self._run_module(args, kwargs)
-            )
+            output, adds_to_collected_outputs = call_and_check_collected_outputs(lambda: self._run_module(args, kwargs))
             if adds_to_collected_outputs:
                 return self._reject_collected_outputs(key, output, keep_backend=previous is not None)
             graph_spec = GraphSpec(
@@ -917,23 +942,27 @@ class OnlineTunedModule:
         for key in reversed(kept):
             if key in self._active:
                 continue
-            try:
-                with self._contexts[key].applied():
-                    self._backends[key].activate()
-            except Exception:
-                logger.warning("Activating the backend again failed for %s", self._name, exc_info=True)
-                break
-            self._active[key] = self._backends[key]
-            self._mark_published_used(key)
-            weights_changed = self._track_weights and self._weight_signature() != self._weight_baseline
-            if not self._adopt_backend_weight_changes(key):
-                return
-            # The backends that did not activate yet were built on the weights this activation changed.
-            if weights_changed:
+            if not self._activate_again(key):
                 break
         for key in reversed(kept):
             if key in self._active:
                 self._active.move_to_end(key)
+
+    def _activate_again(self, key: Hashable) -> bool:
+        """Activates one backend again. False when the remaining backends must stay inactive."""
+        try:
+            with self._contexts[key].applied():
+                self._backends[key].activate()
+        except Exception:
+            logger.warning("Activating the backend again failed for %s", self._name, exc_info=True)
+            return False
+        self._active[key] = self._backends[key]
+        self._mark_published_used(key)
+        weights_changed = self._track_weights and not self._weights_match_baseline()
+        if not self._adopt_backend_weight_changes(key):
+            return False
+        # The backends that did not activate yet were built on the weights this activation changed.
+        return not weights_changed
 
     def _deactivate_all(self) -> None:
         for active_key in list(self._active):

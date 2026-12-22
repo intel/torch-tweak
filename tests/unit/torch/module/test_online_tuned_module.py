@@ -4692,6 +4692,24 @@ def test_in_place_weight_change_is_detected_and_snapshots_the_new_weights():
     assert strategy.tune_calls == 2
 
 
+def test_in_place_change_to_a_later_parameter_is_detected():
+    module = torch.nn.Linear(2, 2)
+    with torch.no_grad():
+        module.weight.copy_(torch.tensor([[2.0, 0.0], [0.0, 2.0]]))
+        module.bias.copy_(torch.tensor([0.0, 0.0]))
+    strategy = sleep_strategy([SnapshotBackend()])
+    online = OnlineTunedModule(module, "linear", strategy=strategy)
+    online(torch.tensor([[1.0, 3.0]]))
+
+    with torch.no_grad():
+        module.bias.add_(1.0)
+
+    actual = online(torch.tensor([[1.0, 3.0]]))
+
+    torch.testing.assert_close(actual, torch.tensor([[3.0, 7.0]]))
+    assert strategy.tune_calls == 2
+
+
 def test_steady_state_tunes_once():
     strategy = sleep_strategy([SnapshotBackend()])
     online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
