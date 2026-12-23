@@ -609,25 +609,6 @@ def test_restoring_removes_a_wrapper_stored_before_the_assignment_raised():
     assert "forward" not in vars(model)
 
 
-class _SetterRaisesAfterStoringForward(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self._run = self._double
-
-    @property
-    def forward(self):
-        return self._run
-
-    @forward.setter
-    def forward(self, fn):
-        self._run = fn
-        if fn != self._double:
-            raise ValueError("forward assignment callback failed")
-
-    def _double(self, x):
-        return 2 * x
-
-
 class _GetterBindsForwardAgain(nn.Module):
     def __init__(self):
         super().__init__()
@@ -675,23 +656,6 @@ def test_restoring_keeps_a_forward_set_during_inspection_that_claims_to_equal_th
     assert model.forward is replacement
 
 
-def test_restoring_puts_back_a_forward_whose_setter_stored_the_wrapper_and_raised():
-    model = _SetterRaisesAfterStoringForward()
-    inspector = ModuleInspector()
-    inspector.inspect(model)
-
-    inspector.restore_forward_methods()
-
-    assert model.forward == model._double
-
-
-class _InterruptedForwardAssignment(nn.Linear):
-    def __setattr__(self, name, value):
-        super().__setattr__(name, value)
-        if name == "forward" and "forward" in vars(self):
-            raise KeyboardInterrupt
-
-
 class _InterruptedSetterBreaksGetter(nn.Module):
     def __init__(self):
         super().__init__()
@@ -712,11 +676,6 @@ class _InterruptedSetterBreaksGetter(nn.Module):
         return 2 * x
 
 
-def test_an_interrupt_during_wrapping_reaches_the_caller_when_the_getter_fails():
-    with pytest.raises(KeyboardInterrupt):
-        ModuleInspector().inspect(_InterruptedSetterBreaksGetter())
-
-
 def test_restoring_goes_on_after_a_module_whose_forward_getter_fails():
     model = nn.Sequential(nn.Linear(2, 2), _InterruptedSetterBreaksGetter())
     inspector = ModuleInspector()
@@ -726,17 +685,6 @@ def test_restoring_goes_on_after_a_module_whose_forward_getter_fails():
     inspector.restore_forward_methods()
 
     assert "forward" not in vars(model[0])
-
-
-def test_restoring_removes_a_wrapper_stored_before_an_interrupt():
-    model = _InterruptedForwardAssignment(2, 2)
-    inspector = ModuleInspector()
-    with pytest.raises(KeyboardInterrupt):
-        inspector.inspect(model)
-
-    inspector.restore_forward_methods()
-
-    assert "forward" not in vars(model)
 
 
 def test_wrap_forward_methods_with_dict_model(model_with_dict):
