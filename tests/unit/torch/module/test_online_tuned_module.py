@@ -109,6 +109,39 @@ def test_first_call_tunes_its_shapes():
     assert [type(backend) for backend in online.backends.values()] == [SleepBackend]
 
 
+def test_borrowed_module_strategy_uses_min_speedup():
+    strategy = online_tuned_module.borrowed_module_strategy(torch.device("cpu"), min_speedup=1.04)
+
+    assert "min speedup over eager: 1.04" in strategy.describe().splitlines()
+
+
+def test_modules_with_different_min_speedup_tune_separately(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(online_tuned_module, "default_backends", lambda device: [SleepBackend(sleep_time=0.0)])
+    monkeypatch.setattr(
+        "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
+        lambda backend, *args: (1, 100.0, {1: 100.0}),
+    )
+    sample = torch.tensor([[1.0, 3.0]])
+
+    OnlineTunedModule(doubling(), "doubling", min_speedup=1.01)(sample)
+    OnlineTunedModule(doubling(), "doubling", min_speedup=1.04)(sample)
+
+    assert caplog.text.count("Executing strategy") == 2
+    assert len(list((tmp_path / "doubling").glob("*/*/selected_backend.txt"))) == 2
+
+
+@pytest.mark.parametrize("min_speedup", [0.5, float("nan")])
+def test_min_speedup_below_one_is_rejected(min_speedup):
+    with pytest.raises(ValueError, match="min_speedup must be at least 1"):
+        OnlineTunedModule(doubling(), "doubling", min_speedup=min_speedup)
+
+
+@pytest.mark.parametrize("min_speedup", [1.01, 1.04])
+def test_min_speedup_with_a_strategy_is_rejected(min_speedup):
+    with pytest.raises(ValueError, match="not both"):
+        OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy(), min_speedup=min_speedup)
+
+
 def test_shapes_of_the_same_rank_are_tuned_apart():
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
 

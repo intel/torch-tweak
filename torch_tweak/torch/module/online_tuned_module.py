@@ -48,6 +48,7 @@ from torch_tweak.torch.module.tunable_module import sanitize_model_name
 from torch_tweak.torch.task.correctness import CorrectnessMismatchError, check_outputs_match
 from torch_tweak.torch.tune_strategy import HighestThroughputStrategy, NoCorrectBackendError
 from torch_tweak.torch.tune_strategy.default_backends import default_backends
+from torch_tweak.torch.tune_strategy.highest_throughput_strategy import DEFAULT_MIN_SPEEDUP
 from torch_tweak.torch.tune_strategy.tune_strategy import TuneStrategy
 from torch_tweak.torch.utils.compile import RecompileLimitError
 from torch_tweak.torch.utils.memory import keep_process_state
@@ -67,7 +68,12 @@ PUBLISHED_MARKER_TOUCH_INTERVAL_SECONDS = 60
 PUBLISHED_NAME = re.compile(r"[0-9a-f]{16}")
 
 
-def borrowed_module_strategy(device: torch.device, *, weight_copies: bool = True) -> HighestThroughputStrategy:
+def borrowed_module_strategy(
+    device: torch.device,
+    *,
+    weight_copies: bool = True,
+    min_speedup: float = DEFAULT_MIN_SPEEDUP,
+) -> HighestThroughputStrategy:
     """Measures every default backend for `device` and keeps the fastest, without moving the module.
 
     OpenVINO keeps the module on its device after conversion, so the backends tuned for other shapes keep
@@ -82,7 +88,7 @@ def borrowed_module_strategy(device: torch.device, *, weight_copies: bool = True
         for backend in default_backends(device)
         if weight_copies or not backend.holds_weight_copy
     ]
-    strategy = HighestThroughputStrategy(backends=backends)
+    strategy = HighestThroughputStrategy(backends=backends, min_speedup=min_speedup)
     strategy.enable_find_max_batch_size(False)
     return strategy
 
@@ -382,6 +388,7 @@ class OnlineTunedModule:
         strategy: TuneStrategy | None = None,
         device: torch.device | None = None,
         *,
+        min_speedup: float | None = None,
         max_active_shapes: int = 4,
         max_active_weight_copies: int = 1,
         weight_copy_idle_calls: int = 10,
@@ -396,7 +403,7 @@ class OnlineTunedModule:
         Args:
             module: Module with all its parameters and buffers on `device`.
             name: Names the cache directory of the private and the published graphs.
-            strategy: Tunes each new shape. Defaults to `borrowed_module_strategy(device)`.
+            strategy: Tunes each new shape. Defaults to `borrowed_module_strategy(device, min_speedup)`.
                 Its backends must leave `module` and its weights on `device`, at the same addresses, since an
                 active XPU graph of another shape keeps reading them.
                 `OpenVINOBackendConfig(offload_module=False)` and `TorchAOBackendConfig(offload_module=False)`
@@ -404,6 +411,9 @@ class OnlineTunedModule:
                 A call that tunes and finds a parameter or buffer moved off `device` raises `ValueError`.
             device: Device to tune and run on. Defaults to the device of the module parameters, or of its
                 buffers when it has no parameters.
+            min_speedup: The throughput of another backend over that of `TorchEagerBackend` at which it wins
+                with the default strategy. `None` uses `DEFAULT_MIN_SPEEDUP`, 1.01. Pass either `min_speedup`
+                or `strategy`, not both.
             max_active_shapes: Shapes whose backends stay active at once. Each active XPU graph keeps its own
                 memory pool. Lower it when the owner of the module runs out of device memory, or when
                 "Lower max_active_shapes" is logged.
@@ -438,11 +448,14 @@ class OnlineTunedModule:
 
         Raises:
             TypeError: `revision` is not callable.
-            ValueError: `max_active_shapes`, `max_active_weight_copies`, or `max_pending_shapes` is below 1, or
+            ValueError: `min_speedup` and `strategy` are both passed, or `min_speedup` is below 1 or NaN,
+                `max_active_shapes`, `max_active_weight_copies`, or `max_pending_shapes` is below 1, or
                 `TORCH_TWEAK_PUBLISHED_CACHE_MAX_BYTES` is not a non-negative integer.
         """
         if revision is not None and not callable(revision):
             raise TypeError(f"revision must be a callable returning an int, got {type(revision).__name__}")
+        if strategy is not None and min_speedup is not None:
+            raise ValueError("Pass either min_speedup or strategy, not both")
         if max_active_shapes < 1 or max_active_weight_copies < 1:
             raise ValueError(
                 "max_active_shapes and max_active_weight_copies must be at least 1,"
@@ -470,9 +483,12 @@ class OnlineTunedModule:
             raise ValueError(
                 f"Every parameter and buffer must be on {self._device} before tuning. Not on it: {misplaced[:3]}"
             )
-        self._strategy = strategy or borrowed_module_strategy(self._device)
+        strategy_min_speedup = DEFAULT_MIN_SPEEDUP if min_speedup is None else min_speedup
+        self._strategy = strategy or borrowed_module_strategy(self._device, min_speedup=strategy_min_speedup)
         self._strategy_without_copies = (
-            None if strategy else borrowed_module_strategy(self._device, weight_copies=False)
+            None
+            if strategy
+            else borrowed_module_strategy(self._device, weight_copies=False, min_speedup=strategy_min_speedup)
         )
         self._backends: dict[Hashable, Backend] = {}
         # Least recently used first. A key is present only while its backend is active.

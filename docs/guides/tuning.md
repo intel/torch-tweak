@@ -239,6 +239,10 @@ with torch.no_grad():
     module(torch.randn(4, 32, device="xpu"))  # runs the selected backend
 ```
 
+`OnlineTunedModule` tunes with `HighestThroughputStrategy` by default.
+Another backend beats eager only when it is at least `min_speedup` (default 1.01) times faster.
+Pass `min_speedup=1.04` to require 4% over eager, or pass a custom `strategy` instead.
+
 A server often runs one call on dummy inputs at startup, to warm up or to profile memory.
 Run it inside `untuned()`, so shapes that no request repeats are not tuned:
 

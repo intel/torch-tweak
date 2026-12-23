@@ -244,15 +244,25 @@ def test_tune_fails_with_the_last_error_when_no_backend_reactivates(torch_device
     assert str(raised.value.__cause__) == "RuntimeError: Reactivate failed"
 
 
+def stub_throughputs(monkeypatch, throughputs: dict[Backend, float]) -> None:
+    """Makes the strategy measure each backend at a fixed throughput, without timing it."""
+    by_description = {backend.describe(): throughput for backend, throughput in throughputs.items()}
+
+    def calculate(backend, *args):
+        throughput = by_description[backend.describe()]
+        return 1, throughput, {1: throughput}
+
+    monkeypatch.setattr(
+        "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
+        calculate,
+    )
+
+
 def select_with_throughputs(
     monkeypatch, torch_device, tmp_path, throughputs: dict[Backend, float], **strategy_kwargs
 ) -> Backend:
     """Tunes over the keys of `throughputs`, each profiled at its value in samples/s."""
-    by_description = {backend.describe(): throughput for backend, throughput in throughputs.items()}
-    monkeypatch.setattr(
-        "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
-        lambda backend, *args: (1, by_description[backend.describe()], {1: by_description[backend.describe()]}),
-    )
+    stub_throughputs(monkeypatch, throughputs)
     strategy = HighestThroughputStrategy(backends=list(throughputs), **strategy_kwargs)
     strategy.enable_find_max_batch_size(False)
     strategy.enable_correctness_check(False)
@@ -341,22 +351,11 @@ def test_backend_whose_output_differs_from_the_module_is_rejected(torch_device, 
     assert selected.name == "SleepBackend with sleep time 0.01"
 
 
-def stub_throughputs(monkeypatch, throughputs: dict[type[Backend], float]) -> None:
-    """Makes the strategy measure each backend class at a fixed throughput, without timing it."""
-
-    def calculate(backend, *args):
-        throughput = throughputs[type(backend)]
-        return 1, throughput, {1: throughput}
-
-    monkeypatch.setattr(
-        "torch_tweak.torch.tune_strategy.highest_throughput_strategy.calculate_highest_throughput_for_backend",
-        calculate,
-    )
-
-
 def test_backend_within_the_dtype_tolerance_of_the_module_is_kept(torch_device, tmp_path, monkeypatch):
-    strategy = HighestThroughputStrategy(backends=[OffsetBackend(1e-4), SleepBackend(sleep_time=1e-2)])
-    stub_throughputs(monkeypatch, {OffsetBackend: 100.0, SleepBackend: 1.0})
+    offset = OffsetBackend(1e-4)
+    sleep = SleepBackend(sleep_time=1e-2)
+    strategy = HighestThroughputStrategy(backends=[offset, sleep])
+    stub_throughputs(monkeypatch, {offset: 100.0, sleep: 1.0})
 
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
@@ -364,8 +363,10 @@ def test_backend_within_the_dtype_tolerance_of_the_module_is_kept(torch_device, 
 
 
 def test_backend_within_its_own_output_tolerance_is_kept(torch_device, tmp_path, monkeypatch):
-    strategy = HighestThroughputStrategy(backends=[TolerantOffsetBackend(1.0), SleepBackend(sleep_time=1e-2)])
-    stub_throughputs(monkeypatch, {TolerantOffsetBackend: 100.0, SleepBackend: 1.0})
+    offset = TolerantOffsetBackend(1.0)
+    sleep = SleepBackend(sleep_time=1e-2)
+    strategy = HighestThroughputStrategy(backends=[offset, sleep])
+    stub_throughputs(monkeypatch, {offset: 100.0, sleep: 1.0})
 
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
@@ -373,9 +374,11 @@ def test_backend_within_its_own_output_tolerance_is_kept(torch_device, tmp_path,
 
 
 def test_backend_that_differs_is_kept_when_the_correctness_check_is_disabled(torch_device, tmp_path, monkeypatch):
-    strategy = HighestThroughputStrategy(backends=[OffsetBackend(1.0), SleepBackend(sleep_time=1e-2)])
+    offset = OffsetBackend(1.0)
+    sleep = SleepBackend(sleep_time=1e-2)
+    strategy = HighestThroughputStrategy(backends=[offset, sleep])
     strategy.enable_correctness_check(False)
-    stub_throughputs(monkeypatch, {OffsetBackend: 100.0, SleepBackend: 1.0})
+    stub_throughputs(monkeypatch, {offset: 100.0, sleep: 1.0})
 
     selected = tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
@@ -411,9 +414,11 @@ def test_backend_that_is_wrong_on_the_second_sample_is_rejected(torch_device, tm
 
 
 def test_module_with_changing_outputs_skips_the_comparison_with_it(torch_device, tmp_path, caplog, monkeypatch):
-    strategy = HighestThroughputStrategy(backends=[OffsetBackend(1.0), SleepBackend(sleep_time=1e-2)])
+    offset = OffsetBackend(1.0)
+    sleep = SleepBackend(sleep_time=1e-2)
+    strategy = HighestThroughputStrategy(backends=[offset, sleep])
     strategy.enable_find_max_batch_size(False)
-    stub_throughputs(monkeypatch, {OffsetBackend: 100.0, SleepBackend: 1.0})
+    stub_throughputs(monkeypatch, {offset: 100.0, sleep: 1.0})
     sample = torch.tensor([[1.0, 3.0]], device=torch_device)
     graph_spec = GraphSpec(
         name="counting",
