@@ -16,6 +16,7 @@ from torch_tweak.torch.module.graph_spec import GraphSpec
 from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.tune_strategy.extension import TuneStrategyFindMaxBatchSizeExtension
 from torch_tweak.torch.tune_strategy.tune_strategy import NoCorrectBackendError
+from torch_tweak.torch.utils.xpu import raise_if_device_failed
 from torch_tweak.utils.logging import control_output, log
 from torch_tweak.utils.timer import Timer
 
@@ -65,10 +66,11 @@ class OneBackendStrategy(TuneStrategyFindMaxBatchSizeExtension):
                 log("✅ Selected backend: %s", backend.describe(), sink=self._sink)
                 return backend
             except Exception as exc:
+                self._log_failure(exc, log_file)
+                raise_if_device_failed(exc)
                 cause = self._summarize_failure(exc)
                 if backend is not None and backend.is_active:
                     backend.deactivate()
-                self._log_failure(exc, log_file)
                 module.to(device)  # move module back to device as failed backend could move it to cpu
         # The traceback of the raised error keeps this frame, so it must not reference the failed backend.
         del backend

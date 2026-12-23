@@ -28,6 +28,7 @@ from torch_tweak.torch.tune_strategy.tune_strategy import (
     TuneStrategy,
 )
 from torch_tweak.torch.utils.module import get_module_device, offload
+from torch_tweak.torch.utils.xpu import raise_if_device_failed, stop_on_device_failure
 from torch_tweak.utils.permissions import secure_mkdir
 from torch_tweak.utils.system_monitor import SystemMonitor
 
@@ -283,6 +284,7 @@ class TunableModule(wrapt.CallableObjectProxy):
         if self._self_state == ModuleState.TUNED:
             self._offload(cast(TunedModule, self._self_wrapper).backends)
 
+    @stop_on_device_failure()
     def tune(
         self,
         device: torch.device | None = None,
@@ -344,7 +346,8 @@ class TunableModule(wrapt.CallableObjectProxy):
                     self._activate_wrapper(tuned)
                     if offload:
                         self._offload(backends)
-                except Exception:
+                except Exception as error:
+                    raise_if_device_failed(error)
                     tuned.deactivate()
                     raise
                 self._self_prev_recording = recording
@@ -436,6 +439,10 @@ class TunableModule(wrapt.CallableObjectProxy):
         try:
             self._restore_original_forward()
             result = self._self_wrapper(*args, **kwargs)
+        except Exception as error:
+            # A `try` instead of `stop_on_device_failure`, which costs a generator on every call.
+            raise_if_device_failed(error)
+            raise
         finally:
             self._proxy_forward()
 

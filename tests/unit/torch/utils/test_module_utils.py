@@ -6,11 +6,16 @@
 
 """Unit tests for PyTorch module utilities."""
 
+import threading
+import time
+
 import pytest
 import torch
 import torch.nn as nn
 
+from tests.toy_backends import LEVEL_ZERO_OUT_OF_DEVICE_MEMORY
 from tests.utilities.helpers import requires_xpu
+from torch_tweak.torch.utils import module as module_utils
 from torch_tweak.torch.utils.module import (
     count_parameters,
     format_num_parameters,
@@ -287,3 +292,71 @@ def test_offload_gpu_to_cpu_to_meta(device):
         f"After CPU: {gpu_memory_after_cpu_offload / 1e6:.2f} MB, "
         f"After meta: {gpu_memory_final / 1e6:.2f} MB"
     )
+
+
+def _three_buffers() -> nn.Module:
+    module = nn.Module()
+    module.register_buffer("a", torch.zeros(1))
+    module.register_buffer("b", torch.zeros(2))
+    module.register_buffer("c", torch.zeros(3))
+    return module
+
+
+def test_fingerprint_copies_the_tensors_on_the_calling_thread(monkeypatch):
+    copying_threads = []
+    host_values = module_utils._host_values
+
+    def recording_host_values(tensor):
+        copying_threads.append(threading.current_thread())
+        return host_values(tensor)
+
+    monkeypatch.setattr(module_utils, "_host_values", recording_host_values)
+
+    weights_fingerprint(_three_buffers())
+
+    assert copying_threads == [threading.current_thread()] * 3
+
+
+def test_fingerprint_starts_no_copy_after_a_failed_copy(monkeypatch):
+    copied_sizes = []
+
+    def host_values(tensor):
+        copied_sizes.append(tensor.numel())
+        if tensor.numel() == 2:
+            raise RuntimeError(LEVEL_ZERO_OUT_OF_DEVICE_MEMORY)
+        return tensor.reshape(-1)
+
+    monkeypatch.setattr(module_utils, "_host_values", host_values)
+
+    with pytest.raises(RuntimeError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        weights_fingerprint(_three_buffers())
+
+    assert copied_sizes == [1, 2]
+
+
+def test_fingerprint_keeps_at_most_one_copy_per_thread_waiting(monkeypatch):
+    copies = []
+    hashes = []
+    waiting = []
+    host_values = module_utils._host_values
+    host_digest = module_utils._host_digest
+
+    def counting_host_values(tensor):
+        waiting.append(len(copies) - len(hashes))
+        copies.append(tensor)
+        return host_values(tensor)
+
+    def slow_host_digest(values):
+        time.sleep(0.02)
+        hashes.append(values)
+        return host_digest(values)
+
+    monkeypatch.setattr(module_utils, "_host_values", counting_host_values)
+    monkeypatch.setattr(module_utils, "_host_digest", slow_host_digest)
+    module = nn.Module()
+    for index in range(module_utils.FINGERPRINT_THREADS + 2):
+        module.register_buffer(f"b{index}", torch.zeros(1))
+
+    weights_fingerprint(module)
+
+    assert max(waiting) < module_utils.FINGERPRINT_THREADS

@@ -12,7 +12,13 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tests.toy_backends import AllocateThenFailBackend, AllocatingBackend, MemoryProbeBackend, OffsetBackend
+from tests.toy_backends import (
+    AllocateThenFailBackend,
+    AllocatingBackend,
+    DeviceFailsBackend,
+    MemoryProbeBackend,
+    OffsetBackend,
+)
 from tests.toy_models.torch_models import toy_on_xpu
 from tests.utilities.helpers import requires_xpu, tune_identity
 from torch_tweak.torch.backend.backend import Backend
@@ -21,6 +27,7 @@ from torch_tweak.torch.module.recording_module import Sample
 from torch_tweak.torch.tune_strategy.extension import TuneStrategyFindMaxBatchSizeExtension
 from torch_tweak.torch.tune_strategy.one_backend_strategy import OneBackendStrategy
 from torch_tweak.torch.tune_strategy.tune_strategy import NoCorrectBackendError
+from torch_tweak.torch.utils.xpu import DeviceFailedError
 
 
 @pytest.fixture
@@ -141,3 +148,10 @@ def test_backend_whose_output_differs_from_the_module_is_rejected(torch_device, 
         tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
 
     assert "differs from the expected output" in str(raised.value.__cause__)
+
+
+def test_device_failure_is_raised_instead_of_no_correct_backend(torch_device, tmp_path):
+    strategy = OneBackendStrategy(DeviceFailsBackend())
+
+    with pytest.raises(DeviceFailedError, match="UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+        tune_identity(strategy, torch_device, tmp_path, torch.tensor([[1.0, 3.0]], device=torch_device))
