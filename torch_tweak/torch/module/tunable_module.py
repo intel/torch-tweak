@@ -208,6 +208,7 @@ class TunableModule(wrapt.CallableObjectProxy):
                 # continue with previous recording
                 self._self_wrapper = self._self_prev_recording
                 self._self_prev_recording = None
+            MODULE_REGISTRY.register(self._self_name, self)
 
     def activate(self):
         """Activates the module backends."""
@@ -223,6 +224,16 @@ class TunableModule(wrapt.CallableObjectProxy):
         if self._self_state == ModuleState.TUNED:
             wrapper = cast(TunedModule, self._self_wrapper)
             wrapper.deactivate()
+
+    def cleanup(self) -> None:
+        """Releases temporary samples held by this module."""
+        if self._self_state == ModuleState.RECORDING:
+            cast(RecordingModule, self._self_wrapper).cleanup()
+            self._self_state = ModuleState.PASSTHROUGH
+            self._self_wrapper = PassthroughModule(self.__wrapped__, self._self_device)
+        if self._self_prev_recording is not None:
+            self._self_prev_recording.cleanup()
+            self._self_prev_recording = None
 
     @staticmethod
     def is_state_dict_valid(state_dict: dict):

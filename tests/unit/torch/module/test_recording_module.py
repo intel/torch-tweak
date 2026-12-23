@@ -17,17 +17,27 @@ class _FirstArgument(torch.nn.Module):
         return args[0]
 
 
-def recording_module(strict_mode):
-    config = TorchTweakConfig()
-    config.max_num_samples_stored = 10
-    config.min_num_samples = 2
-    config.strict_mode = strict_mode
+@pytest.fixture
+def recording_module():
+    recordings = []
 
-    return RecordingModule(_FirstArgument(), "test-module", config)
+    def create(strict_mode=True, module=None):
+        config = TorchTweakConfig()
+        config.max_num_samples_stored = 10
+        config.min_num_samples = 2
+        config.strict_mode = strict_mode
+        module = module or _FirstArgument()
+        recording = RecordingModule(module, "test-module", config)
+        recordings.append(recording)
+        return recording
+
+    yield create
+    for recording in recordings:
+        recording.cleanup()
 
 
 @pytest.mark.parametrize("strict_mode", [True, False])
-def test_recording_module_same_rank_tensors(strict_mode):
+def test_recording_module_same_rank_tensors(strict_mode, recording_module):
     rec_module = recording_module(strict_mode=strict_mode)
     rec_module(torch.tensor(2))
     rec_module(torch.tensor(2))
@@ -35,7 +45,7 @@ def test_recording_module_same_rank_tensors(strict_mode):
     assert len(rec_module.graph_specs) == 1
 
 
-def test_recording_module_same_other_data():
+def test_recording_module_same_other_data(recording_module):
     rec_module = recording_module(strict_mode=True)
     rec_module(1)
     rec_module(1)
@@ -44,7 +54,7 @@ def test_recording_module_same_other_data():
 
 
 @pytest.mark.parametrize("strict_mode", [True, False])
-def test_recording_module_call_different_rank_tensors(strict_mode):
+def test_recording_module_call_different_rank_tensors(strict_mode, recording_module):
     rec_module = recording_module(strict_mode=strict_mode)
     rec_module(torch.tensor(2))
     rec_module(torch.tensor([1, 1]))
@@ -52,7 +62,7 @@ def test_recording_module_call_different_rank_tensors(strict_mode):
     assert len(rec_module.graph_specs) == 2
 
 
-def test_recording_module_same_rank_tensors_different_other_data():
+def test_recording_module_same_rank_tensors_different_other_data(recording_module):
     rec_module = recording_module(strict_mode=True)
     rec_module(torch.tensor(2), "abc")
     rec_module(torch.tensor(2), "xyz")
@@ -60,7 +70,7 @@ def test_recording_module_same_rank_tensors_different_other_data():
     assert len(rec_module.graph_specs) == 2
 
 
-def test_recording_module_call_multiple_graphs():
+def test_recording_module_call_multiple_graphs(recording_module):
     rec_module = recording_module(strict_mode=False)
     rec_module(torch.tensor(42))  # first graph - dtype int
     rec_module(torch.randn(2))  # second graph - dtype fp32
@@ -79,7 +89,7 @@ def test_recording_module_call_multiple_graphs():
     assert rec_module.graph_specs[2].input_spec.tensor_specs[1].max_shape == [2, 3]
 
 
-def test_recording_module_check_is_ready_non_strict():
+def test_recording_module_check_is_ready_non_strict(recording_module):
     rec_module = recording_module(strict_mode=False)
     rec_module(torch.tensor(1))  # first graph, one sample
     assert not rec_module.is_ready_for_optimization
@@ -92,7 +102,7 @@ def test_recording_module_check_is_ready_non_strict():
     assert rec_module.is_ready_for_optimization
 
 
-def test_samples_for_graph():
+def test_samples_for_graph(recording_module):
     rec_module = recording_module(strict_mode=True)
     rec_module(1, torch.tensor(1))  # first graph
     rec_module(1, torch.tensor(1), a=5)  # second graph
@@ -109,13 +119,22 @@ def test_samples_for_graph():
     assert kwargs == {"a": 5}
 
 
-def test_device():
-    model = ToyTorchModel()
-    recording = RecordingModule(model, "test-module")
+def test_device(recording_module):
+    recording = recording_module(module=ToyTorchModel())
     assert recording.device == torch.device("cpu")
 
 
-def test_recording_stores_original_args_and_kwargs():
+def test_cleanup_removes_samples_dir_more_than_once(recording_module):
+    recording = recording_module(module=ToyTorchModel())
+    samples_dir = recording._samples_dir
+
+    recording.cleanup()
+    recording.cleanup()
+
+    assert not samples_dir.exists()
+
+
+def test_recording_stores_original_args_and_kwargs(recording_module):
     """Test that recording stores original args and kwargs before calling the model to avoid side effects."""
 
     class Model(torch.nn.Module):
@@ -124,8 +143,7 @@ def test_recording_stores_original_args_and_kwargs():
             kwargs["cache"] = "not important, should be discarded"
             return args, kwargs
 
-    model = Model()
-    recording = RecordingModule(model, "test-module")
+    recording = recording_module(module=Model())
     recording([], cache=[])
 
     assert len(recording.graph_specs) == 1
@@ -136,7 +154,7 @@ def test_recording_stores_original_args_and_kwargs():
     assert kwargs["cache"] == []
 
 
-def test_recording_raises_error_if_model_is_not_in_inference_mode():
+def test_recording_raises_error_if_model_is_not_in_inference_mode(recording_module):
     """Test that recording raises an error if the model is not in inference mode."""
     rec_module = recording_module(strict_mode=True)
 
@@ -158,9 +176,8 @@ class _CastsItsWeightThenFails(torch.nn.Module):
         raise RuntimeError("fails after the cast")
 
 
-def test_failed_call_records_no_dtype():
-    module = _CastsItsWeightThenFails()
-    rec_module = RecordingModule(module, "test-module", TorchTweakConfig())
+def test_failed_call_records_no_dtype(recording_module):
+    rec_module = recording_module(module=_CastsItsWeightThenFails())
 
     with pytest.raises(RuntimeError, match="fails after the cast"):
         rec_module(torch.ones(1, 2))
