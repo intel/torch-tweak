@@ -6,6 +6,7 @@ import torch
 
 from tests.utilities.helpers import requires_xpu
 from torch_tweak.torch.module.tunable_module import TunableModule
+from torch_tweak.torch.task.correctness import check_outputs_match
 
 XPU = torch.device("xpu")
 
@@ -31,7 +32,9 @@ def test_default_strategy_matches_eager_on_a_static_shape_module():
 
     module.tune(device=XPU)
 
-    torch.testing.assert_close(module(sample), eager, rtol=1e-4, atol=1e-5)
+    # The static module has one graph, so the first backend is the only one.
+    tolerance_floor = next(iter(module.module.backends.values())).output_tolerance
+    check_outputs_match(eager, module(sample), tolerance_floor=tolerance_floor)
 
 
 @pytest.mark.functional
@@ -48,4 +51,6 @@ def test_an_earlier_graph_matches_eager_after_a_later_graph_is_tuned():
 
     module.tune(device=XPU)
 
-    torch.testing.assert_close(module(first), eager_first, rtol=1e-4, atol=1e-5)
+    # Backends are inserted in recording order, so the first one serves the earlier graph.
+    tolerance_floor = next(iter(module.module.backends.values())).output_tolerance
+    check_outputs_match(eager_first, module(first), tolerance_floor=tolerance_floor)
