@@ -24,6 +24,8 @@ jobs:
       COVERAGE_FILE: ${{ github.workspace }}/torch-tweak/.coverage
       # OpenVINO on XPU needs OpenCL on Level Zero, which Battlemage enables only with EnableLEO=1.
       EnableLEO: "1"
+      # TODO: Return to setup-python once the BMG runner leaves Ubuntu 25.10, which it does not support.
+      UV_PYTHON: "3.14"
 
     steps:
       # A separate checkout: the previous checkout can hold files only root can remove.
@@ -49,11 +51,6 @@ jobs:
             echo "::error::uid $(id -u) with groups $(id -G) sees no OpenCL device"
             exit 1
           fi
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.x"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

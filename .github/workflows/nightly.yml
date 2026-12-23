@@ -174,17 +174,13 @@ jobs:
           path: torch-tweak
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
+      # TODO: Return to setup-python once the BMG runner leaves Ubuntu 25.10, which it does not support.
       - name: Create venv
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
+          uv venv --seed --python 3.14 "$RUNNER_TEMP/venv"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       # Install xpu (important!) and dev dependencies (they include tests' deps plus extras for CI).
