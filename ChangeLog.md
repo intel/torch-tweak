@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Changelog
 
-## 0.6.0rc1
+## 0.6.0
 
 **Features**:
 - perf(tweak): try cut depths up to 2 by default (#179)

@@ -105,12 +105,12 @@ jobs:
                   text=True,
               ).strip()
 
+          sections = {"Breaking changes": [], "Features": [], "Fixes": []}
           if changelog_base is not None:
               history = subprocess.check_output(
                   ["git", "log", "--reverse", "--format=%s%x1f%b%x1e", f"{changelog_base}..HEAD"],
                   text=True,
               )
-              sections = {"Breaking changes": [], "Features": [], "Fixes": []}
               for commit in history.split("\x1e"):
                   if not commit.strip():
                       continue
@@ -131,18 +131,37 @@ jobs:
                       continue
                   sections[section].append(f"- {subject}\n")
 
-              changelog = Path("ChangeLog.md")
-              text = changelog.read_text(encoding="utf-8")
-              if re.search(rf"^## {re.escape(version)}$", text, re.MULTILINE):
-                  raise SystemExit(f"ChangeLog.md already contains version {version}")
+          changelog = Path("ChangeLog.md")
+          text = changelog.read_text(encoding="utf-8")
+          if re.search(rf"^## {re.escape(version)}$", text, re.MULTILINE):
+              raise SystemExit(f"ChangeLog.md already contains version {version}")
+          if final_after_rc:
+              candidate_version = candidate_tag[1:]
+              matches = list(re.finditer(rf"^## {re.escape(candidate_version)}$", text, re.MULTILINE))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected one changelog entry for {candidate_version}, got {len(matches)}")
+              heading = matches[0]
+              next_heading = re.search(r"^## ", text[heading.end() :], re.MULTILINE)
+              end = heading.end() + next_heading.start() if next_heading else len(text)
+              entry = f"## {version}" + text[heading.end() : end]
+              for section, bullets in sections.items():
+                  if bullets:
+                      section_heading = re.search(rf"^\*\*{re.escape(section)}\*\*:$", entry, re.MULTILINE)
+                      if section_heading:
+                          entry = entry[: section_heading.end() + 1] + "".join(bullets) + entry[section_heading.end() + 1 :]
+                      else:
+                          entry = entry.rstrip() + f"\n\n**{section}**:\n" + "".join(bullets) + "\n"
+              text = text[: heading.start()] + entry + text[end:]
+          else:
               heading = re.search(r"^## ", text, re.MULTILINE)
               if heading is None:
                   raise SystemExit("Cannot find the previous release in ChangeLog.md")
-              entry = f"## {version}\n\n<!-- Draft: curate these entries before merging; see RELEASE_STEPS.md. -->\n\n"
+              entry = f"## {version}\n\n"
               for section, bullets in sections.items():
                   if bullets:
                       entry += f"**{section}**:\n" + "".join(bullets) + "\n"
-              changelog.write_text(text[: heading.start()] + entry + text[heading.start() :], encoding="utf-8")
+              text = text[: heading.start()] + entry + text[heading.start() :]
+          changelog.write_text(text, encoding="utf-8")
 
 
           def replace_once(path, pattern, replacement):
@@ -197,14 +216,13 @@ jobs:
 
             Updates all fallback versions, regenerates the core and example lockfiles,
             updates the citation version and UTC date, and drafts a changelog when
-            needed. After an RC, the changelog only covers changes since that RC.
+            needed. After an RC, it updates the RC entry for the final release.
 
             Follow [RELEASE_STEPS.md](${{ github.server_url }}/${{ github.repository }}/blob/main/RELEASE_STEPS.md) before merging:
             - [ ] Review all changes since the previous release, including changes
               whose commit titles were not included automatically.
-            - [ ] If this PR adds a changelog draft, keep only user-visible changes,
-              one or two lines per bullet; explain migrations and major-version API
-              changes, and remove the draft comment.
+            - [ ] Review the changelog: keep only user-visible changes, one or two
+              lines per bullet; explain migrations and major-version API changes.
             - [ ] Review dependency changes from the freshly resolved lockfiles.
             - [ ] Verify CI, packaging, and the intended package version.
 

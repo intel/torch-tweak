@@ -41,7 +41,8 @@ on the PR (it starts from `main` again).
 
 The changelog draft groups conventional `feat`/`perf` and `fix`/`security` commits,
 plus breaking changes, since the latest reachable stable release tag. CI, docs,
-tests, and build scopes are excluded.
+tests, and build scopes are excluded. For a final release after an RC, the workflow
+renames the latest RC's changelog entry and adds changes since that RC.
 
 This workflow only prepares the PR. After merging, follow the signing, tagging,
 publishing, and announcement steps below. It does not create a tag or publish packages.
