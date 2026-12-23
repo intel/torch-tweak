@@ -2666,7 +2666,9 @@ When different inputs prefer different depths, run <code>tweak</code> separately
 <p>A depth that fails is reported in <code>result.depths</code> and skipped.
 A module that fails to tune runs its original forward and is not installed.
 A depth where every module fails to tune is skipped.
-When the winning depth fails to install, it is reported in <code>result.depths</code>, and the next best depth is installed.</p>
+When the winning depth fails to install, it is reported in <code>result.depths</code>, and the next best depth is installed.
+A failure of the XPU runtime, such as <code>UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY</code>, raises <code>DeviceFailedError</code> and stops <code>tweak</code>.
+The next work on that device can hang, so start a new process.</p>
 <h2 id="cost">Cost</h2>
 <p>Every depth runs a full tuning pass for its new modules.
 Measurement runs every batch <code>warmup_iterations + measure_iterations</code> times at every depth, and twice more for the baseline.

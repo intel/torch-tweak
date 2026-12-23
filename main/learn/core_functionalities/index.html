@@ -2637,7 +2637,7 @@ It inspects the model, cuts it at every depth up to <code>max_depth</code>, 2 by
 <p>Torch Tweak provides different strategies for selecting the optimal backend configuration. The strategies align with a common interface for the tuning process.</p>
 <p>Not every backend can tune every model - each relies on different compilation technology with its own limitations (e.g., model conversion for OpenVINO, graph breaks in Torch Inductor, unsupported layers in TorchAO). Strategies control how Torch Tweak handles this.</p>
 <h2 id="firstwinsstrategy">FirstWinsStrategy</h2>
-<p>Tries backends in priority order and returns the first one that succeeds. If a backend fails, the strategy moves on to the next candidate instead of aborting.</p>
+<p>Tries backends in priority order and returns the first one that succeeds. If a backend fails, the strategy moves on to the next candidate instead of aborting. A failure of the XPU runtime, such as <code>UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY</code>, raises <code>DeviceFailedError</code> instead, since the next work on the device can hang the process.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">torch_tweak.torch.tune_strategy</span><span class="w"> </span><span class="kn">import</span> <span class="n">FirstWinsStrategy</span>
 <a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
 <a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">strategy</span> <span class="o">=</span> <span class="n">FirstWinsStrategy</span><span class="p">(</span>

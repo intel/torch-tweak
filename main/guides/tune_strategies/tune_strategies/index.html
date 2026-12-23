@@ -2999,7 +2999,7 @@ Without a strategy, tuning on any other device raises <code>ValueError</code>.</
 <li>Maximum performance discovery</li>
 </ul>
 <h2 id="firstwinsstrategy">FirstWinsStrategy</h2>
-<p>Tries backends in priority order and returns the first one that successfully builds and validates. If a backend fails, the strategy moves on to the next candidate instead of aborting. If all backends fail, the error is caught and the original model is used as-is. Without a backend list it tries <code>default_backends(device)</code>: XPU graph, Torch Inductor, OpenVINO, then eager, with XPU graph skipped on CPU. Put a backend earlier only when you want that one to win as soon as it builds.</p>
+<p>Tries backends in priority order and returns the first one that successfully builds and validates. If a backend fails, the strategy moves on to the next candidate instead of aborting. A failure of the XPU runtime, such as <code>UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY</code>, raises <code>DeviceFailedError</code> instead, since the next work on the device can hang the process. If all backends fail, the error is caught and the original model is used as-is. Without a backend list it tries <code>default_backends(device)</code>: XPU graph, Torch Inductor, OpenVINO, then eager, with XPU graph skipped on CPU. Put a backend earlier only when you want that one to win as soon as it builds.</p>
 <h3 id="usage_1">Usage</h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">torch_tweak.torch.backend</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="n">XPUGraphBackend</span><span class="p">,</span>
@@ -3027,7 +3027,8 @@ Without a strategy, tuning on any other device raises <code>ValueError</code>.</
 <ol>
 <li>Tries the first backend (for example, Torch Inductor)</li>
 <li>If successful → uses it, done</li>
-<li>If fails (e.g., unsupported op, conversion error, memory limit) → tries next backend</li>
+<li>If fails (e.g., unsupported op, conversion error, memory limit) → tries next backend
+   A failure of the XPU runtime raises <code>DeviceFailedError</code> and stops.</li>
 <li>Repeats until a backend succeeds or all fail</li>
 </ol>
 <h3 id="when-to-use_1">When to Use</h3>

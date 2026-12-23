@@ -3096,6 +3096,9 @@ The counter is read on each checked call, and <code>reset()</code> records its c
 The first value is read on the first checked call.
 Bump the counter after the change is complete, and keep the callback cheap, thread-safe, and non-raising.
 Use one counter per model, so an update to another model does not drop these shapes.</p>
+<p>A failure of the XPU runtime, such as <code>UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY</code>, raises <code>DeviceFailedError</code> from the call.
+The next work on that device can hang, so a server restarts the worker instead of serving the next request.
+An ordinary <code>torch.OutOfMemoryError</code> from the allocator is not such a failure.</p>
 <p>Each instance tunes in a private directory under <code>&lt;cache dir&gt;/&lt;name&gt;/</code>, which <code>reset()</code> and the end of the process remove.
 The selected backend is then published once to <code>&lt;cache dir&gt;/&lt;name&gt;/&lt;model key&gt;/&lt;digest&gt;/</code>.
 The model key covers every weight value the owner supplies, <code>repr(module)</code>, and the library and hardware versions.
