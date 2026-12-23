@@ -5,6 +5,39 @@ SPDX-License-Identifier: Apache-2.0
 
 # Changelog
 
+## 0.6.0rc1
+
+**Features**:
+- perf(tweak): try cut depths up to 2 by default (#179)
+- feat(openvino): reuse a decomposed IR of the same version (#174)
+- feat(module): run OnlineTunedModule calls without tuning (#188)
+- feat(module): keep the backends of several shapes active (#189)
+- feat(openvino): keep the compiled model next to the IR (#194)
+- feat(module): limit the disk that published selections take (#195)
+- feat(module): defer tuning out of the call that meets a new shape (#190)
+- feat(config): make backend and profiling configs keyword-only (#208)
+- feat(utils): report XPU temperature and clock rate (#206)
+- feat(module): detect weight changes in OnlineTunedModule (#200)
+- feat(openvino): remove use_dynamo, always convert with torch.export (#204)
+- feat(module): let OnlineTunedModule override min_speedup (#209)
+
+**Fixes**:
+- fix(task): warm up each batch size before profiling (#180)
+- fix(deps): require non-forking OpenVINO telemetry (#172)
+- fix(tune): tip x.detach() only for the autograd deepcopy error (#157)
+- fix(openvino): build modules that return an input or one tensor twice (#160)
+- fix(logging): log why tuning failed, as text (#156)
+- fix(module): restore a published backend only when the module matches (#170)
+- fix(tune): select eager over a backend within 1% of its throughput (#192)
+- fix(openvino): probe Level Zero interop before conversion (#187)
+- fix(inspect): keep a wrapped forward a bound method (#158)
+- fix(tune): run eagerly a module whose layers collect hidden states (#159)
+- fix(correctness): accept a few outliers in a large output tensor (#193)
+- fix(tune): refuse a module whose dtype changed since recording (#161)
+- fix(openvino): report an incompatible checkpoint (#205)
+- fix(online): keep weight copies within their limit at selection (#191)
+- fix(tune): stop tuning when the XPU runtime fails (#196)
+
 ## 0.5.1
 
 **Features**:
