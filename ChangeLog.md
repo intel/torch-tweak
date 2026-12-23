@@ -7,8 +7,6 @@ SPDX-License-Identifier: Apache-2.0
 
 ## 0.6.0rc1
 
-<!-- Draft: curate these entries before merging; see RELEASE_STEPS.md. -->
-
 **Features**:
 - perf(tweak): try cut depths up to 2 by default (#179)
 - feat(openvino): reuse a decomposed IR of the same version (#174)
