@@ -438,8 +438,11 @@ class TunableModule(wrapt.CallableObjectProxy):
             self.enable_recording()
         try:
             self._restore_original_forward()
-            with stop_on_device_failure():
-                result = self._self_wrapper(*args, **kwargs)
+            result = self._self_wrapper(*args, **kwargs)
+        except Exception as error:
+            # A `try` instead of `stop_on_device_failure`, which costs a generator on every call.
+            raise_if_device_failed(error)
+            raise
         finally:
             self._proxy_forward()
 

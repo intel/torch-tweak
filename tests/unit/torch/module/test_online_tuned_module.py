@@ -2889,6 +2889,34 @@ def test_device_failure_in_an_inference_out_of_memory_reaches_the_caller():
     assert two.is_active is True
 
 
+class FailsOnTheDeviceNextToOtherShapesAddsOneOnBuildOfThreeRowsBackend(InfersOnTheDeviceNextToOtherShapesBackend):
+    """Adds one to its module's only weight when it builds three rows."""
+
+    def _build(self, module, graph_spec, data, cache_dir):
+        (args, _) = data[0]
+        if args[0].shape[0] == 3:
+            with torch.no_grad():
+                module.weight.add_(1.0)
+        return super()._build(module, graph_spec, data, cache_dir)
+
+
+def test_shape_that_keeps_its_backend_after_a_device_failure_tunes_again_once_the_backend_is_dropped():
+    strategy = sleep_strategy([FailsOnTheDeviceNextToOtherShapesAddsOneOnBuildOfThreeRowsBackend()])
+    online = OnlineTunedModule(doubling(), "doubling", strategy=strategy)
+    online(rows(1))
+    online(rows(2))
+    one, two = online.backends.values()
+    one.neighbors = [two]
+    with pytest.raises(DeviceFailedError):
+        online(rows(1))
+    one.neighbors = ()
+    online(rows(3))
+
+    online(rows(1))
+
+    assert len(online.backends) == 2
+
+
 def test_inference_next_to_one_that_fails_to_deactivate_is_not_run_again():
     online = crowded_inference()
     one, two = online.backends.values()

@@ -7,6 +7,7 @@
 """Unit tests for PyTorch module utilities."""
 
 import threading
+import time
 
 import pytest
 import torch
@@ -331,3 +332,31 @@ def test_fingerprint_starts_no_copy_after_a_failed_copy(monkeypatch):
         weights_fingerprint(_three_buffers())
 
     assert copied_sizes == [1, 2]
+
+
+def test_fingerprint_keeps_at_most_one_copy_per_thread_waiting(monkeypatch):
+    copies = []
+    hashes = []
+    waiting = []
+    host_values = module_utils._host_values
+    host_digest = module_utils._host_digest
+
+    def counting_host_values(tensor):
+        waiting.append(len(copies) - len(hashes))
+        copies.append(tensor)
+        return host_values(tensor)
+
+    def slow_host_digest(values):
+        time.sleep(0.02)
+        hashes.append(values)
+        return host_digest(values)
+
+    monkeypatch.setattr(module_utils, "_host_values", counting_host_values)
+    monkeypatch.setattr(module_utils, "_host_digest", slow_host_digest)
+    module = nn.Module()
+    for index in range(module_utils.FINGERPRINT_THREADS + 2):
+        module.register_buffer(f"b{index}", torch.zeros(1))
+
+    weights_fingerprint(module)
+
+    assert max(waiting) < module_utils.FINGERPRINT_THREADS

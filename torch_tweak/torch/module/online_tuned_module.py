@@ -543,8 +543,13 @@ class OnlineTunedModule:
         New shapes run `module`. Outside `untuned`, they are then tuned, or kept for `tune_pending`
         with `tune_on_call=False`.
         """
-        with keep_process_state(), stop_on_device_failure():
-            return self._call(args, kwargs)
+        with keep_process_state():
+            # A `try` instead of `stop_on_device_failure`, which costs a generator on every call.
+            try:
+                return self._call(args, kwargs)
+            except Exception as error:
+                raise_if_device_failed(error)
+                raise
 
     def tune_pending(self, max_seconds: float | None = None, max_shapes: int | None = None) -> int:
         """Restores or tunes the shapes kept by calls with `tune_on_call=False`, on the calling thread, in arrival order.
@@ -812,20 +817,12 @@ class OnlineTunedModule:
         )
         self._warned_unkeyed.add(error_kind)
 
-    def _raise_if_hash_failed_on_device(self, key: Hashable | None) -> None:
-        try:
-            hash(key)
-        except Exception as error:
-            raise_if_device_failed(error)
-
     def _call(self, args: tuple, kwargs: dict) -> Any:
-        key: Hashable | None = None
         try:
             inputs = SampleMetadata.from_inputs(args, kwargs, strict=True)
             key = _shapes_key(inputs)
             backend = self._backends.get(key)
         except TypeError as error:
-            self._raise_if_hash_failed_on_device(key)
             raise_if_device_failed(error)
             self._warn_unkeyed(error)
             if not self._untuned_depth and self._weights_changed():
@@ -1187,7 +1184,8 @@ class OnlineTunedModule:
 
     def _raise_if_device_failed(self, key: Hashable | None, error: BaseException) -> None:
         if is_device_failure(error):
-            if key is not None:
+            # `_failed` holds only shapes without a backend.
+            if key is not None and key not in self._backends:
                 self._failed.add(key)
             raise_if_device_failed(error)
 
