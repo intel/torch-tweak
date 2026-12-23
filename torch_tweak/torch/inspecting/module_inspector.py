@@ -190,20 +190,23 @@ class ModuleInspector:
         """Stop tracking execution. Collected module info stays available to `get_modules`."""
         for module, wrapped in reversed(self._original_forward.items()):
             wrapped.tracking.on = False
-            if vars(module).get("forward") is wrapped.wrapper:
-                if wrapped.held is not _NOT_IN_DICT:
-                    module.forward = wrapped.held
-                    continue
-                try:
-                    del module.forward
-                except AttributeError:
-                    # A `forward` property with a setter that stores into `__dict__` but no deleter.
+            try:
+                if vars(module).get("forward") is wrapped.wrapper:
+                    if wrapped.held is not _NOT_IN_DICT:
+                        module.forward = wrapped.held
+                        continue
+                    try:
+                        del module.forward
+                    except AttributeError:
+                        # A `forward` property with a setter that stores into `__dict__` but no deleter.
+                        module.forward = wrapped.original
+                elif self._forward_is(module, wrapped.wrapper):
+                    # A descriptor or `__setattr__` stored the wrapper outside `__dict__`, as `torch.jit.TracedModule` does.
                     module.forward = wrapped.original
-            elif self._forward_is(module, wrapped.wrapper):
-                # A descriptor or `__setattr__` stored the wrapper outside `__dict__`, as `torch.jit.TracedModule` does.
-                module.forward = wrapped.original
-            # Otherwise the module replaced or removed the wrapper, as `kernels` does when it kernelizes again, or
-            # rejected it.
+                # Otherwise the module replaced or removed the wrapper, as `kernels` does when it kernelizes again, or
+                # rejected it.
+            except Exception as e:
+                self._debug_error("Failed to restore forward of %s", self._module_info[module].object_path, error=e)
         self._original_forward.clear()
 
     @property

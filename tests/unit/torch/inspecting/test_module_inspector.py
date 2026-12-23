@@ -609,6 +609,32 @@ def test_restoring_removes_a_wrapper_stored_before_the_assignment_raised():
     assert "forward" not in vars(model)
 
 
+class _RejectsRestoredForward(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.forward = self._double
+
+    def _double(self, x):
+        return 2 * x
+
+    def __setattr__(self, name, value):
+        prior = vars(self).get("forward")
+        super().__setattr__(name, value)
+        if name == "forward" and prior is not None and prior is not value:
+            raise ValueError("forward assignment callback failed")
+
+
+def test_restoring_goes_on_after_a_module_rejected_the_restored_forward():
+    model = nn.Sequential(nn.Linear(2, 2), _RejectsRestoredForward())
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert [m for m in model.modules() if "forward" in vars(m)] == [model[1]]
+    assert model[1].forward.__func__ is _RejectsRestoredForward._double
+
+
 class _GetterBindsForwardAgain(nn.Module):
     def __init__(self):
         super().__init__()
