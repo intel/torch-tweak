@@ -1284,6 +1284,7 @@ def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_the_same_decompositi
     torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Creating symlinks requires Windows privileges")
 def test_openvino_backend_with_reuse_ir_converts_an_ir_whose_marker_cannot_be_read(
     decompositions, tmp_path, torch_device
 ):
