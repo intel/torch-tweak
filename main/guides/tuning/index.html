@@ -3031,6 +3031,9 @@ Later calls with the same shapes run the selected backend.</p>
 <a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>    <span class="n">module</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"xpu"</span><span class="p">))</span>  <span class="c1"># runs the model, then tunes shape [4, 32]</span>
 <a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>    <span class="n">module</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"xpu"</span><span class="p">))</span>  <span class="c1"># runs the selected backend</span>
 </code></pre></div>
+<p><code>OnlineTunedModule</code> tunes with <code>HighestThroughputStrategy</code> by default.
+Another backend beats eager only when it is at least <code>min_speedup</code> (default 1.01) times faster.
+Pass <code>min_speedup=1.04</code> to require 4% over eager, or pass a custom <code>strategy</code> instead.</p>
 <p>A server often runs one call on dummy inputs at startup, to warm up or to profile memory.
 Run it inside <code>untuned()</code>, so shapes that no request repeats are not tuned:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="k">with</span> <span class="n">torch</span><span class="o">.</span><span class="n">no_grad</span><span class="p">():</span>
