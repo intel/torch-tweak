@@ -773,6 +773,22 @@ def test_openvino_backend_returns_both_copies_of_a_weight_returned_twice(tmp_pat
     )
 
 
+class _DistinctOutputsModel(nn.Module):
+    def forward(self, x: torch.Tensor) -> dict[str, Any]:
+        return {"a_b": x + 1, "a": {"b": x + 2}, "a_b_1": x + 3}
+
+
+def test_openvino_backend_keeps_distinct_outputs_whose_paths_flatten_to_one_name(tmp_path, torch_device):
+    sample = ((_tensor([[1.0, 2.0]], torch_device),), {})
+    backend = backend_build(OpenVINOBackend(), _DistinctOutputsModel(), [sample], tmp_path, torch_device)
+
+    actual = backend.infer(_tensor([[3.0, 4.0]], torch_device))
+
+    torch.testing.assert_close(actual["a_b"].cpu(), torch.tensor([[4.0, 5.0]]))
+    torch.testing.assert_close(actual["a"]["b"].cpu(), torch.tensor([[5.0, 6.0]]))
+    torch.testing.assert_close(actual["a_b_1"].cpu(), torch.tensor([[6.0, 7.0]]))
+
+
 class _CollidingOutputNamesModel(nn.Module):
     """Returns `y` under two paths that flatten to one name, next to an output named like the renamed duplicate."""
 
