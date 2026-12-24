@@ -253,13 +253,13 @@ class Timer:
         was_silent = self.silent
         original_name = self.name
 
-        self.silent = False
-        self.name = log_message  # Use the message as the name (can be None)
-        self._log(message=_format_duration(elapsed), indent=indent_str)
-
-        # Restore original state
-        self.silent = was_silent
-        self.name = original_name
+        try:
+            self.silent = False
+            self.name = log_message
+            self._log(message=_format_duration(elapsed), indent=indent_str)
+        finally:
+            self.silent = was_silent
+            self.name = original_name
         return elapsed
 
     def checkpoint(self, name: str) -> float:
