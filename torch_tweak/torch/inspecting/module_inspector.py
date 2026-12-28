@@ -443,11 +443,7 @@ class ModuleInspector:
             current = module.forward
         except Exception:
             return False
-        return current is wrapper or (
-            type(current) is MethodType
-            and current.__func__ is wrapper.__func__
-            and current.__self__ is wrapper.__self__
-        )
+        return type(current) is MethodType and current == wrapper
 
     @cache
     @staticmethod
