@@ -205,8 +205,14 @@ class ModuleInspector:
                     module.forward = wrapped.original
                 # Otherwise the module replaced or removed the wrapper, as `kernels` does when it kernelizes again, or
                 # rejected it.
-            except Exception as e:
-                self._debug_error("Failed to restore forward of %s", self._module_info[module].object_path, error=e)
+            except Exception:
+                logger.warning(
+                    "Failed to restore forward of %s",
+                    self._module_info[module].object_path or type(module).__name__,
+                    exc_info=True,
+                )
+                if _get_inspect_debug_raise():
+                    raise
         self._original_forward.clear()
 
     @property

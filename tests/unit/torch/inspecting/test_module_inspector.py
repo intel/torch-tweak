@@ -4,6 +4,7 @@
 #
 # NOTE: This file has been modified by Intel Corporation.
 
+import logging
 from types import MethodType
 
 import pytest
@@ -634,6 +635,29 @@ def test_restoring_goes_on_after_a_module_rejected_the_restored_forward():
 
     assert [m for m in model.modules() if "forward" in vars(m)] == [model[1]]
     assert model[1].forward.__func__ is _RejectsRestoredForward._double
+
+
+def test_restoring_a_rejected_forward_warns_with_the_root_module_and_cause(caplog):
+    model = _RejectsRestoredForward()
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+
+    with caplog.at_level(logging.WARNING):
+        inspector.restore_forward_methods()
+
+    (warning,) = caplog.records
+    assert warning.message == "Failed to restore forward of _RejectsRestoredForward"
+    assert str(warning.exc_info[1]) == "forward assignment callback failed"
+
+
+def test_restoring_a_rejected_forward_raises_when_debug_raise_is_enabled(monkeypatch):
+    model = _RejectsRestoredForward()
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+    monkeypatch.setenv("TORCH_TWEAK_INSPECT_DEBUG_RAISE", "1")
+
+    with pytest.raises(ValueError, match="forward assignment callback failed"):
+        inspector.restore_forward_methods()
 
 
 class _GetterBindsForwardAgain(nn.Module):
