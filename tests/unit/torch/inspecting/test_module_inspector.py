@@ -529,6 +529,7 @@ def test_restoring_goes_on_after_a_module_removed_the_wrapper():
     assert [module for module in model.modules() if "forward" in vars(module)] == []
 
 
+@pytest.mark.skipif(not hasattr(torch.jit, "trace"), reason="TorchScript was removed in PyTorch 2.16")
 def test_restoring_a_traced_module_puts_back_its_script_method():
     traced = torch.jit.trace(nn.Linear(2, 2), torch.ones(1, 2))
     inspector = ModuleInspector()
