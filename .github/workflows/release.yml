@@ -39,7 +39,7 @@ jobs:
             echo "::error::Run this workflow on a release tag."
             exit 1
           fi
-          if ! printf '%s' "${REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$'; then
+          if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$' <<< "${REF_NAME}"; then
             echo "::error::Tag '${REF_NAME}' does not match vX.Y.Z or vX.Y.ZrcN."
             exit 1
           fi
