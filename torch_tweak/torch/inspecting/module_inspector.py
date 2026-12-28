@@ -68,6 +68,15 @@ DEFAULT_INSPECT_DEBUG_RAISE = False
 _NOT_IN_DICT = object()
 
 
+# A separate object keeps the wrapper closure from referencing _WrappedForward and retaining the module in a cycle
+# that only cyclic garbage collection can free.
+@dataclass
+class _Tracking:
+    """Whether a forward wrapper records calls. A wrapper kept elsewhere calls the original once it is off."""
+
+    on: bool = False
+
+
 @dataclass
 class _WrappedForward:
     """The `forward` of one module before `ModuleInspector` wrapped it, and the wrapper it set."""
@@ -76,8 +85,7 @@ class _WrappedForward:
     wrapper: MethodType
     # The `forward` in the `__dict__` of the module, or `_NOT_IN_DICT` when its class provides it.
     held: Any
-    # On only while the inspector tracks calls. A wrapper kept elsewhere calls the original once it is off.
-    tracking: bool = False
+    tracking: _Tracking
 
 
 @dataclass
@@ -184,7 +192,7 @@ class ModuleInspector:
         """Stop tracking execution. Collected module info stays available to `get_modules`."""
         # Restore children first: wrapping runs parent first, and a parent's forward setter can touch its children.
         for module, wrapped in reversed(self._original_forward.items()):
-            wrapped.tracking = False
+            wrapped.tracking.on = False
             try:
                 if vars(module).get("forward") is wrapped.wrapper:
                     if wrapped.held is not _NOT_IN_DICT:
@@ -372,6 +380,7 @@ class ModuleInspector:
             return
 
         original_forward = module.forward
+        tracking = _Tracking()
 
         def _debug_run(module_info: ModuleInfo, exec_parent: ModuleInfo, depth: int = 0):
             if _get_inspect_debug():
@@ -379,7 +388,7 @@ class ModuleInspector:
 
         def wrapped_forward(_module, /, *args, **kwargs):
             # A hook added during inspection, as by Accelerate, can keep the wrapper after restore.
-            if not wrapped.tracking:
+            if not tracking.on:
                 return original_forward(*args, **kwargs)
             module_info = self._module_info[module]
 
@@ -431,10 +440,9 @@ class ModuleInspector:
         wrapper = MethodType(wrapped_forward, module)
         held = vars(module).get("forward", _NOT_IN_DICT)
         # Recorded first: a `__setattr__` or a setter can store the wrapper and then raise.
-        wrapped = _WrappedForward(original_forward, wrapper, held)
-        self._original_forward[module] = wrapped
+        self._original_forward[module] = _WrappedForward(original_forward, wrapper, held, tracking)
         module.forward = wrapper
-        wrapped.tracking = True
+        tracking.on = True
 
     @staticmethod
     def _forward_is(module: torch.nn.Module, wrapper: MethodType) -> bool:
