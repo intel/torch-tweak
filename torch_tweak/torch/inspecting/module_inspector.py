@@ -188,6 +188,7 @@ class ModuleInspector:
 
     def restore_forward_methods(self) -> None:
         """Stop tracking execution. Collected module info stays available to `get_modules`."""
+        # Restore children first: wrapping runs parent first, and a parent's forward setter can touch its children.
         for module, wrapped in reversed(self._original_forward.items()):
             wrapped.tracking.on = False
             try:

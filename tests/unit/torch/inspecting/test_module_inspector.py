@@ -511,6 +511,31 @@ def test_restoring_puts_back_a_forward_set_on_the_module():
     assert vars(model)["forward"] is _doubles
 
 
+class _ChecksChildOnForwardRestore(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.child = nn.Linear(2, 2)
+        self.forward = self._run
+
+    def _run(self, x):
+        return self.child(x)
+
+    def __setattr__(self, name, value):
+        if name == "forward" and "forward" in vars(self):
+            self.child_restored_before_parent = "forward" not in vars(self.child)
+        super().__setattr__(name, value)
+
+
+def test_restoring_puts_back_a_child_before_its_parent():
+    model = _ChecksChildOnForwardRestore()
+    inspector = ModuleInspector()
+    inspector.inspect(model)
+
+    inspector.restore_forward_methods()
+
+    assert model.child_restored_before_parent is True
+
+
 class _RemovesItsForward(nn.Module):
     """Drops the `forward` in its `__dict__` when called, as `kernels` does when it kernelizes again."""
 
