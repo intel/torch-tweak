@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from importlib.util import find_spec
 from pathlib import Path
+from typing import Any
+
+import torch
 
 _NV_ONE_LOGGER_MODULE = "nv_one_logger.training_telemetry.integration.pytorch_lightning"
 _NV_ONE_LOGGER_OLD_SIGNATURE = (
@@ -112,6 +115,22 @@ def nemo_exp_manager_patch_status() -> str:
     modified = patch_nemo_exp_manager()
     status = "patched" if modified else "already patched"
     return f"{path}: {status}"
+
+
+def _run_eagerly(obj: Any, *_args: Any, **_kwargs: Any) -> Any:
+    return obj
+
+
+def patch_torch_jit_script() -> bool:
+    """Make torch.jit.script return its argument on PyTorch builds without TorchScript.
+
+    NeMo decorates functions with @torch.jit.script at import time, and PyTorch 2.16 removed torch.jit.script.
+    Returns True when torch.jit was modified.
+    """
+    if hasattr(torch.jit, "script"):
+        return False
+    torch.jit.script = _run_eagerly
+    return True
 
 
 def patch_dependencies() -> list[str]:
