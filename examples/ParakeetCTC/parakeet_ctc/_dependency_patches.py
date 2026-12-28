@@ -29,6 +29,10 @@ _NEMO_EXP_MANAGER_NEW_IMPORT = (
     "except ImportError:\n"
     "    NeptuneLogger = None"
 )
+# NeMo 3.1.0 and later no longer import NeptuneLogger, so they need no patch.
+_NEMO_EXP_MANAGER_UPSTREAM_IMPORT = (
+    "from lightning.pytorch.loggers import MLFlowLogger, TensorBoardLogger, WandbLogger\n"
+)
 _NEMO_EXP_MANAGER_OLD_NEPTUNE_BLOCK = "    if create_neptune_logger:\n        if neptune_kwargs is None:"
 _NEMO_EXP_MANAGER_NEW_NEPTUNE_BLOCK = (
     "    if create_neptune_logger:\n"
@@ -84,6 +88,8 @@ def patch_nemo_exp_manager() -> bool:
 
     modified = False
     if _NEMO_EXP_MANAGER_NEW_IMPORT not in source:
+        if _NEMO_EXP_MANAGER_UPSTREAM_IMPORT in source:
+            return False
         if _NEMO_EXP_MANAGER_OLD_IMPORT not in source:
             raise RuntimeError(f"Unexpected {_NEMO_EXP_MANAGER_MODULE} logger import in {path}")
         source = source.replace(_NEMO_EXP_MANAGER_OLD_IMPORT, _NEMO_EXP_MANAGER_NEW_IMPORT, 1)
