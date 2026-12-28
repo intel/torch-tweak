@@ -784,7 +784,7 @@ class OnlineTunedModule:
         self.reset()
         self._refresh_weights()
 
-    def _adopt_backend_weight_changes(self, keep: Hashable) -> bool:
+    def _adopt_backend_weight_changes(self, keep: Hashable, weights_changed: bool | None = None) -> bool:
         """Keeps the backend of `keep` after a build or an activation changed the weights.
 
         Another shape may have prepacked or moved them, or `forward` may have changed them while a backend built
@@ -794,11 +794,14 @@ class OnlineTunedModule:
         and the files of `keep`. A change in the caller's revision counter instead calls `reset`, which retries
         the failed shapes, removes the private directory, and drops every shape, including `keep`, since the
         caller's state changed. False then means the revision change dropped `keep`, so the caller must not run it.
+        `weights_changed` is a check the caller already made, so the parameters are not checked twice.
         """
         if self._revision_changed():
             self._invalidate_weights()
             return False
-        if not self._track_weights or self._weights_match_baseline():
+        if weights_changed is None:
+            weights_changed = self._track_weights and not self._weights_match_baseline()
+        if not weights_changed:
             return True
         self._deactivate_all_logging_errors(keep=keep)
         for key in [key for key in self._backends if key != keep]:
@@ -1007,7 +1010,7 @@ class OnlineTunedModule:
         self._active[key] = self._backends[key]
         self._mark_published_used(key)
         weights_changed = self._track_weights and not self._weights_match_baseline()
-        if not self._adopt_backend_weight_changes(key):
+        if not self._adopt_backend_weight_changes(key, weights_changed):
             return False
         # The backends that did not activate yet were built on the weights this activation changed.
         return not weights_changed
