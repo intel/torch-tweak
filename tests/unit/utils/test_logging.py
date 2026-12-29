@@ -9,16 +9,14 @@ import pytest
 from torch_tweak.utils.logging import libraries_logging
 
 
-@pytest.mark.parametrize("fail", [False, True])
-def test_libraries_logging_restores_warning_policy(fail):
+def test_libraries_logging_keeps_warning_filters():
     with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        if fail:
-            with pytest.raises(ValueError, match="load failed"), libraries_logging(True):
-                raise ValueError("load failed")
-        else:
-            with libraries_logging(True):
-                pass
+        warnings.filterwarnings("error", message="set before")
 
-        with pytest.raises(RuntimeWarning, match="invalid result"):
-            warnings.warn("invalid result", RuntimeWarning, stacklevel=1)
+        with libraries_logging(True):
+            warnings.filterwarnings("error", message="set inside")
+
+        with pytest.raises(UserWarning, match="set before"):
+            warnings.warn("set before", stacklevel=1)
+        with pytest.raises(UserWarning, match="set inside"):
+            warnings.warn("set inside", stacklevel=1)

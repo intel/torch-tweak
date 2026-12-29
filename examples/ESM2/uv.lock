@@ -55,15 +55,6 @@ wheels = [
 ]
 
 [[package]]
-name = "colored"
-version = "2.3.2"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/7a/b6/c07f766b24cc3c92e3e24339ccacbc949d004f0fde759cdf24727c5c02bd/colored-2.3.2.tar.gz", hash = "sha256:d6b7f0737a732c54c92b271f2932c91e386238c8b6ded49d4180eed44eb50684", size = 17066, upload-time = "2026-03-28T14:54:19.989Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ee/93/2cfa674b84be707dc0b1653b00f7da9270c78a8fd43f7d80f0d8b1f5ead9/colored-2.3.2-py3-none-any.whl", hash = "sha256:f192e0545b7214f5479031495d14f4a46b29695650c46a50bf5bb8fb5cbd7893", size = 20285, upload-time = "2026-03-28T14:54:17.923Z" },
-]
-
-[[package]]
 name = "dpcpp-cpp-rt"
 version = "2026.2.0"
 source = { registry = "https://download.pytorch.org/whl/xpu" }
@@ -1589,8 +1580,8 @@ requires-dist = [
     { name = "pytest-mock", marker = "extra == 'test'" },
     { name = "pytest-xdist", marker = "extra == 'dev'" },
     { name = "pytest-xdist", marker = "extra == 'test'" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.7" },
-    { name = "ruff", marker = "extra == 'doc'", specifier = "==0.17.7" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.8" },
+    { name = "ruff", marker = "extra == 'doc'", specifier = "==0.17.8" },
     { name = "sentencepiece", marker = "extra == 'dev'", specifier = ">=0.2.1" },
     { name = "sentencepiece", marker = "extra == 'test'", specifier = ">=0.2.1" },
     { name = "tabulate", specifier = ">=0.10.0" },
@@ -1625,7 +1616,6 @@ xpu-stable = [{ name = "torch", specifier = ">=2.13.0", index = "https://downloa
 name = "torch-tweak-esm2-example"
 source = { editable = "." }
 dependencies = [
-    { name = "colored" },
     { name = "protobuf" },
     { name = "sentencepiece" },
     { name = "torch-tweak", extra = ["xpu"] },
@@ -1634,7 +1624,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "colored" },
     { name = "protobuf", specifier = ">=6.33.5" },
     { name = "sentencepiece", specifier = ">=0.2.1" },
     { name = "torch-tweak", extras = ["xpu"], directory = "../../" },
