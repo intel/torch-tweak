@@ -3,8 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # NOTE: This file has been modified by Intel Corporation.
-from parakeet_ctc._dependency_patches import patch_nemo_exp_manager, patch_nv_one_logger, patch_torch_jit_script
+from parakeet_ctc._dependency_patches import patch_nv_one_logger, patch_torch_jit_script
 
 patch_nv_one_logger()
-patch_nemo_exp_manager()
 patch_torch_jit_script()
