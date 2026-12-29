@@ -1,0 +1,5560 @@
+{
+ "case": {
+  "name": "wav2vec2-5s",
+  "family": "Speech recognition",
+  "model": "facebook/wav2vec2-base-960h",
+  "inputs": "5 s audio",
+  "dtype": "bfloat16",
+  "batch_size": 1,
+  "tweak_kwargs": {}
+ },
+ "environment": {
+  "gpu": "Intel(R) Arc(TM) B580 Graphics",
+  "gpu_memory_gib": 11.9,
+  "gpu_driver": "1.17.39758+17",
+  "driver_packages": {
+   "intel-opencl-icd": "26.35.39758.17-1~26.04~ppa1",
+   "libze-intel-gpu1": "26.35.39758.17-1~26.04~ppa1",
+   "libze1": "1.32.0-1~26.04~ppa1"
+  },
+  "cpu": "Intel(R) Xeon(R) w9-3575X",
+  "os": "Ubuntu 26.04 LTS",
+  "kernel": "7.0.0-14-generic",
+  "python": "3.14.8",
+  "packages": {
+   "torch-tweak": "0.5.1",
+   "torch": "2.15.0+xpu",
+   "torchao": "0.18.0+xpu",
+   "openvino": "2026.5.0",
+   "triton-xpu": "3.9.0",
+   "intel-sycl-rt": "2026.1.2",
+   "timm": "1.0.31",
+   "transformers": "5.26.0",
+   "diffusers": "0.43.0",
+   "numpy": "2.5.5"
+  },
+  "env": {
+   "EnableLEO": "1",
+   "ZE_AFFINITY_MASK": "0"
+  }
+ },
+ "tweak_time_s": 741.1078395908698,
+ "result": {
+  "baseline_s": 0.0043590981513261795,
+  "best_depth": 0,
+  "tuned_s": 0.0034274873323738575,
+  "depths": [
+   {
+    "depth": 0,
+    "modules": [
+     ""
+    ],
+    "latency_s": 0.0034274873323738575,
+    "error": null
+   },
+   {
+    "depth": 1,
+    "modules": [
+     ".wav2vec2",
+     ".lm_head",
+     ".dropout"
+    ],
+    "latency_s": 0.003401789115741849,
+    "error": null
+   },
+   {
+    "depth": 2,
+    "modules": [
+     ".wav2vec2.encoder",
+     ".wav2vec2.feature_extractor",
+     ".wav2vec2.feature_projection",
+     ".lm_head",
+     ".dropout"
+    ],
+    "latency_s": 0.0035812610294669867,
+    "error": null
+   },
+   {
+    "depth": 3,
+    "modules": [
+     ".wav2vec2.encoder.pos_conv_embed",
+     ".wav2vec2.encoder.layers.0",
+     ".wav2vec2.feature_extractor.conv_layers.1",
+     ".wav2vec2.encoder.layers.1",
+     ".wav2vec2.encoder.layers.2",
+     ".wav2vec2.encoder.layers.10",
+     ".wav2vec2.encoder.layers.9",
+     ".wav2vec2.encoder.layers.6",
+     ".wav2vec2.encoder.layers.8",
+     ".wav2vec2.encoder.layers.3",
+     ".wav2vec2.encoder.layers.5",
+     ".wav2vec2.encoder.layers.4",
+     ".wav2vec2.encoder.layers.7",
+     ".wav2vec2.encoder.layers.11",
+     ".wav2vec2.feature_extractor.conv_layers.0",
+     ".wav2vec2.feature_extractor.conv_layers.4",
+     ".wav2vec2.feature_extractor.conv_layers.2",
+     ".wav2vec2.feature_extractor.conv_layers.3",
+     ".wav2vec2.feature_extractor.conv_layers.5",
+     ".wav2vec2.feature_extractor.conv_layers.6",
+     ".wav2vec2.feature_projection.layer_norm",
+     ".wav2vec2.feature_projection.projection",
+     ".wav2vec2.encoder.layer_norm",
+     ".lm_head",
+     ".wav2vec2.feature_projection.dropout",
+     ".wav2vec2.encoder.dropout",
+     ".dropout"
+    ],
+    "latency_s": 0.003582288511097431,
+    "error": null
+   },
+   {
+    "depth": 4,
+    "modules": [
+     ".wav2vec2.encoder.pos_conv_embed.conv",
+     ".wav2vec2.feature_extractor.conv_layers.1.conv",
+     ".wav2vec2.feature_extractor.conv_layers.4.conv",
+     ".wav2vec2.encoder.layers.0.attention",
+     ".wav2vec2.encoder.layers.1.attention",
+     ".wav2vec2.encoder.layers.10.attention",
+     ".wav2vec2.encoder.layers.6.attention",
+     ".wav2vec2.encoder.layers.2.attention",
+     ".wav2vec2.encoder.layers.3.attention",
+     ".wav2vec2.encoder.layers.8.attention",
+     ".wav2vec2.encoder.layers.4.attention",
+     ".wav2vec2.encoder.layers.9.attention",
+     ".wav2vec2.encoder.layers.7.attention",
+     ".wav2vec2.encoder.layers.5.attention",
+     ".wav2vec2.encoder.layers.11.attention",
+     ".wav2vec2.feature_extractor.conv_layers.0.layer_norm",
+     ".wav2vec2.encoder.layers.0.feed_forward",
+     ".wav2vec2.encoder.layers.2.feed_forward",
+     ".wav2vec2.encoder.layers.9.feed_forward",
+     ".wav2vec2.encoder.layers.1.feed_forward",
+     ".wav2vec2.encoder.layers.5.feed_forward",
+     ".wav2vec2.encoder.layers.3.feed_forward",
+     ".wav2vec2.encoder.layers.4.feed_forward",
+     ".wav2vec2.encoder.layers.10.feed_forward",
+     ".wav2vec2.encoder.layers.8.feed_forward",
+     ".wav2vec2.encoder.layers.7.feed_forward",
+     ".wav2vec2.encoder.layers.11.feed_forward",
+     ".wav2vec2.encoder.layers.6.feed_forward",
+     ".wav2vec2.feature_extractor.conv_layers.2.conv",
+     ".wav2vec2.feature_extractor.conv_layers.0.conv",
+     ".wav2vec2.feature_extractor.conv_layers.0.activation",
+     ".wav2vec2.feature_extractor.conv_layers.3.conv",
+     ".wav2vec2.feature_projection.layer_norm",
+     ".wav2vec2.feature_extractor.conv_layers.5.conv",
+     ".wav2vec2.feature_projection.projection",
+     ".wav2vec2.feature_extractor.conv_layers.6.conv",
+     ".wav2vec2.encoder.layer_norm",
+     ".wav2vec2.encoder.layers.0.layer_norm",
+     ".lm_head",
+     ".wav2vec2.feature_extractor.conv_layers.1.activation",
+     ".wav2vec2.encoder.layers.1.layer_norm",
+     ".wav2vec2.encoder.layers.10.layer_norm",
+     ".wav2vec2.encoder.layers.6.layer_norm",
+     ".wav2vec2.encoder.layers.2.layer_norm",
+     ".wav2vec2.encoder.layers.8.layer_norm",
+     ".wav2vec2.encoder.layers.3.layer_norm",
+     ".wav2vec2.encoder.layers.9.layer_norm",
+     ".wav2vec2.encoder.layers.7.layer_norm",
+     ".wav2vec2.encoder.layers.4.layer_norm",
+     ".wav2vec2.encoder.layers.5.layer_norm",
+     ".wav2vec2.encoder.layers.11.layer_norm",
+     ".wav2vec2.encoder.layers.0.final_layer_norm",
+     ".wav2vec2.encoder.layers.1.final_layer_norm",
+     ".wav2vec2.encoder.layers.2.final_layer_norm",
+     ".wav2vec2.encoder.layers.8.final_layer_norm",
+     ".wav2vec2.encoder.layers.5.final_layer_norm",
+     ".wav2vec2.encoder.layers.10.final_layer_norm",
+     ".wav2vec2.encoder.layers.9.final_layer_norm",
+     ".wav2vec2.encoder.layers.7.final_layer_norm",
+     ".wav2vec2.encoder.layers.3.final_layer_norm",
+     ".wav2vec2.encoder.layers.4.final_layer_norm",
+     ".wav2vec2.encoder.layers.6.final_layer_norm",
+     ".wav2vec2.encoder.layers.11.final_layer_norm",
+     ".wav2vec2.feature_extractor.conv_layers.2.activation",
+     ".wav2vec2.encoder.pos_conv_embed.activation",
+     ".wav2vec2.feature_extractor.conv_layers.3.activation",
+     ".wav2vec2.feature_extractor.conv_layers.4.activation",
+     ".wav2vec2.encoder.pos_conv_embed.padding",
+     ".wav2vec2.feature_extractor.conv_layers.5.activation",
+     ".wav2vec2.feature_extractor.conv_layers.6.activation",
+     ".wav2vec2.feature_projection.dropout",
+     ".wav2vec2.encoder.dropout",
+     ".wav2vec2.encoder.layers.0.dropout",
+     ".wav2vec2.encoder.layers.10.dropout",
+     ".wav2vec2.encoder.layers.1.dropout",
+     ".wav2vec2.encoder.layers.2.dropout",
+     ".wav2vec2.encoder.layers.9.dropout",
+     ".wav2vec2.encoder.layers.5.dropout",
+     ".wav2vec2.encoder.layers.8.dropout",
+     ".wav2vec2.encoder.layers.3.dropout",
+     ".wav2vec2.encoder.layers.7.dropout",
+     ".wav2vec2.encoder.layers.4.dropout",
+     ".wav2vec2.encoder.layers.6.dropout",
+     ".dropout",
+     ".wav2vec2.encoder.layers.11.dropout"
+    ],
+    "latency_s": 0.006180322030559182,
+    "error": null
+   },
+   {
+    "depth": 5,
+    "modules": [
+     ".wav2vec2.encoder.pos_conv_embed.conv.parametrizations.weight",
+     ".wav2vec2.feature_extractor.conv_layers.1.conv",
+     ".wav2vec2.feature_extractor.conv_layers.4.conv",
+     ".wav2vec2.feature_extractor.conv_layers.0.layer_norm",
+     ".wav2vec2.feature_extractor.conv_layers.2.conv",
+     ".wav2vec2.feature_extractor.conv_layers.0.conv",
+     ".wav2vec2.feature_extractor.conv_layers.0.activation",
+     ".wav2vec2.feature_extractor.conv_layers.3.conv",
+     ".wav2vec2.encoder.layers.0.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.5.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.3.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.9.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.1.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.7.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.2.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.4.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.11.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.10.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.8.feed_forward.output_dense",
+     ".wav2vec2.encoder.layers.6.feed_forward.output_dense",
+     ".wav2vec2.feature_projection.layer_norm",
+     ".wav2vec2.encoder.layers.0.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.0.attention.q_proj",
+     ".wav2vec2.encoder.layers.2.feed_forward.intermediate_dense",
+     ".wav2vec2.feature_extractor.conv_layers.5.conv",
+     ".wav2vec2.feature_projection.projection",
+     ".wav2vec2.encoder.layers.1.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.3.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.5.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.8.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.4.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.10.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.7.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.9.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.6.feed_forward.intermediate_dense",
+     ".wav2vec2.encoder.layers.11.feed_forward.intermediate_dense",
+     ".wav2vec2.feature_extractor.conv_layers.6.conv",
+     ".wav2vec2.encoder.layer_norm",
+     ".wav2vec2.encoder.layers.0.layer_norm",
+     ".lm_head",
+     ".wav2vec2.encoder.layers.10.attention.q_proj",
+     ".wav2vec2.feature_extractor.conv_layers.1.activation",
+     ".wav2vec2.encoder.layers.1.attention.q_proj",
+     ".wav2vec2.encoder.layers.1.layer_norm",
+     ".wav2vec2.encoder.layers.10.layer_norm",
+     ".wav2vec2.encoder.layers.3.attention.q_proj",
+     ".wav2vec2.encoder.layers.8.attention.out_proj",
+     ".wav2vec2.encoder.layers.0.attention.out_proj",
+     ".wav2vec2.encoder.layers.6.layer_norm",
+     ".wav2vec2.encoder.layers.2.layer_norm",
+     ".wav2vec2.encoder.layers.0.attention.k_proj",
+     ".wav2vec2.encoder.layers.2.attention.q_proj",
+     ".wav2vec2.encoder.layers.8.layer_norm",
+     ".wav2vec2.encoder.layers.6.attention.q_proj",
+     ".wav2vec2.encoder.layers.3.layer_norm",
+     ".wav2vec2.encoder.layers.9.layer_norm",
+     ".wav2vec2.encoder.layers.11.attention.q_proj",
+     ".wav2vec2.encoder.layers.8.attention.q_proj",
+     ".wav2vec2.encoder.layers.7.layer_norm",
+     ".wav2vec2.encoder.layers.4.attention.q_proj",
+     ".wav2vec2.encoder.layers.9.attention.q_proj",
+     ".wav2vec2.encoder.layers.5.attention.q_proj",
+     ".wav2vec2.encoder.layers.4.layer_norm",
+     ".wav2vec2.encoder.layers.7.attention.q_proj",
+     ".wav2vec2.encoder.layers.5.layer_norm",
+     ".wav2vec2.encoder.layers.1.attention.out_proj",
+     ".wav2vec2.encoder.layers.11.layer_norm",
+     ".wav2vec2.encoder.layers.2.attention.out_proj",
+     ".wav2vec2.encoder.layers.0.final_layer_norm",
+     ".wav2vec2.encoder.layers.7.attention.out_proj",
+     ".wav2vec2.encoder.layers.1.final_layer_norm",
+     ".wav2vec2.encoder.layers.0.attention.v_proj",
+     ".wav2vec2.encoder.layers.9.attention.out_proj",
+     ".wav2vec2.encoder.layers.10.attention.out_proj",
+     ".wav2vec2.encoder.layers.3.attention.out_proj",
+     ".wav2vec2.encoder.layers.6.attention.out_proj",
+     ".wav2vec2.encoder.layers.4.attention.out_proj",
+     ".wav2vec2.encoder.layers.5.attention.out_proj",
+     ".wav2vec2.encoder.layers.11.attention.out_proj",
+     ".wav2vec2.encoder.layers.2.final_layer_norm",
+     ".wav2vec2.encoder.layers.8.final_layer_norm",
+     ".wav2vec2.encoder.layers.10.attention.k_proj",
+     ".wav2vec2.encoder.layers.5.final_layer_norm",
+     ".wav2vec2.encoder.layers.10.attention.v_proj",
+     ".wav2vec2.encoder.layers.5.attention.k_proj",
+     ".wav2vec2.encoder.layers.10.final_layer_norm",
+     ".wav2vec2.encoder.layers.9.attention.k_proj",
+     ".wav2vec2.encoder.layers.9.final_layer_norm",
+     ".wav2vec2.encoder.layers.1.attention.k_proj",
+     ".wav2vec2.encoder.layers.8.attention.k_proj",
+     ".wav2vec2.encoder.layers.7.final_layer_norm",
+     ".wav2vec2.encoder.layers.3.attention.k_proj",
+     ".wav2vec2.encoder.layers.3.final_layer_norm",
+     ".wav2vec2.encoder.layers.4.final_layer_norm",
+     ".wav2vec2.encoder.layers.2.attention.k_proj",
+     ".wav2vec2.encoder.layers.6.final_layer_norm",
+     ".wav2vec2.encoder.layers.4.attention.k_proj",
+     ".wav2vec2.encoder.layers.11.attention.k_proj",
+     ".wav2vec2.encoder.layers.6.attention.k_proj",
+     ".wav2vec2.encoder.layers.4.attention.v_proj",
+     ".wav2vec2.encoder.layers.7.attention.k_proj",
+     ".wav2vec2.encoder.layers.11.final_layer_norm",
+     ".wav2vec2.encoder.layers.1.attention.v_proj",
+     ".wav2vec2.encoder.layers.2.attention.v_proj",
+     ".wav2vec2.encoder.layers.8.attention.v_proj",
+     ".wav2vec2.encoder.layers.3.attention.v_proj",
+     ".wav2vec2.encoder.layers.6.attention.v_proj",
+     ".wav2vec2.encoder.layers.9.attention.v_proj",
+     ".wav2vec2.encoder.layers.5.attention.v_proj",
+     ".wav2vec2.encoder.layers.7.attention.v_proj",
+     ".wav2vec2.encoder.layers.11.attention.v_proj",
+     ".wav2vec2.feature_extractor.conv_layers.2.activation",
+     ".wav2vec2.encoder.layers.0.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.pos_conv_embed.activation",
+     ".wav2vec2.feature_extractor.conv_layers.3.activation",
+     ".wav2vec2.encoder.layers.1.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.10.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.2.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.3.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.11.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.5.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.9.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.7.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.6.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.8.feed_forward.intermediate_act_fn",
+     ".wav2vec2.encoder.layers.4.feed_forward.intermediate_act_fn",
+     ".wav2vec2.feature_extractor.conv_layers.4.activation",
+     ".wav2vec2.encoder.pos_conv_embed.padding",
+     ".wav2vec2.feature_extractor.conv_layers.5.activation",
+     ".wav2vec2.feature_extractor.conv_layers.6.activation",
+     ".wav2vec2.feature_projection.dropout",
+     ".wav2vec2.encoder.dropout",
+     ".wav2vec2.encoder.layers.0.dropout",
+     ".wav2vec2.encoder.layers.10.dropout",
+     ".wav2vec2.encoder.layers.1.dropout",
+     ".wav2vec2.encoder.layers.2.dropout",
+     ".wav2vec2.encoder.layers.0.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.9.dropout",
+     ".wav2vec2.encoder.layers.5.dropout",
+     ".wav2vec2.encoder.layers.8.dropout",
+     ".wav2vec2.encoder.layers.3.dropout",
+     ".wav2vec2.encoder.layers.7.dropout",
+     ".wav2vec2.encoder.layers.4.dropout",
+     ".wav2vec2.encoder.layers.6.dropout",
+     ".dropout",
+     ".wav2vec2.encoder.layers.11.dropout",
+     ".wav2vec2.encoder.layers.9.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.8.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.1.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.4.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.2.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.10.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.7.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.6.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.5.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.3.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.11.feed_forward.intermediate_dropout",
+     ".wav2vec2.encoder.layers.0.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.2.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.8.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.9.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.5.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.4.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.6.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.10.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.3.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.1.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.7.feed_forward.output_dropout",
+     ".wav2vec2.encoder.layers.11.feed_forward.output_dropout"
+    ],
+    "latency_s": 0.010520831448957324,
+    "error": null
+   }
+  ],
+  "summary": "Tweak Summary:\n================================================================================\n Depth   # modules    Total latency (ms)   Speedup  Status\n--------------------------------------------------------------------------------\n eager           -                 4.359      1.00  baseline\n     0           1                 3.427      1.27  selected\n     1           3                 3.402      1.28\n     2           5                 3.581      1.22\n     3          27                 3.582      1.22\n     4          85                 6.180      0.71\n     5         169                10.521      0.41\n--------------------------------------------------------------------------------\nFastest for batch size 1, batch 0: depth 1\n================================================================================"
+ },
+ "modules": [
+  {
+   "module": "Wav2Vec2ForCTC",
+   "graph": "0",
+   "depth": 0,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 238.46893026462612,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 294.8221853694491,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 198.3134000602397,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 225.17549896920286,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "wav2vec2",
+   "graph": "0",
+   "depth": 1,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 239.07665344995144,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 293.5358762189738,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 197.0816115544692,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 221.69535090438956,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "lm_head",
+   "graph": "0",
+   "depth": 1,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23870.39331247061,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9711.755108383188,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7518.977900220157,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16850.278535104186,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "dropout",
+   "graph": "0",
+   "depth": 1,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 27511.98146792928,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 63293.943402555815,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 359.2831453342359,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 391.1421326805745,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 369.5069694372287,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 250.119951275633,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 700.5000239220758,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 865.3632392484458,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 410.66761700628814,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 675.0190827894704,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_projection",
+   "graph": "0",
+   "depth": 2,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 19882.88977920051,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6264.529793790473,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5124.841129924972,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 8073.097049928876,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.pos_conv_embed",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 832.1637964643857,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2855.875664312378,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4557.102084099496,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 826.5075518408265,
+     "batch_size": 1
+    }
+   },
+   "selected": "OpenVINOBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6194.961637700058,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2485.95312188479,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4064.867149979371,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2215.935367369953,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.1",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1580.0266929709512,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1918.4685402814125,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1833.6945405962551,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1778.9779949316917,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6204.224456432385,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2168.033431075507,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3824.090315835443,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2453.6655923700814,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6226.452335573403,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2481.6826999913637,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4045.281260315467,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2440.2951292929365,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6228.705612686627,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2604.139540213123,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4039.0478994729447,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2373.12783944746,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6255.767035235608,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2568.753984779619,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3991.6399093738073,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2412.0680589123504,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6209.255640643056,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2550.8876578871914,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3920.683014346563,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2493.102831017989,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6196.846548728284,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2502.8476148738227,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4013.6029029587075,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2450.2339115803693,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6229.361347186602,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2580.812997387185,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4042.058426337729,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2419.9071239645823,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6185.929237918262,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2568.79027702605,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4024.63397966272,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2414.311264596926,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6145.635584704988,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2598.901860008072,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4028.098403221512,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2502.121173224601,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6288.030796259628,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2678.32774857359,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4037.281875753458,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2493.435407929773,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6200.269959754048,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2623.237741675614,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4038.5259218844085,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 2509.081620926945,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.0",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 2450.1834819900487,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3493.477851525095,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 401.24945871448017,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3002.352042590165,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.4",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3169.1170808121688,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 7011.334523390513,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2838.643015093065,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3081.51595793854,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.2",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 4862.533739905987,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3525.0328444935285,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3690.8826708998627,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5154.251277996605,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.3",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 8574.06448382417,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5267.296881180843,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3587.3654424064625,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7955.069765961847,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.5",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 16781.395473722012,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6781.228745086152,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4117.681695793088,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 13915.289284948945,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.6",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 17955.029832282067,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6978.074888699705,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6074.009374626069,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 13377.19268909665,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_projection.layer_norm",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22769.085047086468,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10746.055660269898,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7016.967729667107,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 22189.677362091155,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_projection.projection",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 24048.98296851026,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10704.563676632259,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7516.547679716898,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19774.25708116146,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layer_norm",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22946.252991617734,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15874.527732799948,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7855.552107841019,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 25503.502906124155,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_projection.dropout",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28488.48637823024,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 64692.25892429712,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.dropout",
+   "graph": "0",
+   "depth": 3,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 27854.84284297668,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 62329.76183798001,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.pos_conv_embed.conv",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 839.5470307950048,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 2870.4255463280942,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4175.614660917124,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 831.5372820987735,
+     "batch_size": 1
+    }
+   },
+   "selected": "OpenVINOBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.1.conv",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 1647.5854305997473,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 1961.547394123518,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1876.4715054987184,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1883.852221589248,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.4.conv",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3209.1313908247084,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6883.81429396503,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2653.0892172882723,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 3079.120147576071,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13693.602896470884,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3906.1370882247934,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5762.765389753112,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4870.866035110177,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13391.75710566632,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3935.5421169910733,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5409.967323797364,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5162.673252861025,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13742.795339543245,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3950.2957981493655,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4372.741205870842,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5014.464222048498,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13706.365784524964,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3998.3798564821536,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4149.780518108397,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4973.043617073652,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13494.493571897987,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3933.2635310165365,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4703.104754603752,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5004.045771005858,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13702.196462092874,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3899.6100000038996,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4730.093755188322,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5145.642258484135,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13804.680338822074,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3880.3080188505364,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5174.48090901141,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5001.097740954139,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13489.651413917814,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4078.4265104248657,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5068.803944745981,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5091.39045873428,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13583.228516086618,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3985.880417210075,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5278.721789191079,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 4888.402655771395,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13672.745569346798,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3843.3969479584835,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4394.659785215398,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5040.693518777088,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13526.729493816256,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3994.797176157772,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5096.00361204736,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5167.234976393487,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.attention",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13647.517380113384,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3922.474642182057,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5644.10529642841,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5500.516773550875,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.0.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3069.380899733762,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 4253.621320511217,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 1397.3326596326804,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5494.263988396115,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9468.387893340503,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 6020.955332940767,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5116.395438017172,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7956.867413126921,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9711.868291526976,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5949.116020850462,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4883.976259968195,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7875.981642661987,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9701.89002519581,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5716.369739367838,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4988.620955600276,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7673.807912309862,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9616.105823321364,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5694.196588720708,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4982.841585002046,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7490.26078840987,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9516.341461557788,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5564.576352108585,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4942.682186029707,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7571.10593415712,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9588.959655411145,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5695.964238458126,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4960.35436771603,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7450.226896660138,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9566.347884067343,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5090.180177107729,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4820.882520395949,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7802.247359329382,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9555.387805414082,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5670.631572261992,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4985.2759873712985,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7706.410423382482,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9346.81642759068,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5812.915950466981,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4961.722789540093,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7473.841554559043,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9537.334372266958,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5806.978362037227,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4783.695634495038,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7663.375502334264,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9661.742398624168,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5723.358054424556,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4784.279241155901,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7726.966107208565,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.feed_forward",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9726.396467372802,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5772.982097405217,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4836.179263624001,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 7838.575511349473,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.2.conv",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 5137.117368234223,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 3907.51536337353,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3771.026299891621,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 5579.753084766493,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.0.conv",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 6000.67207527243,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8064.112923386089,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2687.6128461443773,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 10070.04724866169,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.0.activation",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 3666.5654694597097,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 7771.475111462382,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 2321.0424079979407,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9893.760796566468,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.3.conv",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 9094.414574345019,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 5584.355316892618,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 3355.154137458652,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 9024.52957383464,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.5.conv",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 16552.89311465858,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 7178.426244900626,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6428.077844022691,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17641.382449294255,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.6.conv",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18488.1158391386,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 7151.218961028003,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6461.200491051237,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17967.547016578654,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 21638.464534556628,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16022.765144717616,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6355.1822380282665,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18877.612661592364,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.1.activation",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 11897.764885888539,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15729.552368398701,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4085.2860660288447,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 24902.5686999614,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23073.373327180434,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16265.214074615044,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7225.43352601156,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 24831.703132022718,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22769.240577519016,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15716.968825392334,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6004.318305725478,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 23180.07440803885,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18404.54665920669,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 14905.328804100753,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7096.763662866823,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 22414.287763592023,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18631.09865725672,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 14800.211939034965,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6727.981000181656,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17946.297499362907,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 19100.190046890966,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 14290.205493154992,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6302.718299375337,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19335.62782783557,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22998.498198067668,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16518.523045817426,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5961.657006795096,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 21760.607207983532,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23293.191400153733,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16000.38400921622,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5970.473619760835,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 23666.286428331387,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23627.088930000024,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15920.169900053173,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6496.387683628518,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 24993.626625210574,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23021.688732955317,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16383.880882632431,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6939.933487677454,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 24809.524872789163,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23379.34388209329,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15444.11085165005,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7719.224032723335,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 25328.254174096288,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23383.608090728398,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16426.32219573934,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6307.262055385329,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 24365.699916912963,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23218.55627017112,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16204.724001140812,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6077.937391166934,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 24986.944321591967,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23200.725718700483,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17390.003877970863,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6427.292856385355,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 25089.69566199162,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 25817.178234053372,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16414.45851163539,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6356.074945750901,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 25519.904249319257,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23276.654679189505,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16072.777536686115,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6345.684997658443,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 25390.957264479828,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 25345.45860072792,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16670.889958789558,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6389.747777485979,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 25074.47117940283,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23800.740203020316,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16811.66729710419,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6398.538062023588,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 21572.832038244316,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 21760.65456048918,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16239.988047368797,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6447.927184847887,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 22042.113662363314,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 25594.23413093498,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16235.426675130737,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6141.28392138174,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 24119.05163888956,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 24000.096000384,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16413.030633280374,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5885.919115699512,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 25267.519866587496,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23087.649954286455,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16428.831942906523,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6263.772469717792,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 24064.43493097117,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23015.701311434663,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16782.21219764747,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7184.006103531585,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 21538.123555599588,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.final_layer_norm",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23145.95142590634,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 16242.599465618478,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7274.674240087528,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 23855.189457914676,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.2.activation",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 19660.154568135215,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 15556.672178914176,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5598.499154346703,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 36723.257206021146,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.pos_conv_embed.activation",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23103.97249703114,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17974.6844544144,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7198.164755913833,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 44848.88169313499,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.3.activation",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 21742.533613956966,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 18068.708069304335,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6526.086071243976,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 43481.28565465423,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.4.activation",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22923.319204927597,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17449.11402123557,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7303.502906063806,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 40919.878877158524,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.pos_conv_embed.padding",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 22308.08355715777,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7194.249780035813,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 67096.08158883521,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.5.activation",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23038.34271377854,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 18206.645425580336,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 8108.300954184857,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 42663.936174751485,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.feature_extractor.conv_layers.6.activation",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23253.11010347634,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17900.23127098802,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 8054.324809978342,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 48652.56715270581,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28692.017020104497,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 62673.134534150595,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28712.530148156657,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 57903.20899584255,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28052.93026883123,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 63144.06950899172,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 27847.008535108114,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 63888.78240758488,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 31195.310720892438,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 64327.29728860442,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28688.806775148605,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 61582.421913489015,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28320.99010181396,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 65409.923993668315,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28962.924560270396,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 64499.06798846756,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 29972.87454853358,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 64937.17328484691,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 27707.278147823872,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 66889.18468772784,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28487.674807494535,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 62221.94568024142,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.dropout",
+   "graph": "0",
+   "depth": 4,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 32243.81483022019,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 61129.92554375069,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.pos_conv_embed.conv.parametrizations.weight",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph found no batch axis in the inputs"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11036.796680131558,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "ValueError: No batch axes found in tensor specs; cannot determine logical batch bounds."
+    },
+    "TorchEagerBackend()": {
+     "throughput": 1074.8685731323917,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchInductorBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13178.963738081275,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9315.323707498836,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5611.688023816004,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11037.478863227978,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 12805.26142581464,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8497.03580905801,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4982.136549402118,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11289.867344058708,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 12765.555467615062,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8254.005462500814,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5296.627001992591,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11176.693464652031,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 12744.357117277397,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8188.34503720784,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5048.875640639208,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11197.543706812474,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13397.929216060367,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8234.763217618442,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5300.636182354606,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11410.0545400607,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 12886.049948906812,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8275.405494869248,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5017.234199475197,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11140.186999178968,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13144.97461048154,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8368.515969220598,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5305.38034536965,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 10829.777556368992,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 12831.057317616145,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8460.52319875461,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5283.203480997109,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11347.041315712135,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13152.685581105377,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8296.785991042789,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5361.352476221061,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11353.05737835199,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 12620.669375062314,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8373.652469976269,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5009.508046271824,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11417.962510261894,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 12648.68529565037,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8214.476700869009,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5106.795868602142,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11100.627185435977,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.feed_forward.output_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 13231.766295250987,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8385.870813982936,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5290.943703300808,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 11705.174740701115,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 17454.718097575365,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10564.023794407196,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6351.565502107132,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17500.293129909925,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23050.29112517691,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11124.002594117404,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7339.088646650036,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19950.801323935175,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 17542.597813139757,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10759.988766571729,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4925.239785298948,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17325.047340691857,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 17807.282466237393,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9036.648126476926,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5601.139495819029,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16693.069538319774,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18485.928511217262,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9947.08152628019,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4905.957696907972,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16371.997989518646,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 17332.79486117298,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9230.516456626265,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5671.2619011431,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 15979.06103841526,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 16718.43809663926,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10293.668055968732,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4453.255953557885,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16360.05202496544,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18131.24848150794,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9953.170333580503,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5228.8921389358475,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 15917.559774416344,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 17194.095547588957,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9294.52682493387,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4244.073257797318,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 15246.947180000885,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 14274.192972814799,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9321.810332853882,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5531.046872303615,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17433.569383862792,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 17993.410812960294,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11152.897299660506,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5821.345243029521,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17449.448946402274,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 17621.549039889902,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9890.570725493144,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5744.274107569575,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16663.139635443833,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.feed_forward.intermediate_dense",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 16463.344363774057,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9383.22204831984,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5545.668860348413,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 15583.776042437737,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 20143.826924239067,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9332.737282512224,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5431.314242263772,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17746.63834303187,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18755.005242023966,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9290.44245732203,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6322.86309357458,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18517.35261113189,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 20582.61139823854,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9266.140226353273,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6413.574201526047,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18712.67989902638,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18302.54844684574,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9312.842596197008,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6918.859080137685,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16695.52209401916,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 19612.573228445293,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11021.737069849156,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6888.067525103562,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17353.217807177985,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 20256.15939166702,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9205.729646131753,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6423.775162730284,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17777.967409430144,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18673.334291897827,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9264.723730570717,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5673.269596040512,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17555.50171868362,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 21186.261133380223,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9133.646252053928,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6906.473230164435,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20025.873428469582,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22357.959880876788,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10703.818908510177,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7057.431969884526,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19736.361680669615,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23092.554960280806,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11183.605728690198,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7259.617723049941,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20071.534950563808,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 25505.64950136455,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11032.437572951992,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6919.146315727566,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18189.920964793408,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 19008.371286714668,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9428.696426146907,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6949.560092846123,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17214.3705565406,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18540.836191712246,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9338.655121598627,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6839.538276450033,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16789.397159905577,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.attention.q_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18247.409324061216,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9287.664031756382,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6674.27088596274,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17280.379338887247,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18557.041562205988,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10399.691337161114,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7038.446811865133,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17956.706380915613,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18400.347398558883,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10145.918601324245,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6964.263577876484,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17926.479920549842,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 21718.639370680707,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 8113.774592850791,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6831.431690465097,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18630.26561169683,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 21126.864709896457,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9503.336621487804,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7145.771596844142,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17520.805957074026,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23611.970324475697,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10964.034677048876,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7249.865152508163,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16974.844977228247,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23354.009416336597,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10997.337544580456,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6450.372767042208,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18503.270453052577,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 20228.542068287512,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9349.612879278733,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5818.980817147838,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16813.419799146886,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 19923.335006893474,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10961.871322977287,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6181.543271730134,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18421.77011104643,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22555.54302469832,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10959.985094420272,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6595.435958316844,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19855.88597956035,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23392.414775584868,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10925.976509150505,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6804.10505266037,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17338.023846718,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.attention.out_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 20770.71827220857,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9461.982228504978,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6996.29476229389,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18087.89268815026,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18092.37605365475,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9288.190251858567,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5661.796012283833,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18290.79808239273,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 18262.305141204142,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9447.607818462327,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6936.231753375344,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19976.82688081825,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23015.224571053754,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11175.394463486075,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6945.7660693770895,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20202.95892536421,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23196.850795535996,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10430.367388830537,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6612.4227586366505,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 17219.14286550644,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 20950.08641910648,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9511.462739320292,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6942.5207876428685,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18247.442620916678,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23709.998269170126,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10910.705693533551,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7269.132356361944,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 16449.74930582058,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 25263.370638910645,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10808.707494757777,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7142.515322480995,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19621.616742733135,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 24907.716908852704,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11589.325304248761,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7107.371054520643,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19982.814779289813,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23235.226462134713,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10759.294147266763,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6772.8927160247995,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19323.186084214307,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23440.228589109203,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11030.867677020608,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7172.916787709638,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19071.994873447777,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23713.65289851979,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10817.20758113176,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7305.124837278344,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18900.411839973993,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 25462.850973572105,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11293.39912114768,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7142.066414075584,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20228.910349515114,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.attention.k_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23316.925989745214,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11013.009668321189,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7160.02073542005,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20136.485095980555,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23746.76450333642,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10822.627950518945,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7427.847743976944,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18614.659789170364,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23686.07424636833,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11168.230405060549,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7321.6465211562645,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20073.87184840212,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22947.88535236478,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11206.214518323282,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7164.108960365999,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 18051.87748551788,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22547.202568577315,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10951.247237547885,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7104.952222748779,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20416.038022829216,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22589.885153023883,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11093.226365049237,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7153.510764245322,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19732.07784699352,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22578.205258464004,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 11125.165904036543,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6731.567957197999,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20249.063480814013,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 25730.620982806802,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 9482.42101380356,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6902.568860026948,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19030.98053321001,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23610.79957972777,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10831.501906885911,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7227.898531869251,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 20142.2039599573,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.attention.v_proj",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23098.68914939077,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 10939.530650376975,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 4912.030446729521,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 19990.924120449316,
+     "batch_size": 1
+    }
+   },
+   "selected": "XPUGraphBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23741.352212456615,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17648.823705900002,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6998.958554967021,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 45129.001250073336,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23694.268119599186,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 18146.514961801586,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6104.201155403194,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 41295.69368506252,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23136.633388475642,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 18227.752117153406,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6515.791346116882,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 39150.89538097736,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23916.693373640934,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 18422.957953283065,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6155.058226850826,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 37636.57371687511,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 24292.363452625035,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17686.374593876626,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 7319.540391419741,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 44698.73055605221,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23905.315825080026,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17695.325425882245,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5428.006450642865,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 40475.34242139688,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22802.729030610382,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17607.028725867367,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5888.68154186882,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 42526.228051150545,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23765.501048058595,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17416.808613656867,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5821.206305297821,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 42358.163688887755,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 20317.150722782637,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 18105.773931306692,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6344.634184254522,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 42357.08718782827,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22285.264760087983,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17955.416700333073,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6260.137510180549,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 43194.49183840077,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 22961.005324657137,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17901.35280523149,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 5799.932488785831,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 40721.08904480541,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.feed_forward.intermediate_act_fn",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "throughput": 23025.34630120837,
+     "batch_size": 1
+    },
+    "TorchInductorBackend()": {
+     "throughput": 17904.077116440956,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "throughput": 6405.083073927469,
+     "batch_size": 1
+    },
+    "TorchEagerBackend()": {
+     "throughput": 43737.45281822277,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28715.993085188864,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 65958.70984763539,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28048.523946427318,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 64331.43555598443,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28378.05241426281,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 63918.18472355385,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28518.70969949836,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 62495.703420389844,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28719.37437714857,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 61999.35520670585,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28922.04640831567,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 59834.378440476765,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28434.374884485354,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 65077.05122865473,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 27897.42674135738,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 64611.16997906598,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28976.856184965065,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 62662.923601363545,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 29062.586279553016,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 60728.62200683804,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 29095.395071821986,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 62152.335374001676,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.feed_forward.intermediate_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 27358.35893619757,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 62831.43582397145,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.0.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 30727.063783239002,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 65856.19640952017,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.2.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 32054.36420168606,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 62793.95419808981,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.8.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 29427.084099663647,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 64618.26758424607,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.9.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28630.899038860716,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 64888.71585231328,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.5.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 32144.7284252619,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 66514.12760070238,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.4.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 29226.605563576635,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 65544.97368369307,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.6.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28291.34426322267,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 66518.99449887915,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.10.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28326.84648548816,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 64463.726261232805,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.3.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28554.703673562628,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 65824.11795681938,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.1.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28725.64424438629,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 67550.2235912401,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.7.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28456.788366864916,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 66835.53779215485,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  },
+  {
+   "module": "wav2vec2.encoder.layers.11.feed_forward.output_dropout",
+   "graph": "0",
+   "depth": 5,
+   "backends": {
+    "XPUGraphBackend()": {
+     "error": "RuntimeError: XPU graph capture recorded no device work"
+    },
+    "TorchInductorBackend()": {
+     "throughput": 28612.139558571915,
+     "batch_size": 1
+    },
+    "OpenVINOBackend()": {
+     "error": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:75:"
+    },
+    "TorchEagerBackend()": {
+     "throughput": 61637.46078316558,
+     "batch_size": 1
+    }
+   },
+   "selected": "TorchEagerBackend()"
+  }
+ ],
+ "wall_time_s": 778.6372055788524
+}
