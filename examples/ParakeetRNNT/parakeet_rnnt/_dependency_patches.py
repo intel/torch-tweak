@@ -84,15 +84,23 @@ def nv_one_logger_patch_status() -> str:
     return f"{path}: {status}"
 
 
+def _nemo_exp_manager_uses_upstream_import(source: str) -> bool:
+    return _NEMO_EXP_MANAGER_NEW_IMPORT not in source and _NEMO_EXP_MANAGER_UPSTREAM_IMPORT in source
+
+
 def patch_nemo_exp_manager() -> bool:
-    """Patch NeMo exp_manager for Lightning 2.6.6 logger compatibility if needed."""
+    """Patch NeMo exp_manager for Lightning 2.6.6 logger compatibility if needed.
+
+    Returns True when the file was modified and False when it was already patched
+    or NeMo 3.1.0 no longer needs the patch.
+    """
     path = _nemo_exp_manager_module_path()
     source = path.read_text()
 
     modified = False
+    if _nemo_exp_manager_uses_upstream_import(source):
+        return False
     if _NEMO_EXP_MANAGER_NEW_IMPORT not in source:
-        if _NEMO_EXP_MANAGER_UPSTREAM_IMPORT in source:
-            return False
         if _NEMO_EXP_MANAGER_OLD_IMPORT not in source:
             raise RuntimeError(f"Unexpected {_NEMO_EXP_MANAGER_MODULE} logger import in {path}")
         source = source.replace(_NEMO_EXP_MANAGER_OLD_IMPORT, _NEMO_EXP_MANAGER_NEW_IMPORT, 1)
@@ -112,6 +120,8 @@ def patch_nemo_exp_manager() -> bool:
 def nemo_exp_manager_patch_status() -> str:
     """Return the installed NeMo exp_manager path and patch status."""
     path = _nemo_exp_manager_module_path()
+    if _nemo_exp_manager_uses_upstream_import(path.read_text()):
+        return f"{path}: no patch needed"
     modified = patch_nemo_exp_manager()
     status = "patched" if modified else "already patched"
     return f"{path}: {status}"
@@ -133,6 +143,19 @@ def patch_torch_jit_script() -> bool:
     return True
 
 
+def torch_jit_script_patch_status() -> str:
+    """Return the torch.jit.script patch status for this process."""
+    if getattr(torch.jit, "script", None) is _run_eagerly:
+        return "torch.jit.script: already patched (process-local)"
+    if patch_torch_jit_script():
+        return "torch.jit.script: patched (process-local)"
+    return "torch.jit.script: no patch needed"
+
+
 def patch_dependencies() -> list[str]:
     """Apply all runtime dependency patches and return their statuses."""
-    return [nv_one_logger_patch_status(), nemo_exp_manager_patch_status()]
+    return [
+        nv_one_logger_patch_status(),
+        nemo_exp_manager_patch_status(),
+        torch_jit_script_patch_status(),
+    ]
