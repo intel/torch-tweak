@@ -9,7 +9,6 @@ import logging
 import os
 import sys
 import traceback
-import warnings
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
@@ -166,11 +165,7 @@ def libraries_logging(disabled: bool, exceptions: list[str] | None = None):
             original_levels[logger_name] = logger.level
             logger.setLevel(level)
 
-        with warnings.catch_warnings():
-            # WARNING: colored is not installed, color will not be used
-            warnings.filterwarnings("ignore", message=".*'colored' module is not installed.*")
-
-            yield
+        yield
     finally:
         # Restore original levels
         for logger_name, original_level in original_levels.items():
