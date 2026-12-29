@@ -108,7 +108,7 @@ jobs:
         run: uv run --no-sync properdocs build --strict
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: actions, python
           # Outputs of the previous steps.
@@ -118,7 +118,7 @@ jobs:
               - site
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
 
       - name: Detect changes that need GPU tests
         id: changes
@@ -131,8 +131,9 @@ jobs:
               || [ "${BASE_SHA}" = "0000000000000000000000000000000000000000" ] \
               || ! changed="$(git diff --name-only "${BASE_SHA}" HEAD -- . ':(exclude)*.md')"; then
             run=true
-          elif printf '%s\n' "${changed}" | grep -Eq \
-              '^(torch_tweak/|examples/|tests/|pyproject\.toml$|conftest\.py$|uv\.lock$|\.github/workflows/(ci|reusable_tests_gpu|reusable_coverage)\.yml$|\.github/scripts/(coverage_summary\.py|run_with_watchdog\.sh)$)'; then
+          elif grep -Eq \
+              '^(torch_tweak/|examples/|tests/|pyproject\.toml$|conftest\.py$|uv\.lock$|\.github/workflows/(ci|reusable_tests_gpu|reusable_coverage)\.yml$|\.github/scripts/(coverage_summary\.py|run_with_watchdog\.sh)$)' \
+              <<< "${changed}"; then
             run=true
           else
             run=false

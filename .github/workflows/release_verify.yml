@@ -55,8 +55,10 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           TARGET: ${{ inputs.target }}
+        # Container jobs default to sh, which has no here-strings.
+        shell: bash
         run: |
-          if ! printf '%s' "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$'; then
+          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$' <<< "${VERSION}"; then
             echo "::error::Version '${VERSION}' does not match X.Y.Z or X.Y.ZrcN."
             exit 1
           fi
