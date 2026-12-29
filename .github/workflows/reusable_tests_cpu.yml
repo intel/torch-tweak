@@ -37,9 +37,26 @@ jobs:
         run: uv sync --locked --no-default-groups --group cpu --extra torchao --extra dev
 
       - name: Run unit tests and library doctests
+        if: ${{ !inputs.windows }}
         env:
           TORCH_TWEAK_TESTS_LOG_LEVEL: DEBUG
         working-directory: torch-tweak
+        run: uv run --no-sync coverage run -m pytest -v -n logical -m "not functional and not nightly"
+
+      # Ensure that the required environment is set
+      - name: Setup MSVC dev command prompt
+        if: ${{ inputs.windows }}
+        uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
+        with:
+          arch: x64
+
+      - name: Run unit tests and library doctests (Windows)
+        if: ${{ inputs.windows }}
+        env:
+          TORCH_TWEAK_TESTS_LOG_LEVEL: DEBUG
+          TORCH_TWEAK_TESTS_USE_DEVICE: cpu
+        working-directory: torch-tweak
+        shell: cmd
         run: uv run --no-sync coverage run -m pytest -v -n logical -m "not functional and not nightly"
 
       - name: Upload coverage data
