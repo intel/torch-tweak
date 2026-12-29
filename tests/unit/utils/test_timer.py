@@ -492,6 +492,20 @@ def test_timer_silent_with_explicit_logging(caplog):
     assert elapsed2 >= elapsed
 
 
+def test_log_elapsed_restores_silent_timer_after_sink_error():
+    def unavailable_sink(*args):
+        raise OSError("sink unavailable")
+
+    timer = Timer("training", silent=True, sink=unavailable_sink)
+    timer.start()
+    with pytest.raises(OSError, match="sink unavailable"):
+        timer.log_elapsed("batch")
+
+    assert timer.name == "training"
+    assert timer.silent
+    timer.stop()
+
+
 def test_timer_log_elapsed_normal_mode(caplog):
     """Test log_elapsed() works in normal (non-silent) mode too."""
     with caplog.at_level(logging.INFO):
