@@ -42,14 +42,23 @@ jobs:
     if: github.repository == 'intel/torch-tweak' && needs.checks.outputs.run_gpu_tests == 'true'
     uses: ./.github/workflows/reusable_tests_gpu.yml
 
-  tests-cpu:
-    name: Tests (CPU)
+  tests-cpu-ubu:
+    name: Tests (CPU, Ubuntu)
     needs: checks
     uses: ./.github/workflows/reusable_tests_cpu.yml
+    with:
+      runner: ${{ github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest' }}
+
+  tests-cpu-win:
+    name: Tests (CPU, Windows)
+    needs: checks
+    uses: ./.github/workflows/reusable_tests_cpu.yml
+    with:
+      runner: 'windows-latest'
 
   coverage:
     name: Coverage
-    needs: [tests, tests-cpu]
+    needs: [tests, tests-cpu-ubu, tests-cpu-win]
     permissions:
       contents: read
       # Needed to find and download the baseline report from the latest successful run on main.

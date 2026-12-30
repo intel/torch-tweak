@@ -138,7 +138,7 @@ replacement = '\1(https://github.com/intel/torch-tweak/blob/v$HFPR_VERSION/\2)'
 [dependency-groups]
 xpu-nightly = ["torch>=2.13.0", "triton-xpu"]
 xpu-stable = ["torch>=2.13.0"]
-cpu = ["torch>=2.13.0"]
+cpu = ["torch>=2.13.0", "torchvision; sys_platform == 'win32'"]
 # Lightweight set for the CI coverage reporting job (no torch needed).
 coverage = ["coverage>=7.17.0", "diff-cover>=11.0.0"]
 
@@ -148,6 +148,7 @@ index-strategy = "unsafe-best-match"
 default-groups = ["xpu-stable"]
 environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
 ]
 required-environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
@@ -182,6 +183,9 @@ torch = [
     { index = "pytorch-cpu", group = "cpu" },
 ]
 torchao = { index = "pytorch-cpu" }
+torchvision = [
+    { index = "pytorch-cpu", group = "cpu", marker = "sys_platform == 'win32'" },
+]
 triton-xpu = [
     { index = "pytorch-xpu-nightly", group = "xpu-nightly" },
 ]
