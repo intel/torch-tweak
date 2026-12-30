@@ -41,6 +41,10 @@ jobs:
     # run only on upstream; forks won't have the HW
     if: github.repository == 'intel/torch-tweak' && needs.checks.outputs.run_gpu_tests == 'true'
     uses: ./.github/workflows/reusable_tests_gpu.yml
+    permissions:
+      contents: read
+      # Pulling the CI image from ghcr.io.
+      packages: read
 
   tests-cpu:
     name: Tests (CPU)
