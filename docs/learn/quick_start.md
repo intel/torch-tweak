@@ -11,6 +11,9 @@ This quick start provides examples of tuning and deployment path available in To
 
 Torch Tweak tunes models for deployment (for example, converting them to OpenVINO) with a small amount of integration in your Python pipeline. You provide a model or a pipeline, and a dataset or dataloader. `tweak` picks the modules and the backends for you. With `inspect`, `wrap`, and `tune` you pick the modules yourself.
 
+A script that runs these steps keeps them under `if __name__ == "__main__":`.
+On Linux with Python 3.14 and newer, OpenVINO can run a script without that guard more than once, as [known issues](../known_issues.md) explains.
+
 ## Enabling logging
 
 The tuning process guides the user through decisions and steps that are performed to tune every selected module.
