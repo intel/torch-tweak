@@ -12,7 +12,6 @@ import pytest
 import torch
 
 from tests.toy_models.torch_models import ToyComplexPipeline, ToyPipeline, ToyTorchModel
-from tests.utilities.helpers import requires_xpu
 from torch_tweak.torch.backend.torch_eager import TorchEagerBackend
 from torch_tweak.torch.backend.torch_inductor_backend import TorchInductorBackend
 from torch_tweak.torch.checkpoint.local_torch_storage import LocalTorchStorage
@@ -43,23 +42,23 @@ def checkpoint(tmp_path):
 
 
 @pytest.fixture
-def model_factory():
-    return lambda: ToyTorchModel().xpu()
+def model_factory(torch_device):
+    return lambda: ToyTorchModel().to(torch_device)
 
 
 @pytest.fixture
-def pipeline_factory():
-    return lambda: ToyPipeline().to("xpu")
+def pipeline_factory(torch_device):
+    return lambda: ToyPipeline().to(torch_device)
 
 
 @pytest.fixture
-def complex_pipeline_factory():
-    return lambda: ToyComplexPipeline().to("xpu")
+def complex_pipeline_factory(torch_device):
+    return lambda: ToyComplexPipeline().to(torch_device)
 
 
 @pytest.fixture
-def sample(model_factory):
-    yield model_factory().sample().xpu()
+def sample(model_factory, torch_device):
+    yield model_factory().sample().to(torch_device)
 
 
 def _tune_save_load_helper(model_factory, samples, wrap_model_fn, checkpoint, device_map=None):
@@ -82,7 +81,7 @@ def _tune_save_load_helper(model_factory, samples, wrap_model_fn, checkpoint, de
         expected = model(test_data)
 
     wrapped_model = wrap_model_fn(model)
-    tune(wrapped_model, samples, batch_sizes=[1, 2])
+    tune(wrapped_model, samples, batch_sizes=[1, 2], device=samples.device)
     checkpoint.save(wrapped_model, "checkpoint.tt")
 
     # create a new model instance and load the tuned model
@@ -94,13 +93,17 @@ def _tune_save_load_helper(model_factory, samples, wrap_model_fn, checkpoint, de
     torch.testing.assert_close(preds, expected, rtol=1e-3, atol=1e-3)
 
 
+def _strategy(backend=None):
+    return OneBackendStrategy(backend or TorchInductorBackend()).enable_find_max_batch_size(False)
+
+
 def _wrap_whole_model(model, backend=None):
-    return TunableModule(model, "demo-simple", strategy=OneBackendStrategy(backend or TorchInductorBackend()))
+    return TunableModule(model, "demo-simple", strategy=_strategy(backend))
 
 
 def _wrap_linear_layers(model):
-    model.linear1 = TunableModule(model.linear1, "demo-simple1", strategy=OneBackendStrategy(TorchInductorBackend()))
-    model.linear2 = TunableModule(model.linear2, "demo-simple2", strategy=OneBackendStrategy(TorchInductorBackend()))
+    model.linear1 = TunableModule(model.linear1, "demo-simple1", strategy=_strategy())
+    model.linear2 = TunableModule(model.linear2, "demo-simple2", strategy=_strategy())
     return model
 
 
@@ -116,7 +119,7 @@ def _alias_net_linear1(pipeline):
 
 def _tune_aliased_pipeline(pipeline, sample):
     pipeline = _alias_net_linear1(_wrap_net_layers(pipeline))
-    tune(pipeline, sample, batch_sizes=[1, 2])
+    tune(pipeline, sample, batch_sizes=[1, 2], device=sample.device)
     return pipeline
 
 
@@ -129,7 +132,6 @@ class _PipelineWithLayerList(ToyPipeline):
         return self.layers[0](self.linear1(self.preprocessing(x)))
 
 
-@requires_xpu
 @pytest.mark.parametrize(
     "backend",
     [
@@ -142,13 +144,11 @@ def test_tune_save_load_whole_model(model_factory, sample, backend, checkpoint):
     _tune_save_load_helper(model_factory, sample, lambda model: _wrap_whole_model(model, backend), checkpoint)
 
 
-@requires_xpu
 def test_tune_save_load_whole_model_with_device_map(model_factory, sample, torch_device, checkpoint):
     """Test loading a whole tuned model with a device_map entry for the top module."""
     _tune_save_load_helper(model_factory, sample, _wrap_whole_model, checkpoint, device_map={"": torch_device})
 
 
-@requires_xpu
 def test_tune_save_load_whole_model_with_invalid_device_map(model_factory, sample, torch_device, checkpoint):
     """Test that loading a whole tuned model rejects an unknown device_map key."""
     with expect_device_map_not_found():
@@ -161,7 +161,6 @@ def test_tune_save_load_whole_model_with_invalid_device_map(model_factory, sampl
         )
 
 
-@requires_xpu
 @pytest.mark.parametrize("device_map_keys", DEVICE_MAP_KEYS)
 def test_tune_save_load_part_of_model(model_factory, sample, torch_device, checkpoint, device_map_keys):
     """Test tuning, saving and loading a model with individual layers wrapped in Modules."""
@@ -174,7 +173,6 @@ def test_tune_save_load_part_of_model(model_factory, sample, torch_device, check
     )
 
 
-@requires_xpu
 def test_tune_save_load_part_of_model_with_invalid_device_map(model_factory, sample, torch_device, checkpoint):
     """Test that loading a model with tuned layers rejects an unknown device_map key."""
     with expect_device_map_not_found():
@@ -187,7 +185,6 @@ def test_tune_save_load_part_of_model_with_invalid_device_map(model_factory, sam
         )
 
 
-@requires_xpu
 @pytest.mark.parametrize("device_map_keys", DEVICE_MAP_KEYS)
 def test_tune_save_load_pipeline(pipeline_factory, sample, torch_device, checkpoint, device_map_keys):
     """Test tuning, saving and loading a pipeline whose attributes are tuned modules."""
@@ -200,7 +197,6 @@ def test_tune_save_load_pipeline(pipeline_factory, sample, torch_device, checkpo
     )
 
 
-@requires_xpu
 def test_tune_save_load_pipeline_with_invalid_device_map(pipeline_factory, sample, torch_device, checkpoint):
     """Test that loading a pipeline rejects an unknown device_map key."""
     with expect_device_map_not_found():
@@ -213,7 +209,6 @@ def test_tune_save_load_pipeline_with_invalid_device_map(pipeline_factory, sampl
         )
 
 
-@requires_xpu
 @pytest.mark.parametrize(
     "device_map_keys", [pytest.param([""], id="device_map"), pytest.param([], id="empty_device_map")]
 )
@@ -228,7 +223,7 @@ def test_tune_save_load_complex_pipeline_layers(
         expected = pipeline(test_data)
 
     _wrap_linear_layers(pipeline.net)
-    tune(pipeline, sample, batch_sizes=[1, 2])
+    tune(pipeline, sample, batch_sizes=[1, 2], device=sample.device)
 
     checkpoint.save(pipeline.net.linear1, "linear1_test.tt")
     checkpoint.save(pipeline.net.linear2, "linear2_test.tt")
@@ -243,7 +238,6 @@ def test_tune_save_load_complex_pipeline_layers(
     torch.testing.assert_close(preds, expected, rtol=1e-4, atol=1e-4)
 
 
-@requires_xpu
 @pytest.mark.parametrize(
     "device_map_keys",
     [
@@ -264,7 +258,6 @@ def test_tune_save_load_pipeline_with_nested_tuned_modules(
     )
 
 
-@requires_xpu
 def test_tune_save_load_pipeline_with_nested_tuned_modules_rejects_leaf_name_in_device_map(
     complex_pipeline_factory, sample, torch_device, checkpoint
 ):
@@ -278,20 +271,16 @@ def test_tune_save_load_pipeline_with_nested_tuned_modules_rejects_leaf_name_in_
         )
 
 
-@requires_xpu
 def test_state_dict_from_pipeline_stores_only_nested_tuned_modules(complex_pipeline_factory, sample):
     pipeline = complex_pipeline_factory()
-    pipeline.net.linear1 = TunableModule(
-        pipeline.net.linear1, "demo-simple1", strategy=OneBackendStrategy(TorchInductorBackend())
-    )
-    tune(pipeline, sample, batch_sizes=[1, 2])
+    pipeline.net.linear1 = TunableModule(pipeline.net.linear1, "demo-simple1", strategy=_strategy())
+    tune(pipeline, sample, batch_sizes=[1, 2], device=sample.device)
 
     state_dict = TorchCheckpoint.state_dict_from_pipeline(pipeline)
 
     assert list(state_dict) == ["net.linear1"]
 
 
-@requires_xpu
 def test_state_dict_from_pipeline_stores_aliased_tuned_module_once(complex_pipeline_factory, sample):
     pipeline = _tune_aliased_pipeline(complex_pipeline_factory(), sample)
 
@@ -300,7 +289,6 @@ def test_state_dict_from_pipeline_stores_aliased_tuned_module_once(complex_pipel
     assert list(state_dict) == ["net.linear1", "net.linear2"]
 
 
-@requires_xpu
 def test_tune_save_load_pipeline_restores_aliased_tuned_module_as_one_module(
     complex_pipeline_factory, sample, checkpoint
 ):
@@ -312,13 +300,12 @@ def test_tune_save_load_pipeline_restores_aliased_tuned_module_as_one_module(
     assert restored.linear1 is restored.net.linear1
 
 
-@requires_xpu
 def test_tune_save_load_pipeline_restores_tuned_module_aliased_by_its_parent(
     complex_pipeline_factory, sample, checkpoint
 ):
     pipeline = _wrap_net_layers(complex_pipeline_factory())
     pipeline.net.linear1_alias = pipeline.net.linear1
-    tune(pipeline, sample, batch_sizes=[1, 2])
+    tune(pipeline, sample, batch_sizes=[1, 2], device=sample.device)
     checkpoint.save(pipeline, "checkpoint.tt")
     restored = complex_pipeline_factory()
     restored.net.linear1_alias = restored.net.linear1
@@ -329,7 +316,6 @@ def test_tune_save_load_pipeline_restores_tuned_module_aliased_by_its_parent(
     assert restored.net.linear1_alias is restored.net.linear1
 
 
-@requires_xpu
 def test_load_state_dict_for_pipeline_restores_duplicate_alias_keys_as_one_module(complex_pipeline_factory, sample):
     state_dict = TorchCheckpoint.state_dict_from_pipeline(_tune_aliased_pipeline(complex_pipeline_factory(), sample))
     state_dict["linear1"] = state_dict["net.linear1"]
@@ -341,7 +327,6 @@ def test_load_state_dict_for_pipeline_restores_duplicate_alias_keys_as_one_modul
     assert restored.linear1 is restored.net.linear1
 
 
-@requires_xpu
 def test_load_state_dict_for_pipeline_consumes_device_map_for_duplicate_alias_keys(
     complex_pipeline_factory, sample, torch_device
 ):
@@ -354,23 +339,19 @@ def test_load_state_dict_for_pipeline_consumes_device_map_for_duplicate_alias_ke
     assert device_map == {}
 
 
-@requires_xpu
 @pytest.mark.parametrize("key", ["missing", "net.missing", "missing.linear1", "net.linear1.missing"])
 def test_load_state_dict_for_pipeline_rejects_missing_path(complex_pipeline_factory, key):
     with pytest.raises(ValueError, match="Some modules in the state_dict were not found in the pipeline"):
         TorchCheckpoint.load_state_dict_for_pipeline(complex_pipeline_factory(), {key: {}}, device_map={})
 
 
-@requires_xpu
 def test_state_dict_from_pipeline_warns_about_tuned_module_outside_module_attributes(sample, caplog):
     pipeline = _PipelineWithLayerList()
-    pipeline.linear1 = TunableModule(
-        pipeline.linear1, "demo-simple1", strategy=OneBackendStrategy(TorchInductorBackend())
-    )
-    pipeline.layers[0] = TunableModule(
-        pipeline.layers[0], "demo-simple2", strategy=OneBackendStrategy(TorchInductorBackend())
-    )
-    tune(pipeline, sample, batch_sizes=[1, 2])
+    pipeline.linear1.to(sample.device)
+    pipeline.layers[0].to(sample.device)
+    pipeline.linear1 = TunableModule(pipeline.linear1, "demo-simple1", strategy=_strategy())
+    pipeline.layers[0] = TunableModule(pipeline.layers[0], "demo-simple2", strategy=_strategy())
+    tune(pipeline, sample, batch_sizes=[1, 2], device=sample.device)
     # `tune` calls `setup_logging`, which removes the `caplog` handler from the root logger.
     logging.getLogger().addHandler(caplog.handler)
     caplog.clear()
@@ -382,7 +363,6 @@ def test_state_dict_from_pipeline_warns_about_tuned_module_outside_module_attrib
     ]
 
 
-@requires_xpu
 def test_get_pipeline_modules(pipeline_factory):
     pipeline = pipeline_factory()
     modules = TorchCheckpoint.get_pipeline_modules(pipeline)
@@ -394,7 +374,6 @@ def test_get_pipeline_modules(pipeline_factory):
     assert isinstance(modules["linear2"], torch.nn.Linear)
 
 
-@requires_xpu
 def test_get_pipeline_modules_empty():
     class EmptyPipeline:
         def __init__(self):
@@ -416,7 +395,6 @@ def test_get_pipeline_modules_does_not_descend_into_module_twice():
     assert list(modules) == ["net", "net.linear1", "net.linear2", "net.self_ref"]
 
 
-@requires_xpu
 def test_state_dict_from_pipeline(pipeline_factory):
     pipeline = pipeline_factory()
     pipeline.linear1 = Mock(spec=TunableModule)
@@ -427,13 +405,11 @@ def test_state_dict_from_pipeline(pipeline_factory):
     assert "linear1" in state_dict
 
 
-@requires_xpu
 def test_load_state_dict_for_pipeline_unknown_module(pipeline_factory):
     with pytest.raises(ValueError, match="Some modules in the state_dict were not found in the pipeline"):
         TorchCheckpoint.load_state_dict_for_pipeline(pipeline_factory(), {"missing": {}}, device_map={})
 
 
-@requires_xpu
 def test_load_state_dict_for_pipeline_non_module_attribute(pipeline_factory):
     pipeline = pipeline_factory()
     pipeline.config = "not a module"
@@ -441,7 +417,6 @@ def test_load_state_dict_for_pipeline_non_module_attribute(pipeline_factory):
         TorchCheckpoint.load_state_dict_for_pipeline(pipeline, {"config": {}}, device_map={})
 
 
-@requires_xpu
 def test_state_dict_from_pipeline_no_tuned_modules(pipeline_factory):
     """Test that ValueError is raised when trying to get state dict from a pipeline with no tuned modules."""
     pipeline = pipeline_factory()

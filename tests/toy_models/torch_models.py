@@ -148,9 +148,9 @@ class ToyPipeline:
     """
 
     def __init__(self):
-        self.linear1 = torch.nn.Linear(INPUT_SIZE, HIDDEN_SIZE).xpu()
-        self.linear2 = torch.nn.Linear(HIDDEN_SIZE, OUTPUT_SIZE).xpu()
-        self.preprocessing = lambda x: x.xpu()
+        self.linear1 = torch.nn.Linear(INPUT_SIZE, HIDDEN_SIZE)
+        self.linear2 = torch.nn.Linear(HIDDEN_SIZE, OUTPUT_SIZE)
+        self.preprocessing = lambda x: x
         self.config = {"description": "this is a dummy configuration just to imitate a pipeline"}
 
     def __call__(self, x):
