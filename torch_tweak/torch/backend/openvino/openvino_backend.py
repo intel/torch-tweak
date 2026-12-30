@@ -7,7 +7,9 @@ from __future__ import annotations
 import contextlib
 import copy
 import logging
+import os
 import shutil
+import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -75,6 +77,19 @@ def _modification_times(directory: Path) -> dict[Path, int]:
     return times
 
 
+def _remove_cache_entry(function, path, exc_info) -> None:
+    error = exc_info[1]
+    if os.name == "nt" and isinstance(error, PermissionError) and Path(path).is_file():
+        try:
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+            function(path)
+            return
+        except OSError as retry_error:
+            error = retry_error
+    if not isinstance(error, FileNotFoundError):
+        logger.warning("Cannot remove compiled cache entry %s: %s", path, str(error))
+
+
 def _remove_unchanged(compiled_model: ov.CompiledModel, earlier_files: dict[Path, int]) -> None:
     """Removes the files that a compile which missed the cache left unchanged.
 
@@ -83,9 +98,21 @@ def _remove_unchanged(compiled_model: ov.CompiledModel, earlier_files: dict[Path
     if not earlier_files or compiled_model.get_property("LOADED_FROM_CACHE"):
         return
     for path, mtime in earlier_files.items():
-        with contextlib.suppress(OSError):
-            if path.stat().st_mtime_ns == mtime:
-                path.unlink()
+        try:
+            unchanged = path.stat().st_mtime_ns == mtime
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            logger.warning("Cannot inspect compiled cache entry %s: %s", path, str(error))
+            continue
+        if not unchanged:
+            continue
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            _remove_cache_entry(os.unlink, path, (type(error), error, error.__traceback__))
 
 
 def _port_names(ports: Sequence[ov.ConstOutput]) -> set[str]:
@@ -294,7 +321,7 @@ class OpenVINOBackend(Backend):
             self._ov_model_xml = model_xml
         else:
             # _remove_unchanged runs only after a compile, so a process that ends before it leaves the old files.
-            shutil.rmtree(_compiled_dir(model_dir), ignore_errors=True)
+            shutil.rmtree(_compiled_dir(model_dir), onerror=_remove_cache_entry)
             converter = OpenVINOModelConverter(
                 output_dir=model_dir,
                 decompositions={op: decomposition.function for op, decomposition in self._decompositions.items()},

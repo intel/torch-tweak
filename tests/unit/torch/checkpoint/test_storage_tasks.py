@@ -6,6 +6,7 @@
 
 import dataclasses
 import os
+import re
 import shutil
 import stat
 from collections import OrderedDict, namedtuple
@@ -277,10 +278,11 @@ def test_make_folder_task_no_overwrite(tmp_path):
     assert folder_path.is_dir()
 
     # Test that trying to create the same folder again raises FileExistsError
-    with pytest.raises(FileExistsError, match=f"Folder {folder_path} already exists"):
+    with pytest.raises(FileExistsError, match=re.escape(f"Folder {folder_path} already exists")):
         make_folder_task.save(folder_path, {})
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not support POSIX permission bits")
 def test_make_folder_task_uses_secure_permissions(tmp_path):
     """Test MakeFolderTask does not inherit permissive directory permissions."""
     folder_path = tmp_path / "test_folder"
@@ -291,6 +293,7 @@ def test_make_folder_task_uses_secure_permissions(tmp_path):
     assert file_mode(folder_path) == SECURE_DIR_MODE
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not support POSIX permission bits")
 def test_copy_backend_artifacts_uses_secure_permissions(tmp_path):
     """Test copied backend artifacts do not preserve permissive source permissions."""
     source_file = tmp_path / "artifact.bin"
@@ -308,6 +311,7 @@ def test_copy_backend_artifacts_uses_secure_permissions(tmp_path):
     assert file_mode(copied_file) == SECURE_FILE_MODE
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not support POSIX permission bits")
 def test_copy_backend_artifact_directory_uses_secure_permissions(tmp_path):
     """Test copied artifact directories are normalized to secure permissions."""
     source_dir = tmp_path / "artifact_dir"
@@ -362,6 +366,7 @@ def test_sha_sums_save_task(tmp_path, sha_type):
         sha_sums_load_task.load(tmp_path)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not support POSIX permission bits")
 def test_sha_sums_save_task_uses_secure_permissions(tmp_path):
     """Test SHA sums files do not inherit permissive file permissions."""
     test_file = tmp_path / "test_file.txt"
@@ -445,6 +450,7 @@ def test_zip_unzip_tasks(tmp_path, checkpoint):
         unzip_load_task.load(non_existent_path)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not support POSIX permission bits")
 def test_zip_unzip_tasks_use_secure_permissions(tmp_path):
     """Test zip checkpoints and extracted objects do not inherit permissive permissions."""
     source_file = tmp_path / "test_file.txt"

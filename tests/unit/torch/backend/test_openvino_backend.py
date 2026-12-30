@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import subprocess  # nosec B404
 import sys
 import uuid
@@ -458,6 +459,26 @@ def test_openvino_backend_converting_a_new_ir_drops_the_old_compiled_model(tmp_p
     assert len(list((tmp_path / "openvino_compiled").iterdir())) == 1
 
 
+def test_openvino_backend_removes_a_read_only_compiled_model_before_conversion(tmp_path, torch_device, monkeypatch):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
+    [old_blob] = (tmp_path / "openvino_compiled").iterdir()
+    old_blob.chmod(stat.S_IREAD)
+    real_rmtree = shutil.rmtree
+
+    def remove_read_only_directory(path, *, onerror):
+        error = PermissionError("read-only cache file")
+        onerror(os.unlink, str(old_blob), (PermissionError, error, None))
+        real_rmtree(path)
+
+    monkeypatch.setattr(openvino_backend, "os", SimpleNamespace(name="nt", chmod=os.chmod, unlink=os.unlink))
+    monkeypatch.setattr(openvino_backend, "shutil", SimpleNamespace(rmtree=remove_read_only_directory))
+
+    backend_build(_caching_backend(), _scaling(3.0), [sample], tmp_path, torch_device)
+
+    assert not old_blob.exists()
+
+
 def test_openvino_backend_converting_an_ir_drops_files_a_hit_would_keep(tmp_path, torch_device):
     sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
     backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path, torch_device)
@@ -479,6 +500,58 @@ def test_openvino_backend_compiling_a_replaced_ir_drops_the_old_compiled_model(t
     backend_build(_caching_backend(reuse_ir=True), _scaling(3.0), [sample], tmp_path / "old", torch_device)
 
     assert len(list((tmp_path / "old" / "openvino_compiled").iterdir())) == 1
+
+
+def test_openvino_backend_removes_a_read_only_compiled_model_after_a_cache_miss(tmp_path, torch_device, monkeypatch):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    (tmp_path / "old").mkdir()
+    (tmp_path / "new").mkdir()
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path / "old", torch_device)
+    backend_build(_caching_backend(), _scaling(3.0), [sample], tmp_path / "new", torch_device)
+    shutil.copytree(tmp_path / "new" / "openvino", tmp_path / "old" / "openvino", dirs_exist_ok=True)
+    [old_blob] = (tmp_path / "old" / "openvino_compiled").iterdir()
+    old_blob.chmod(stat.S_IREAD)
+    real_unlink = Path.unlink
+
+    def unlink_read_only(path, *args, **kwargs):
+        if path == old_blob and not path.stat().st_mode & stat.S_IWRITE:
+            raise PermissionError("read-only cache file")
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(openvino_backend, "os", SimpleNamespace(name="nt", chmod=os.chmod, unlink=os.unlink))
+    monkeypatch.setattr(Path, "unlink", unlink_read_only)
+
+    backend_build(_caching_backend(reuse_ir=True), _scaling(3.0), [sample], tmp_path / "old", torch_device)
+
+    assert not old_blob.exists()
+
+
+def test_openvino_backend_warns_when_an_old_compiled_model_cannot_be_removed(
+    tmp_path, torch_device, monkeypatch, caplog
+):
+    sample = ((torch.tensor([[1.0, 2.0]], device=torch_device),), {})
+    (tmp_path / "old").mkdir()
+    (tmp_path / "new").mkdir()
+    backend_build(_caching_backend(), _scaling(2.0), [sample], tmp_path / "old", torch_device)
+    backend_build(_caching_backend(), _scaling(3.0), [sample], tmp_path / "new", torch_device)
+    shutil.copytree(tmp_path / "new" / "openvino", tmp_path / "old" / "openvino", dirs_exist_ok=True)
+    [old_blob] = (tmp_path / "old" / "openvino_compiled").iterdir()
+    real_unlink = Path.unlink
+
+    def unlink_locked_file(path, *args, **kwargs):
+        if path == old_blob:
+            raise PermissionError("cache file is locked")
+        return real_unlink(path, *args, **kwargs)
+
+    def refuse_chmod(path, mode):
+        raise PermissionError("cache file is locked")
+
+    monkeypatch.setattr(openvino_backend, "os", SimpleNamespace(name="nt", chmod=refuse_chmod, unlink=os.unlink))
+    monkeypatch.setattr(Path, "unlink", unlink_locked_file)
+
+    backend_build(_caching_backend(reuse_ir=True), _scaling(3.0), [sample], tmp_path / "old", torch_device)
+
+    assert f"Cannot remove compiled cache entry {old_blob}: cache file is locked" in caplog.messages
 
 
 def test_openvino_backend_saves_only_the_ir_in_a_checkpoint(tmp_path, torch_device):
@@ -1300,6 +1373,7 @@ def test_openvino_backend_with_reuse_ir_compiles_an_ir_that_the_same_decompositi
     torch.testing.assert_close(backend.infer(*sample[0]).cpu(), torch.tensor([[2.0, 4.0]]))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Creating symlinks requires Windows privileges")
 def test_openvino_backend_with_reuse_ir_converts_an_ir_whose_marker_cannot_be_read(
     decompositions, tmp_path, torch_device
 ):

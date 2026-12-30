@@ -717,7 +717,7 @@ def test_reclaims_remove_the_graph_directories_of_dropped_shapes(monkeypatch, tm
     online(rows(2))
     online(rows(3))
 
-    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*")) == [".lock", "2"]
+    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*") if path.name != ".lock") == ["2"]
 
 
 def test_retune_removes_the_graph_directory_of_the_replaced_backend(monkeypatch, tmp_path):
@@ -727,7 +727,7 @@ def test_retune_removes_the_graph_directory_of_the_replaced_backend(monkeypatch,
 
     online(rows(2))
 
-    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*")) == [".lock", "2"]
+    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*") if path.name != ".lock") == ["2"]
 
 
 def test_shape_that_missed_the_weight_copy_keeps_its_backend_when_the_input_copy_runs_out_of_memory(
@@ -2257,7 +2257,7 @@ def test_new_shape_inside_untuned_writes_nothing_to_the_cache(tmp_path):
     with online.untuned():
         online(torch.tensor([[1.0, 3.0]]))
 
-    assert [path.name for path in (tmp_path / "doubling").glob("*/*")] == [".lock"]
+    assert [path.name for path in (tmp_path / "doubling").glob("*/*") if path.name != ".lock"] == []
 
 
 def test_shape_called_inside_untuned_is_tuned_on_its_next_call():
@@ -2482,7 +2482,7 @@ def test_call_after_reset_tunes_in_a_new_private_directory(tmp_path):
 
     online(torch.tensor([[1.0, 3.0]]))
 
-    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*")) == [".lock", "1"]
+    assert sorted(path.name for path in (tmp_path / "doubling").glob("private-*/*") if path.name != ".lock") == ["1"]
 
 
 def test_call_after_reset_with_a_full_disk_raises(monkeypatch):
@@ -2530,6 +2530,7 @@ def closing_with_an_io_error(descriptor):
     raise OSError(errno.EIO, "Input/output error")
 
 
+@pytest.mark.skipif(online_tuned_module.fcntl is None, reason="fcntl locks are unavailable")
 def test_reset_removes_the_private_directory_when_closing_the_lock_fails(tmp_path, monkeypatch):
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
     online(torch.tensor([[1.0, 3.0]]))
@@ -3171,6 +3172,7 @@ def failing_rename(source, target):
     raise OSError(errno.EIO, "Input/output error")
 
 
+@pytest.mark.skipif(online_tuned_module.fcntl is None, reason="fcntl locks are unavailable")
 def test_instance_that_cannot_name_its_lock_file_removes_its_private_directory(tmp_path, monkeypatch):
     monkeypatch.setattr(online_tuned_module.os, "rename", failing_rename)
 
@@ -3190,6 +3192,7 @@ def test_collected_instance_removes_its_private_directory(tmp_path):
     assert list((tmp_path / "doubling").glob("private-*")) == []
 
 
+@pytest.mark.skipif(online_tuned_module.fcntl is None, reason="fcntl locks are unavailable")
 def test_new_instance_removes_an_unlocked_private_directory(tmp_path):
     abandoned = tmp_path / "doubling" / "private-abandoned"
     abandoned.mkdir(parents=True)
@@ -3232,6 +3235,7 @@ def unsupported_flock(descriptor, operation):
     raise OSError(errno.ENOSYS, "Function not implemented")
 
 
+@pytest.mark.skipif(online_tuned_module.fcntl is None, reason="fcntl locks are unavailable")
 def test_instance_runs_on_a_file_system_without_flock(monkeypatch):
     monkeypatch.setattr(online_tuned_module.fcntl, "flock", unsupported_flock)
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
@@ -3270,6 +3274,7 @@ def writable_after_test(tmp_path):
     (tmp_path / "doubling").chmod(0o700)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not support POSIX directory permissions")
 def test_module_that_cannot_publish_keeps_the_tuned_backend(writable_after_test, tmp_path):
     online = OnlineTunedModule(doubling(), "doubling", strategy=sleep_strategy())
     (tmp_path / "doubling").chmod(0o500)
@@ -3900,6 +3905,7 @@ def test_selection_removed_by_another_process_counts_as_freed(tmp_path, monkeypa
     assert published_names(tmp_path) == ["b", "c"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Creating symlinks requires Windows privileges")
 def test_eviction_skips_a_selection_whose_marker_cannot_be_read(tmp_path, monkeypatch):
     publish("old")
     set_used_at(tmp_path, "old", 1_000_000_000)
@@ -4028,6 +4034,7 @@ def test_publishing_into_a_directory_without_a_marker_does_not_warn(tmp_path, ca
     assert "Removing old published selections failed" not in caplog.text
 
 
+@pytest.mark.skipif(online_tuned_module.fcntl is None, reason="fcntl locks are unavailable")
 def test_publishing_removes_the_private_directory_of_an_ended_process_under_another_name(tmp_path):
     abandoned = tmp_path / "other" / "private-abandoned"
     abandoned.mkdir(parents=True)

@@ -20,6 +20,11 @@ from torch_tweak.utils.logging import setup_logging
 # Level Zero or OpenCL, so this runs before anything touches the XPU.
 os.environ.setdefault("EnableLEO", "1")
 
+# oneDNN reads this once on initialization; Windows can expose AMX without usable OS support.
+# https://github.com/openvinotoolkit/openvino/issues/37076
+if os.name == "nt":
+    os.environ.setdefault("ONEDNN_MAX_CPU_ISA", "AVX512_CORE_BF16")
+
 
 def _available_cpu_count():
     """The CPUs this process may run on, respecting affinity such as `taskset`."""
