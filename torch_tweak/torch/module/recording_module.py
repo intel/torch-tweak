@@ -4,9 +4,11 @@
 # NOTE: This file has been modified by Intel Corporation.
 """Inplace wrap modules."""
 
+import atexit
 import itertools
 import logging
 import tempfile
+import weakref
 from collections import OrderedDict, defaultdict
 from collections.abc import Iterator
 from copy import deepcopy
@@ -29,6 +31,15 @@ OUTPUT_METADATA_PREFIX = "output"
 logger = logging.getLogger(__name__)
 
 Sample = tuple[tuple, dict]
+
+_LIVE_RECORDINGS: "weakref.WeakSet[RecordingModule]" = weakref.WeakSet()
+
+
+@atexit.register
+def _cleanup_live_recordings() -> None:
+    """Releases the samples of every recording still alive when the process exits."""
+    for recording in list(_LIVE_RECORDINGS):
+        recording.cleanup()
 
 
 class RecordingModule:
@@ -62,6 +73,7 @@ class RecordingModule:
         # make temp directory to store samples, it has to be a field so that is not prematurely removed
         tempdir_prefix = sanitize_filename(self._name)
         self._temp_dir = tempfile.TemporaryDirectory(prefix=f"{tempdir_prefix}_")
+        _LIVE_RECORDINGS.add(self)
         self._samples_dir = Path(self._temp_dir.name)
         self._graph_specs: OrderedDict[SampleMetadata, GraphSpec] = OrderedDict()
         self._graphs_counter = itertools.count()

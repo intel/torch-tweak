@@ -6,8 +6,11 @@
 
 import inspect
 import logging
+import subprocess  # nosec B404
+import sys
 from collections import OrderedDict
 from copy import deepcopy
+from pathlib import Path
 from unittest.mock import Mock, call
 
 import pytest
@@ -72,6 +75,86 @@ def test_module_registration():
 
     module = TunableModule(Identity(), TEST_MODULE_NAME)
     assert MODULE_REGISTRY.modules == {TEST_MODULE_NAME: module}
+
+
+def test_cleanup_removes_the_recorded_samples(module):
+    module(1)
+    samples_dir = module.module._samples_dir
+
+    module.cleanup()
+
+    assert not samples_dir.exists()
+    assert module.state == ModuleState.PASSTHROUGH
+
+
+def test_cleanup_allows_recording_again(module):
+    module(1)
+    previous_samples_dir = module.module._samples_dir
+
+    module.cleanup()
+    module.enable_recording()
+    module(2)
+
+    assert module.state == ModuleState.RECORDING
+    assert module.module._samples_dir != previous_samples_dir
+    assert module.module._samples_dir.exists()
+    assert len(module.graph_specs) == 1
+
+
+def test_cleanup_keeps_the_graph_specs_of_a_tuned_module(torch_device):
+    module = TunableModule(Identity(), TEST_MODULE_NAME, strategy=Mock())
+    module(1)
+    module.tune(device=torch_device)
+
+    module.cleanup()
+
+    assert module.state == ModuleState.TUNED
+    assert len(module.graph_specs) == 1
+
+
+def test_cleanup_discards_a_paused_recording(module):
+    module(1)
+    paused = module.module
+    module.enable_passthrough()
+
+    module.cleanup()
+    module.enable_recording()
+    module(2)
+
+    assert not paused._samples_dir.exists()
+    assert module.module is not paused
+    assert len(module.graph_specs) == 1
+
+
+def test_registry_clear_keeps_the_recording_of_a_module_in_use(module):
+    module(1)
+
+    MODULE_REGISTRY.clear()
+
+    assert module.state == ModuleState.RECORDING
+    assert module.module._samples_dir.exists()
+    module.cleanup()
+
+
+_EXIT_WHILE_RECORDING_SCRIPT = """
+import torch
+from torch_tweak.torch.module.tunable_module import TunableModule
+module = TunableModule(torch.nn.Identity(), "recording-at-exit")
+module(torch.tensor(1))
+print(module.module._samples_dir)
+"""
+
+
+def test_process_exit_cleans_up_an_active_recording():
+    result = subprocess.run(  # nosec B603
+        [sys.executable, "-W", "error::ResourceWarning", "-c", _EXIT_WHILE_RECORDING_SCRIPT],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert "ResourceWarning" not in result.stderr
+    assert not Path(result.stdout.splitlines()[-1]).exists()
 
 
 def test_recording(module):
