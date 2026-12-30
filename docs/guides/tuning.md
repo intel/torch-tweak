@@ -132,6 +132,20 @@ Tuning time depends on the tuned modules' size, used strategy, and number of bac
 
 Note: If you specify a batch size that is not a power of 2, it will be used to gather samples but the actual search for the highest throughput will round it up to the nearest power of 2.
 
+#### Weights After Tuning
+
+A tuned module serves the weights it had when it was tuned.
+OpenVINO compiles its own copy of them.
+An XPU graph replays the tensors it captured, so it does not see a parameter replaced after tuning.
+Both also keep the `forward` they were built on, so they do not see a later change of an attribute that `forward` reads, such as the FreeU factors of a diffusers UNet.
+When no selected backend needs the original module, the module moves to `config.device_after_tuning`, which is `meta` by default.
+A `load_state_dict` into a module on `meta` changes nothing and raises no error.
+A module loaded from a checkpoint serves the weights saved in it, and an OpenVINO IR saved in it keeps the `forward` it was converted from.
+
+Load the weights and adapters such as LoRA, and set such attributes, before `tune` or `tweak`.
+Tune again after any later change to them.
+`OnlineTunedModule` follows these changes when its owner calls `reset()`, see [Tuning on the First Call](#tuning-on-the-first-call).
+
 ### 4. Persistence Phase
 
 Once tuned, you can save your model for later use. This is crucial for production deployments to avoid re-tuning every time:
