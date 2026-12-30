@@ -310,9 +310,15 @@ class SampleMetadata:
         """
         batch_size = batch_size or global_context.get(BATCH_SIZE_KEY, float("nan"))
         tensor_data, other_data = [], []
+        output_names: set[str] = set()
         for locator, value in Locator.find_leaves(output):
             name = "outputs" + locator.sanitized_name
             if torch.is_tensor(value):
+                # Different paths can flatten to the same name. Use a separate prefix
+                # so the fallback cannot take the name of a later output.
+                if name in output_names:
+                    name = f"output_{len(tensor_data)}"
+                output_names.add(name)
                 tensor_data.append((locator, TensorSpec.from_tensor(name, value, batch_size)))
             elif strict:
                 other_data.append((locator, name, value))

@@ -548,3 +548,12 @@ def test_batch_axis_length_is_the_longest_batch_axis_when_it_comes_first():
     metadata.update_shapes_seen(SampleMetadata.from_inputs((torch.zeros(4, 3), torch.zeros(2, 3)), {}, batch_size=2))
 
     assert metadata.batch_axis_length((torch.zeros(6, 3), torch.zeros(3, 3)), {}) == 6
+
+
+def test_output_names_keep_distinct_paths_and_preserve_existing_suffixes():
+    output = {"a_b": torch.tensor([1]), "a": {"b": torch.tensor([2])}, "a_b_1": torch.tensor([3])}
+
+    metadata = SampleMetadata.from_outputs(output)
+
+    assert metadata.get_names() == ["outputs_a_b", "output_1", "outputs_a_b_1"]
+    assert SampleMetadata.from_dict(metadata.to_dict()).get_names() == metadata.get_names()
